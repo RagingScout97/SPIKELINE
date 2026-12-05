@@ -26,6 +26,9 @@ import { SpikeView } from '../effects/SpikeView';
 import { GameHUD, type HudSnapshot } from '../ui/GameHUD';
 import { MatchHUD, type BoardRow, type MatchSnapshot } from '../ui/MatchHUD';
 import { MainMenu } from '../ui/MainMenu';
+import { BuyMenu, type ItemState } from '../ui/BuyMenu';
+import { Minimap, type MinimapMarker } from '../ui/Minimap';
+import type { ShopItemId } from '../data/economy';
 import type { Settings } from '../ui/Settings';
 import { TrainingRange, type DummyKind } from '../gameplay/TrainingRange';
 import { MatchController } from '../gameplay/MatchController';
@@ -35,6 +38,7 @@ import { GAME } from '../data/game';
 import { RULES } from '../data/rules';
 import { makeRng, type Rng } from '../utils/rng';
 import { eyeHeight } from '../player/Movement';
+import { MASK } from '../physics/CollisionWorld';
 
 export type GameState = 'menu' | 'playing' | 'paused';
 export type GameMode = 'match' | 'training';
@@ -43,6 +47,10 @@ const TRAINING_PRIMARIES = ['rifle', 'smg', 'sniper', 'shotgun'] as const;
 const DUMMY_KINDS: DummyKind[] = ['static', 'strafe', 'sentry', 'sentry', 'static', 'strafe'];
 /** Seconds after death before the camera switches to spectating a teammate. */
 const SPECTATE_DELAY = 2;
+/** Seconds between minimap "spotted enemy" line-of-sight refreshes. */
+const SPOT_INTERVAL = 0.2;
+/** Minimap: enemies further than this from every ally are never spotted. */
+const SPOT_RANGE = 60;
 
 export class Game {
   readonly bus = new EventBus<GameEvents>();
@@ -69,6 +77,13 @@ export class Game {
   private hud: GameHUD;
   private matchHud: MatchHUD;
   private menu: MainMenu;
+  private buyMenu: BuyMenu;
+  private minimap: Minimap;
+  private markers: MinimapMarker[] = Array.from({ length: 16 }, () => ({ x: 0, z: 0, kind: 'ally' as const, color: '#fff' }));
+  private spotted = new Set<number>();
+  private spotTimer = 0;
+  private eyeA = { x: 0, y: 0, z: 0 };
+  private eyeB = { x: 0, y: 0, z: 0 };
   private training: TrainingRange | null = null;
   private nextId = 1;
   private primaryIdx = 0;
@@ -78,7 +93,7 @@ export class Game {
   private tmpV = new THREE.Vector3();
   private muzzleOut = { x: 0, y: 0, z: 0 };
   private snapshot: HudSnapshot;
-  private matchSnap: MatchSnapshot = { mySide: 'attackers', aliveAtk: 5, aliveDef: 5, spikeText: null, spikeClass: '', progress: null, spectating: null };
+  private matchSnap: MatchSnapshot = { mySide: 'attackers', aliveAtk: 5, aliveDef: 5, spikeText: null, spikeClass: '', progress: null, spectating: null, credits: 0, income: null };
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, seed: number) {
     this.rng = makeRng(seed);
@@ -108,7 +123,13 @@ export class Game {
       onQuitToMenu: () => this.quitToMenu(),
       onSettingsChanged: (s) => this.applySettings(s),
     });
-    this.input.onUnlock = () => { if (this.state === 'playing' && !this.manual) this.pause(); };
+    this.buyMenu = new BuyMenu(uiRoot, (id) => this.buyItem(id), (id) => this.sellItem(id), () => this.buyMenu.show(false));
+    this.minimap = new Minimap(uiRoot, this.mapDef);
+    this.minimap.setVisible(false);
+    this.input.onUnlock = () => {
+      this.buyMenu.show(false);
+      if (this.state === 'playing' && !this.manual) this.pause();
+    };
 
     // ---- Event → effects / announcements.
     this.bus.on('tracer', (e) => {
@@ -211,6 +232,7 @@ export class Game {
     if (this.mode !== 'match' || !this.match) this.setupMatch();
     this.matchHud.hideResults();
     this.matchHud.setVisible(true);
+    this.minimap.setVisible(true);
     this.match!.start();
     this.refreshPlayerVisuals();
     this.state = 'playing';
@@ -225,17 +247,24 @@ export class Game {
       this.refreshPlayerVisuals();
       this.spectateIdx = 0;
       const side = TEAMS[this.player.team];
-      this.hud.announce(`ROUND ${e.round}`, `BUY PHASE · YOU ARE ${side.name.toUpperCase()}`, side.ui, 3);
+      this.hud.announce(`ROUND ${e.round}`, `BUY PHASE · YOU ARE ${side.name.toUpperCase()} · B TO BUY`, side.ui, 3);
     } else if (e.kind === 'liveStart') {
+      this.buyMenu.show(false);
       this.hud.announce('ROUND START', this.player.team === 'attackers' ? 'Plant the spike at A or B' : 'Defend sites A and B', '#f2f4f8', 2);
     } else if (e.kind === 'roundEnd') {
       const won = e.winner === this.player.team;
-      this.hud.announce(won ? 'ROUND WON' : 'ROUND LOST', e.reason ?? '', won ? '#5dff9d' : '#ff4d5e', RULES.roundEndTime);
+      this.buyMenu.show(false);
+      // Income is credited by MatchController's listener, which runs after this one.
+      queueMicrotask(() => {
+        const inc = m.economy.lastIncome.get(this.player.id) ?? 0;
+        this.hud.announce(won ? 'ROUND WON' : 'ROUND LOST', `${e.reason ?? ''}${inc ? `  ·  +¤${inc}` : ''}`, won ? '#5dff9d' : '#ff4d5e', RULES.roundEndTime);
+      });
     } else if (e.kind === 'sideSwap') {
       this.hud.announce('SWITCHING SIDES', '', '#ffd166', 3);
     } else if (e.kind === 'matchEnd') {
       this.hud.announce(null);
       const won = m.rounds.winner === this.player.squad;
+      this.buyMenu.show(false);
       this.matchHud.showResults(won, m.rounds.score, m.rounds.history.map(h => ({ squad: h.winnerSquad, reason: h.reason })), this.boardRows());
       this.input.unlock();
     }
@@ -248,6 +277,8 @@ export class Game {
     } else {
       this.setupTraining();
       this.matchHud.setVisible(false);
+      this.minimap.setVisible(false);
+      this.buyMenu.show(false);
       this.state = 'playing';
       this.menu.show('none');
       this.input.lock();
@@ -274,6 +305,8 @@ export class Game {
     this.hud.announce(null);
     this.matchHud.hideResults();
     this.matchHud.setVisible(false);
+    this.minimap.setVisible(false);
+    this.buyMenu.show(false);
     this.menu.show('main');
     this.setupMatch();
   }
@@ -302,7 +335,18 @@ export class Game {
   private tick(dt: number): void {
     const p = this.player;
     const m = this.match;
-    this.controller.enabled = (this.manual || this.input.locked) && m?.phase !== 'matchEnd';
+    // Buy menu: B toggles it during the buy phase; it closes itself when buying ends.
+    const canBuy = !!m && m.phase === 'buy' && p.alive;
+    if (!canBuy) this.buyMenu.show(false);
+    else if (this.input.pressed('buy')) this.buyMenu.show(!this.buyMenu.open);
+    if (this.buyMenu.open) {
+      this.buyMenu.setVirtualCursor(this.input.locked);
+      const mv = this.input.consumeMouse();
+      this.buyMenu.moveCursor(mv.dx, mv.dy);
+      if (this.input.mousePressed(0)) this.buyMenu.click(0);
+      if (this.input.mousePressed(2)) this.buyMenu.click(2);
+    }
+    this.controller.enabled = (this.manual || this.input.locked) && m?.phase !== 'matchEnd' && !this.buyMenu.open;
     this.controller.moveLocked = !!m && m.movementLocked;
     this.controller.fireLocked = !!m && !m.combatLive;
 
@@ -435,7 +479,12 @@ export class Game {
           s.hint = 'Hold F to defuse (stand still)';
         }
       }
+      if (!s.hint && r.phase === 'buy' && p.alive && !this.buyMenu.open) s.hint = 'Press B to open the buy menu';
       const ms = this.matchSnap;
+      ms.credits = m.economy.get(p.id);
+      ms.income = r.phase === 'buy' ? (m.economy.lastIncome.get(p.id) ?? null) : null;
+      this.buyMenu.update({ credits: ms.credits, timeLeft: r.timeLeft, state: this.itemState });
+      this.drawMinimap(dt);
       ms.mySide = mySide;
       ms.aliveAtk = m.alive('attackers'); ms.aliveDef = m.alive('defenders');
       if (sp.phase === 'planted') { ms.spikeText = `SPIKE PLANTED · ${sp.site} · ${Math.ceil(sp.timer)}s`; ms.spikeClass = 'planted'; }
@@ -467,8 +516,64 @@ export class Game {
         id: c.id, name: c.name, squad: (c.squad === this.player.squad ? 0 : 1) as 0 | 1, team: c.team, alive: c.alive, me: c === this.player,
         kills: st.kills, deaths: st.deaths, assists: st.assists, damage: st.damage,
         weapon: c.loadout.primary?.def.name ?? c.loadout.secondary?.def.name ?? '-',
+        credits: c.squad === this.player.squad ? m.economy.get(c.id) : null,
+        armor: c.alive ? c.health.armor : 0,
       };
     });
+  }
+
+  // ---------------------------------------------------------------- buying
+  /** Buy-menu state of a shop item for the human (bound once, no per-frame closure). */
+  private itemState = (id: ShopItemId): ItemState => {
+    const m = this.match!, eco = m.economy, p = this.player;
+    if (eco.canSell(p, id)) return 'sell';
+    if (eco.owns(p, id)) return 'owned';
+    return eco.check(p, id) === 'credits' ? 'poor' : 'buy';
+  };
+
+  private buyItem(id: ShopItemId): void {
+    if (!this.match || this.match.buy(this.player, id) !== 'ok') return;
+    if (this.player.weapon) this.bus.emit('weaponSwitch', { id: this.player.id, weaponId: this.player.weapon.def.id });
+  }
+
+  private sellItem(id: ShopItemId): void {
+    if (!this.match || !this.match.sell(this.player, id)) return;
+    if (this.player.weapon) this.bus.emit('weaponSwitch', { id: this.player.id, weaponId: this.player.weapon.def.id });
+  }
+
+  /** Allies, self, line-of-sight-spotted enemies and the spike (if your side would know where it is). */
+  private drawMinimap(dt: number): void {
+    const m = this.match!, p = this.player, sp = m.spike;
+    this.spotTimer -= dt;
+    if (this.spotTimer <= 0) {
+      this.spotTimer = SPOT_INTERVAL;
+      this.spotted.clear();
+      for (const e of this.combatants) {
+        if (!e.alive || e.squad === p.squad) continue;
+        e.eye(this.eyeB);
+        for (const a of this.combatants) {
+          if (!a.alive || a.squad !== p.squad) continue;
+          const dx = a.pos.x - e.pos.x, dz = a.pos.z - e.pos.z;
+          if (dx * dx + dz * dz > SPOT_RANGE * SPOT_RANGE) continue;
+          if (this.world.lineClear(a.eye(this.eyeA), this.eyeB, MASK.VISION)) { this.spotted.add(e.id); break; }
+        }
+      }
+    }
+    let n = 0;
+    const put = (x: number, z: number, kind: MinimapMarker['kind'], color: string, yaw = 0) => {
+      if (n >= this.markers.length) return;
+      const mk = this.markers[n++];
+      mk.x = x; mk.z = z; mk.kind = kind; mk.color = color; mk.yaw = yaw;
+    };
+    const knowsSpike = sp.phase === 'planted' || (p.team === 'attackers' && sp.phase === 'dropped');
+    if (knowsSpike) put(sp.pos.x, sp.pos.z, 'spike', '#ff4d5e');
+    for (const c of this.combatants) {
+      if (!c.alive || c === p) continue;
+      if (c.squad === p.squad) put(c.pos.x, c.pos.z, sp.phase === 'carried' && sp.carrierId === c.id ? 'carrier' : 'ally', TEAMS[c.team].ui);
+      else if (this.spotted.has(c.id)) put(c.pos.x, c.pos.z, 'enemy', TEAMS[c.team].ui);
+    }
+    if (p.alive) put(p.pos.x, p.pos.z, 'self', '#ffffff', p.yaw);
+    this.minimap.draw(dt, p.team === 'attackers', this.markers, n);
   }
 
   /** Re-locks the pointer when the player clicks the canvas while playing. */
@@ -490,6 +595,9 @@ export class Game {
       const m = this.match;
       base.round = { phase: m.phase, round: m.rounds.round, timeLeft: m.rounds.timeLeft, score: [...m.rounds.score], history: m.rounds.history.map(h => `${h.winnerSide}:${h.reason}`) };
       base.spike = { phase: m.spike.phase, site: m.spike.site, carrierId: m.spike.carrierId, timer: m.spike.timer };
+      base.credits = m.economy.get(p.id);
+      base.buyOpen = this.buyMenu.open;
+      base.loadout = { primary: p.loadout.primary?.def.id ?? null, secondary: p.loadout.secondary?.def.id ?? null };
       base.aliveCounts = { attackers: m.alive('attackers'), defenders: m.alive('defenders') };
     }
     return base;

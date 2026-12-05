@@ -12,7 +12,10 @@ import type { MapDef } from '../map/MapTypes';
 import { RoundManager, type Squad } from './RoundManager';
 import { SpikeSystem } from './SpikeSystem';
 import { WeaponInstance } from '../weapons/WeaponLogic';
-import { WEAPONS, ARMOR } from '../data/weapons';
+import { WEAPONS } from '../data/weapons';
+import { Economy, type BuyResult } from './Economy';
+import type { ShopItemId } from '../data/economy';
+import { planBotBuys } from '../ai/BotBuyer';
 import { RULES } from '../data/rules';
 import { GAME } from '../data/game';
 import type { TeamId } from '../data/teams';
@@ -27,8 +30,8 @@ import type { V3 } from '../utils/math';
 /** Original callsigns for bots. */
 const ALLY_NAMES = ['Kestrel', 'Bastion', 'Moss', 'Ember'];
 const ENEMY_NAMES = ['Viper', 'Granite', 'Halcyon', 'Rook', 'Quill'];
-/** Stage 2 stand-in for the economy: primaries handed out per round until the buy menu exists. */
-const STAGE2_PRIMARIES = ['rifle', 'rifle', 'smg', 'shotgun', 'sniper'] as const;
+/** Bots that play the squad's sniper role (buy the Longbow when rich). */
+const SNIPER_NAMES = new Set(['Ember', 'Viper']);
 
 export interface MatchHooks {
   /** Creates a combatant (Game also builds its view). */
@@ -38,6 +41,9 @@ export interface MatchHooks {
 export class MatchController {
   readonly rounds: RoundManager;
   readonly spike: SpikeSystem;
+  readonly economy = new Economy();
+  /** Spike was planted at some point this round (attackers' plant bonus). */
+  private plantedThisRound = false;
   readonly players: Combatant[] = [];
   readonly human: Combatant;
   private nav: BotNavigation;
@@ -92,16 +98,24 @@ export class MatchController {
       const k = this.stats.get(e.killerId), v = this.stats.get(e.victimId);
       if (k && e.killerId !== e.victimId) k.kills++;
       if (v) v.deaths++;
+      this.economy.onKill(this.byId(e.killerId), this.byId(e.victimId));
       for (const id of this.damageThisRound.get(e.victimId) ?? []) {
         if (id !== e.killerId) { const a = this.stats.get(id); if (a) a.assists++; }
       }
     }));
     this.unsub.push(bus.on('spike', e => {
-      if (e.kind === 'planted') { const s = this.stats.get(e.id); if (s) s.plants++; }
+      if (e.kind === 'planted') { const s = this.stats.get(e.id); if (s) s.plants++; this.plantedThisRound = true; }
       if (e.kind === 'defused') { const s = this.stats.get(e.id); if (s) s.defuses++; }
       if (e.kind === 'detonated') this.detonate(e.pos);
     }));
-    this.unsub.push(bus.on('round', e => { if (e.kind === 'buyStart') this.setupRound(); }));
+    this.unsub.push(bus.on('round', e => {
+      if (e.kind === 'buyStart') this.setupRound();
+      else if (e.kind === 'liveStart' || e.kind === 'matchEnd') this.economy.open = false;
+      else if (e.kind === 'roundEnd' && e.winner) {
+        this.economy.open = false;
+        this.economy.onRoundEnd(this.rounds.squadOf(e.winner), this.rounds.squadOf('attackers'), this.plantedThisRound, this.players);
+      }
+    }));
   }
 
   /** Starts a fresh match (scores reset, round 1 buy phase). */
@@ -125,8 +139,22 @@ export class MatchController {
     return n;
   }
 
+  private byId(id: number): Combatant | undefined { return this.players.find(c => c.id === id); }
+
+  /** First round of a half: everyone starts from scratch with starting credits. */
+  get pistolRound(): boolean { return this.rounds.round === 1 || this.rounds.round === RULES.halfLength + 1; }
+
+  /** Buys a shop item for `c` (buy phase only). */
+  buy(c: Combatant, id: ShopItemId): BuyResult { return this.economy.buy(c, id); }
+  /** Sells back an item `c` bought this round. */
+  sell(c: Combatant, id: ShopItemId): boolean { return this.economy.sell(c, id); }
+
   private setupRound(): void {
     this.damageThisRound.clear();
+    this.plantedThisRound = false;
+    const fresh = this.pistolRound;
+    if (fresh) this.economy.resetHalf(this.players.map(c => c.id));
+    this.economy.beginRound();
     const spawnIdx: Record<TeamId, number> = { attackers: 0, defenders: 0 };
     for (const c of this.players) {
       c.team = this.rounds.sideOf[c.squad];
@@ -134,22 +162,21 @@ export class MatchController {
       const s = spawns[spawnIdx[c.team]++ % spawns.length];
       // Attackers spawn at −Z and face +Z (yaw π); defenders face −Z (yaw 0).
       c.placeAt(s[0], s[1], s[2], c.team === 'attackers' ? Math.PI : 0);
-      const survived = c.alive && this.rounds.round > 1 && this.rounds.round !== RULES.halfLength + 1;
-      c.health.reset(survived ? Math.max(c.health.armor, 0) : 0);
-      c.health.armor = Math.max(c.health.armor, ARMOR.light.value);
+      // Survivors keep their guns and remaining armour; the dead (and everyone
+      // at the start of a half) restart with the free pistol and knife.
+      const survived = c.alive && !fresh;
+      const keptArmor = survived ? c.health.armor : 0;
+      if (!survived) { c.loadout.primary = null; c.loadout.secondary = null; }
+      c.health.reset(keptArmor);
       c.interact = false; c.ads = false;
-      // Stage 2 loadout (Stage 3 economy replaces this): keep a surviving primary, else hand one out.
-      if (!survived || !c.loadout.primary) {
-        const id = c.isPlayer ? 'rifle' : STAGE2_PRIMARIES[Math.floor(this.rng() * STAGE2_PRIMARIES.length)];
-        c.loadout.primary = new WeaponInstance(WEAPONS[id]);
-      }
       c.loadout.secondary ??= new WeaponInstance(WEAPONS.pistol);
       c.loadout.melee ??= new WeaponInstance(WEAPONS.knife);
       c.loadout.spike = null;
       for (const k of ['primary', 'secondary'] as const) c.loadout[k]?.refill();
-      c.activeSlot = 'primary';
-      c.loadout.primary.equip();
+      c.activeSlot = c.loadout.primary ? 'primary' : 'secondary';
+      c.weapon!.equip();
     }
+    this.botsBuy();
     // Spike to a random attacker (bots and human alike).
     const attackers = this.players.filter(c => c.team === 'attackers');
     const carrier = attackers[Math.floor(this.rng() * attackers.length)];
@@ -163,6 +190,27 @@ export class MatchController {
     for (const b of this.bots) b.resetForRound();
     this.directors.attackers.onRoundStart(this.rounds.round);
     this.directors.defenders.onRoundStart(this.rounds.round);
+  }
+
+  /** Every bot spends its credits (squads decide together whether to save). */
+  private botsBuy(): void {
+    const avg: [number, number] = [0, 0], n: [number, number] = [0, 0];
+    for (const c of this.players) { avg[c.squad] += this.economy.get(c.id); n[c.squad]++; }
+    const need = RULES.roundsToWin - 1;
+    for (const c of this.players) {
+      if (c.isPlayer) continue;
+      const other = c.squad === 0 ? 1 : 0;
+      const items = planBotBuys({
+        credits: this.economy.get(c.id),
+        squadAvgCredits: avg[c.squad] / Math.max(1, n[c.squad]),
+        pistolRound: this.pistolRound,
+        decisive: this.rounds.score[other] >= need || this.rounds.round === RULES.halfLength,
+        sniper: SNIPER_NAMES.has(c.name),
+        heldPrimary: c.loadout.primary?.def.id ?? null,
+        armor: c.health.armor,
+      }, this.rng);
+      for (const id of items) this.economy.buy(c, id);
+    }
   }
 
   /** Advances the match. The human's input has already been applied by Game this frame. */

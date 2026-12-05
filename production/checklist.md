@@ -81,13 +81,18 @@ Simplified-but-functional items are marked `[~]` with a note — never silently 
 - Known AI limits (Stage 4 polish): opening is usually a long mid duel; no crouch/jump-peeks; HOLD is static; no bot-vs-bot collision (steering only)
 
 ## Stage 3 — Competitive systems
-- [ ] Economy: starting credits, kill reward, win/loss rewards (loss streak), plant bonus, cap
-- [ ] Buy menu (B): categories, prices, buy buttons, credits, current loadout; armor
-- [ ] Weapons: Rifle, SMG, Sniper, Shotgun, Pistol, Knife — distinct behaviour
-- [ ] Bots buy based on economy
-- [ ] Scoreboard (Tab): K/D/A, credits, agent, alive state
-- [ ] Side switch at half; match end (first to N) + results screen (winner, score, stats, restart)
-- [~] Kill feed (done in Stage 1 HUD); team indicators (ally name tags / minimap dots)
+- [x] Economy: starting credits 800, kill +200, win +3000, loss 1900/2400/2900 streak, plant +300 (attackers), cap 9000 — `src/data/economy.ts`, `src/gameplay/Economy.ts`
+- [x] Buy menu (B, buy phase): categories, prices, stats, credits, owned/bought/can't-afford states; light/heavy armor; right-click sells back this round's purchases; virtual cursor keeps pointer lock
+- [x] Weapons: Rifle, SMG, Sniper, Shotgun, Pistol, Knife — distinct behaviour (Stage 1) + prices
+- [x] Survivors keep weapons + remaining armour; the dead restart with Sidearm + knife; halves start fresh (pistol rounds)
+- [x] Bots buy based on economy: squad-wide eco / force / full buy, designated sniper per squad — `src/ai/BotBuyer.ts`
+- [x] Scoreboard (Tab): K/D/A, damage, weapon, armour, credits (own squad), dead state (agent column arrives with Stage 3b)
+- [x] Side switch at half; match end (first to 7) + results screen (Stage 2)
+- [x] Kill feed; ally name tags; minimap with allies, spike carrier, spike, line-of-sight-spotted enemies
+- [x] Round-end banner shows the credits earned
+### Verification
+- [x] Unit: economy 16 + match-economy integration 5 (income, carry-over, death reset, bot buying, half reset); total 73
+- [x] Playwright: stage3 buy flow (click buy, right-click sell, closes when live) + screenshots `stage3-*.png`; total 9
 
 ## Stage 3b — Agents & abilities
 ### Framework

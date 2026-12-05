@@ -9,6 +9,9 @@ import { TEAMS } from '../data/teams';
 export interface BoardRow {
   id: number; name: string; squad: 0 | 1; team: TeamId; alive: boolean; me: boolean;
   kills: number; deaths: number; assists: number; damage: number; weapon: string;
+  /** Banked credits (null = hidden: enemy squad). */
+  credits: number | null;
+  armor: number;
 }
 
 export interface MatchSnapshot {
@@ -20,6 +23,9 @@ export interface MatchSnapshot {
   spikeClass: string;
   progress: { label: string; value: number; checkpoint?: boolean } | null;
   spectating: string | null;
+  /** The human's credits, and the income they earned last round (shown during the buy phase). */
+  credits: number;
+  income: number | null;
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -37,6 +43,7 @@ export class MatchHUD {
       <div id="spike-status" class="hidden"></div>
       <div id="progress" class="hidden"><div class="lbl"></div><div class="track"><div class="fill"></div></div><div class="mark hidden"></div></div>
       <div id="spectate" class="hidden"></div>
+      <div id="credits"></div>
       <div id="scoreboard" class="board hidden"></div>
       <div id="results" class="board hidden"></div>`;
     root.appendChild(this.el);
@@ -72,6 +79,9 @@ export class MatchHUD {
       (e.querySelector('.fill') as HTMLElement).style.width = `${pr.value * 100}%`;
       e.querySelector('.mark')!.classList.toggle('hidden', !pr.checkpoint);
     });
+    this.put('cr', `${s.credits}|${s.income}`, () => {
+      this.q('#credits').innerHTML = `¤ ${s.credits.toLocaleString('en-US')}${s.income ? `<small>+${s.income.toLocaleString('en-US')} last round</small>` : ''}`;
+    });
     this.put('spec', s.spectating ?? '', () => {
       const e = this.q('#spectate');
       e.classList.toggle('hidden', !s.spectating);
@@ -93,8 +103,8 @@ export class MatchHUD {
       if (!rs.length) return '';
       const team = rs[0].team;
       return `<h3 style="color:${TEAMS[team].ui}">${squad === 0 ? 'Your squad' : 'Enemy squad'} · ${TEAMS[team].name}</h3>
-        <table><tr><th>Player</th><th>Weapon</th><th>K</th><th>D</th><th>A</th><th>DMG</th></tr>
-        ${rs.map(r => `<tr class="${r.me ? 'me' : ''}${r.alive ? '' : ' dead'}"><td>${esc(r.name)}</td><td>${esc(r.weapon)}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.assists}</td><td>${r.damage}</td></tr>`).join('')}
+        <table><tr><th>Player</th><th>Weapon</th><th>Armor</th><th>Credits</th><th>K</th><th>D</th><th>A</th><th>DMG</th></tr>
+        ${rs.map(r => `<tr class="${r.me ? 'me' : ''}${r.alive ? '' : ' dead'}"><td>${r.alive ? '' : '✖ '}${esc(r.name)}</td><td>${esc(r.weapon)}</td><td>${r.armor ? (r.armor > 25 ? 'Heavy' : 'Light') : '–'}</td><td>${r.credits === null ? '–' : '¤ ' + r.credits.toLocaleString('en-US')}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.assists}</td><td>${r.damage}</td></tr>`).join('')}
         </table>`;
     };
     return table(0) + table(1);

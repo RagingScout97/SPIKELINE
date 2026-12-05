@@ -146,3 +146,35 @@
 #results .rounds { display: flex; gap: 4px; flex-wrap: wrap; margin: 8px 0 4px; }
 #results .rnd { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; border-radius: 3px; color: #111; }
 #results .btn { display: inline-block; width: auto; margin: 14px 10px 0 0; }
+
+/* ---------------- Stage 3: buy menu ---------------- */
+#buy { position: fixed; inset: 0; pointer-events: auto; background: rgba(6, 9, 14, 0.55); display: flex; align-items: center; justify-content: center; z-index: 30; cursor: default; }
+#buy.hidden { display: none; }
+#buy .buy-panel { width: min(1060px, 94vw); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 6px; padding: 18px 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+#buy .buy-hdr { display: flex; align-items: baseline; gap: 22px; margin-bottom: 14px; }
+#buy .buy-title { font-size: 28px; font-weight: 900; letter-spacing: 5px; }
+#buy .buy-credits { font-size: 22px; color: #ffd166; font-weight: 700; }
+#buy .buy-time { flex: 1; opacity: 0.7; letter-spacing: 1px; font-size: 14px; }
+#buy .buy-close { background: transparent; color: var(--text); border: 1px solid var(--line); padding: 6px 12px; font: inherit; font-size: 12px; letter-spacing: 2px; cursor: pointer; }
+#buy .buy-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+#buy .buy-cat h4 { margin: 0 0 8px; font-size: 12px; letter-spacing: 3px; opacity: 0.65; text-transform: uppercase; }
+#buy .buy-item { position: relative; border: 1px solid var(--line); border-radius: 4px; padding: 12px; margin-bottom: 10px; background: rgba(255,255,255,0.03); cursor: pointer; transition: background 0.08s, border-color 0.08s; }
+#buy .buy-item .nm { font-weight: 800; font-size: 16px; letter-spacing: 1px; }
+#buy .buy-item .st { font-size: 11px; opacity: 0.65; margin: 4px 0 10px; }
+#buy .buy-item .pr { font-size: 15px; color: #ffd166; font-weight: 700; }
+#buy .buy-item .tag { font-size: 10px; letter-spacing: 1px; margin-top: 6px; min-height: 12px; }
+#buy .buy-item.hover, #buy .buy-item:hover { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.45); }
+#buy .buy-item.owned { border-color: var(--good); }
+#buy .buy-item.owned .tag { color: var(--good); }
+#buy .buy-item.sell { border-color: #ffd166; background: rgba(255, 209, 102, 0.08); }
+#buy .buy-item.sell .tag { color: #ffd166; }
+#buy .buy-item.poor { opacity: 0.45; }
+#buy .buy-item.poor .tag { color: var(--bad); }
+#buy .buy-foot { margin-top: 6px; font-size: 12px; opacity: 0.55; }
+#buy .buy-cursor { position: fixed; left: 0; top: 0; width: 14px; height: 14px; margin: -2px 0 0 -2px; pointer-events: none;
+  border-left: 2px solid #fff; border-top: 2px solid #fff; box-shadow: -1px -1px 0 #000; transform-origin: 0 0; }
+
+/* credits + minimap */
+#credits { position: fixed; left: 24px; bottom: 112px; font-size: 18px; font-weight: 800; color: #ffd166; text-shadow: 0 1px 3px rgba(0,0,0,0.6); letter-spacing: 1px; }
+#credits small { color: var(--text); opacity: 0.7; font-weight: 600; font-size: 12px; margin-left: 8px; letter-spacing: 1px; }
+#minimap { position: fixed; left: 18px; top: 30px; width: 190px; height: 190px; border-radius: 6px; border: 1px solid var(--line); background: rgba(10, 14, 20, 0.6); }
