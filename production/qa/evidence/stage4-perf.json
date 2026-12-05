@@ -1,0 +1,28 @@
+{
+  "budget": {
+    "drawCalls": 400,
+    "triangles": 300000,
+    "simStepMs": 4
+  },
+  "attacker-spawn": {
+    "calls": 174,
+    "triangles": 12300
+  },
+  "mid": {
+    "calls": 195,
+    "triangles": 13338
+  },
+  "a-site": {
+    "calls": 237,
+    "triangles": 15354
+  },
+  "b-site": {
+    "calls": 251,
+    "triangles": 16316
+  },
+  "simStepMs": 0.501,
+  "during": {
+    "phase": "live",
+    "alive": 9
+  }
+}

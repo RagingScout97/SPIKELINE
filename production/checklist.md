@@ -130,9 +130,10 @@ Simplified-but-functional items are marked `[~]` with a note — never silently 
 - [x] Procedural sound effects (WebAudio): shots, footsteps, reload, spike beeps, abilities — `src/audio/` (Synth + GameAudio), distance falloff / stereo pan / far-muffle, unlocked on first click or key, volume slider wired; unit 18 (`tests/unit/audio/`), Playwright `audio.spec.ts` measures a non-silent output and silence at volume 0
 - [x] Viewmodel animations: bob, sway, reload, equip (in `ViewModel.update` since Stage 1; seen in stage1 weapon-switch/reload runs)
 - [x] Hit feedback: characters flash white (gold on headshot) for 0.12 s when damaged (`CharacterModel.flashHit`); death topple since Stage 1
-- [ ] Lighting pass
+- [x] Lighting pass: ACES filmic tone mapping (floors no longer clip to white), lower warmer sun for raking light + stronger lit/shade contrast, sky fill tuned so shaded walls stay readable; values in `src/data/lighting.ts`. Before/after: `stage4-light-*-before.png` vs `stage4-light-*.png`
 - [x] Settings: sensitivity, FOV, volume, keybinds, graphics quality — Key bindings screen (click → press key, Esc cancels, conflicts swap, reset to defaults; saved as overrides; HUD prompts/ability keys/controls screen follow the bindings; touch devices keep defaults). Graphics Low/Medium/High = pixel-ratio cap 1/1.5/2 + shadows off/2048/4096, applied live (`data/graphics.ts`)
-- [~] Performance pass: map blocks already one InstancedMesh per kind, effects pooled; graphics presets give low-end devices a cheaper path. A measured frame-budget check is still to do
+- [x] Performance pass: characters merged into one mesh per rigid part (vertex colours, ~48 → ~14 meshes each) and third-person weapons merged per material (cached per kind): character meshes 472 → 157. Full 5v5 frame incl. shadow pass: 539 → 174–251 draw calls, ≤17k triangles; simulation step 0.07 ms (live round, 9 alive). Budget (400 draws / 300k tris / 4 ms sim) enforced by `perf.spec.ts`, numbers in `production/qa/evidence/stage4-perf.json`
 ### Verification (Stage 4 polish, 2026-12-06)
 - [x] Unit: key binding logic 10 (`tests/unit/ui/controls.test.ts`); total 188
 - [x] Playwright: `polish.spec.ts` — rebind jump→V and reload↔F swap persist into play (V jumps, Space doesn't), reset restores defaults; graphics Low/Medium change shadow + pixel ratio live; a shot dummy flashes then clears. Screenshots `stage4-*.png`; total 21
+- [x] Playwright `perf.spec.ts`: 5v5 budget at 4 Foundry viewpoints + lighting screenshots; total 22

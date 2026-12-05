@@ -13,10 +13,15 @@
  * and foregrip; legs always use a planar 2-bone IK towards foot targets, which
  * drives walk, crouch and airborne poses with the same code.
  *
- * Geometry is shared module-wide; materials are per instance (for highlight).
+ * Draw-call budget: every rigid part (hips, each leg/arm segment, spine, head)
+ * is ONE merged mesh with per-vertex colours and a shared per-character
+ * material, so a soldier costs ~14 draws instead of ~48 (×2 with shadows).
+ * Glowing pieces (the visor) stay separate meshes with their own emissive
+ * material. Materials are per instance (for highlight / hit flash).
  */
 import * as THREE from 'three';
 import type { CharacterAnimState, CharacterPalette, WeaponModelKind } from './ModelTypes';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildWeaponModel } from '../weapons/WeaponModels';
 
 // ---------------------------------------------------------------------------
@@ -59,6 +64,47 @@ const _u = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
+
+/** Third-person weapon geometry merged per material, shared by every character holding that kind. */
+const mergedWeaponCache = new Map<WeaponModelKind, { geo: THREE.BufferGeometry; mat: THREE.Material }[]>();
+
+/**
+ * Replaces the meshes of a freshly built weapon with one merged mesh per
+ * material (≈2–4 draws instead of ≈8–12). Non-mesh markers (muzzle, aim) stay.
+ */
+function mergeWeaponMeshes(kind: WeaponModelKind, w: THREE.Group): void {
+  w.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(w.matrixWorld).invert();
+  const meshes: THREE.Mesh[] = [];
+  w.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+  let parts = mergedWeaponCache.get(kind);
+  if (!parts) {
+    const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const m4 = new THREE.Matrix4();
+    for (const mesh of meshes) {
+      const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+      for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+      g.applyMatrix4(m4.multiplyMatrices(inv, mesh.matrixWorld));
+      const mat = mesh.material as THREE.Material;
+      if (!byMat.has(mat)) byMat.set(mat, []);
+      byMat.get(mat)!.push(g);
+    }
+    parts = [];
+    for (const [mat, geos] of byMat) {
+      const geo = mergeGeometries(geos, false);
+      for (const g of geos) g.dispose();
+      if (geo) { geo.computeBoundingSphere(); parts.push({ geo, mat }); }
+    }
+    mergedWeaponCache.set(kind, parts);
+  }
+  for (const mesh of meshes) mesh.removeFromParent();
+  for (const { geo, mat } of parts) {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    w.add(mesh);
+  }
+}
 
 function boxGeo(w: number, h: number, d: number): THREE.BufferGeometry {
   const key = `${w}:${h}:${d}`;
@@ -130,6 +176,8 @@ export class CharacterModel {
   private readonly armR: Arm;
 
   private readonly mats: THREE.MeshLambertMaterial[] = [];
+  /** Merged per-part geometries owned by this instance. */
+  private readonly ownGeos: THREE.BufferGeometry[] = [];
   private readonly baseEmissive: THREE.Color[] = [];
   private readonly baseEmissiveIntensity: number[] = [];
   private weaponMats: THREE.MeshLambertMaterial[] = [];
@@ -153,12 +201,22 @@ export class CharacterModel {
 
   /** @param palette team/agent colours */
   constructor(palette: CharacterPalette) {
-    const m = (color: string, glow = 0): THREE.MeshLambertMaterial => {
-      const mt = new THREE.MeshLambertMaterial({ color, flatShading: true });
-      if (glow > 0) {
-        mt.emissive.set(color);
-        mt.emissiveIntensity = glow;
+    // Plain colours are baked into vertex colours of one shared material; glowing
+    // ones get their own material (emissive is per material, not per vertex).
+    const body = new THREE.MeshLambertMaterial({ color: '#ffffff', vertexColors: true, flatShading: true });
+    this.mats.push(body);
+    this.baseEmissive.push(body.emissive.clone());
+    this.baseEmissiveIntensity.push(body.emissiveIntensity);
+    const tints = new Map<THREE.Material, THREE.Color>();
+    const m = (color: string, glow = 0): THREE.Material => {
+      if (glow <= 0) {
+        const tag = new THREE.MeshBasicMaterial(); // placeholder key only, never rendered
+        tints.set(tag, new THREE.Color(color));
+        return tag;
       }
+      const mt = new THREE.MeshLambertMaterial({ color, flatShading: true });
+      mt.emissive.set(color);
+      mt.emissiveIntensity = glow;
       this.mats.push(mt);
       this.baseEmissive.push(mt.emissive.clone());
       this.baseEmissiveIntensity.push(mt.emissiveIntensity);
@@ -172,16 +230,31 @@ export class CharacterModel {
     const gear = m('#3b3e38');
     const dark = m('#232428');
     const belt = m('#4a3626');
+    /** Pieces waiting to be merged, per parent joint. */
+    const pending = new Map<THREE.Object3D, THREE.BufferGeometry[]>();
 
-    const add = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mt: THREE.Material, x: number, y: number, z: number): THREE.Mesh => {
-      const mesh = new THREE.Mesh(geo, mt);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      parent.add(mesh);
-      return mesh;
+    const add = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mt: THREE.Material, x: number, y: number, z: number): void => {
+      const tint = tints.get(mt);
+      if (!tint) {
+        const mesh = new THREE.Mesh(geo, mt);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        parent.add(mesh);
+        return;
+      }
+      const g = (geo.index ? geo.toNonIndexed() : geo.clone());
+      g.deleteAttribute('uv');
+      g.translate(x, y, z);
+      const n = g.getAttribute('position').count;
+      const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { col[i * 3] = tint.r; col[i * 3 + 1] = tint.g; col[i * 3 + 2] = tint.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      let list = pending.get(parent);
+      if (!list) { list = []; pending.set(parent, list); }
+      list.push(g);
     };
-    const box = (parent: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number, mt: THREE.Material): THREE.Mesh =>
+    const box = (parent: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number, mt: THREE.Material): void =>
       add(parent, boxGeo(w, h, d), mt, x, y, z);
 
     this.root.name = 'character';
@@ -269,6 +342,20 @@ export class CharacterModel {
     this.holder.position.copy(HOLD_OFFSET);
     this.aimPivot.add(this.holder);
 
+    // --- merge each joint's plain pieces into one mesh ---
+    for (const [parent, geos] of pending) {
+      const merged = mergeGeometries(geos, false);
+      for (const g of geos) g.dispose();
+      if (!merged) continue;
+      merged.computeBoundingSphere();
+      this.ownGeos.push(merged);
+      const mesh = new THREE.Mesh(merged, body);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+    }
+    for (const tag of tints.keys()) tag.dispose();
+
     this.update(0, { speed: 0, crouch: 0, pitch: 0, grounded: true, aiming: false, dead: 0 });
   }
 
@@ -285,6 +372,7 @@ export class CharacterModel {
     }
     if (!kind) return;
     const w = buildWeaponModel(kind);
+    mergeWeaponMeshes(kind, w);
     // Per-instance material clones so highlight does not tint every weapon.
     const remap = new Map<THREE.Material, THREE.MeshLambertMaterial>();
     w.traverse((o) => {
@@ -492,6 +580,8 @@ export class CharacterModel {
     this.setWeapon(null);
     for (const mt of this.mats) mt.dispose();
     this.mats.length = 0;
+    for (const g of this.ownGeos) g.dispose();
+    this.ownGeos.length = 0;
     this.root.removeFromParent();
   }
 }

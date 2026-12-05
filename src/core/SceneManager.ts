@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { TOUCH } from '../data/touch';
 import { GAME } from '../data/game';
 import type { GraphicsPreset } from '../data/graphics';
+import { LIGHTING } from '../data/lighting';
 
 export class SceneManager {
   readonly renderer: THREE.WebGLRenderer;
@@ -27,15 +28,18 @@ export class SceneManager {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.autoClear = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = LIGHTING.exposure;
 
     this.camera = new THREE.PerspectiveCamera(GAME.fov, 16 / 9, 0.05, 400);
     this.camera.rotation.order = 'YXZ';
     this.viewCamera = new THREE.PerspectiveCamera(60, 16 / 9, 0.01, 10);
 
     // Lighting: sky/ground hemisphere + one shadow-casting sun covering the whole map.
-    this.scene.add(new THREE.HemisphereLight('#dfefff', '#5a5048', 1.6));
-    this.sun = new THREE.DirectionalLight('#fff4e0', 2.4);
-    this.sun.position.set(40, 80, 25);
+    const L = LIGHTING;
+    this.scene.add(new THREE.HemisphereLight(L.hemi.sky, L.hemi.ground, L.hemi.intensity));
+    this.sun = new THREE.DirectionalLight(L.sun.color, L.sun.intensity);
+    this.sun.position.set(...L.sun.position);
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
     sc.left = -80; sc.right = 80; sc.top = 80; sc.bottom = -80; sc.near = 1; sc.far = 220;
@@ -45,8 +49,8 @@ export class SceneManager {
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.sun, this.sun.target);
 
-    this.viewScene.add(new THREE.HemisphereLight('#ffffff', '#666666', 2.0));
-    const vSun = new THREE.DirectionalLight('#ffffff', 1.5);
+    this.viewScene.add(new THREE.HemisphereLight('#ffffff', '#666666', LIGHTING.view.hemi));
+    const vSun = new THREE.DirectionalLight('#ffffff', LIGHTING.view.sun);
     vSun.position.set(0.5, 1, 0.3);
     this.viewScene.add(vSun);
 
@@ -75,7 +79,7 @@ export class SceneManager {
   /** Sets sky + fog colours for the current map. */
   setAtmosphere(sky: string, fog: string): void {
     this.scene.background = new THREE.Color(sky);
-    this.scene.fog = new THREE.Fog(fog, 70, 260);
+    this.scene.fog = new THREE.Fog(fog, LIGHTING.fog.near, LIGHTING.fog.far);
   }
 
   /** Field of view from settings (degrees). */
