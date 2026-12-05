@@ -1,0 +1,129 @@
+# Spikeline — Master Checklist
+
+Status keys: `[ ]` todo · `[~]` in progress / simplified · `[x]` done and verified in a run.
+An item is `[x]` only when it was observed working in the game (or covered by a passing test).
+Simplified-but-functional items are marked `[~]` with a note — never silently dropped.
+
+---
+
+## Stage 0 — Project setup
+- [x] Studio template inspected; Web engine (Three.js + TS + Vite) chosen
+- [x] Scaffold copied (`web-scaffold.sh --starter three`), deps pinned for Node 20
+- [x] Game brief (`design/game-brief.md`)
+- [x] Master checklist (this file)
+- [x] Architecture doc (`docs/architecture/overview.md`)
+
+## Stage 1 — Playable FPS foundation
+### Core
+- [x] Three.js renderer, scene, lights, shadows, fog, window resize
+- [x] Game loop with delta time (clamped), fixed update order
+- [x] Event bus for cross-system communication (no UI ↔ gameplay direct refs)
+- [x] Data-driven config (`src/data/*.ts`): movement, weapons, map, teams
+- [x] InputManager (keys by `event.code`, mouse buttons, pointer lock, mouse delta)
+### Player
+- [x] First-person camera (yaw/pitch, pitch clamp, eye height, crouch lerp)
+- [x] WASD with acceleration / deceleration (ground + air control)
+- [x] Gravity + jump (grounded check)
+- [x] Walk (Shift) and crouch (Ctrl) speeds; crouch lowers eye & hitbox
+- [x] Collision: capsule/AABB vs world boxes, step-up onto small ledges, slide along walls
+- [x] Health, armor, damage, death, respawn (training-mode respawn; rounds replace it in Stage 2)
+### Weapons
+- [x] Weapon data: damage, fire rate, mag, reload, range, recoil, spread, headshot mult, move penalty, falloff
+- [x] First-person viewmodel from primitives (body, barrel, mag, grip, sight)
+- [x] Hitscan raycast vs world + character hitboxes (head / body / legs)
+- [x] Spread (base + movement + airborne penalty), ADS reduces spread + zoom
+- [x] Recoil (pattern climb + recovery), viewmodel kick
+- [x] Reload (R + auto on empty), reserve ammo
+- [x] Weapon slots 1 primary / 2 secondary / 3 knife (slot 4 spike is wired, filled in Stage 2)
+- [x] Knife melee (short-range ray, front/back damage)
+- [x] Bullet impact decals/sparks + tracers (pooled, no per-frame allocation)
+### Characters
+- [x] Blocky character model (torso, head, arms, legs, hands, feet, held gun)
+- [x] Team colours (Attackers orange/red, Defenders blue/cyan)
+- [x] Walk cycle with leg/arm IK, crouch, airborne and death-topple poses
+- [x] Hitbox groups (head/body/legs) used by raycasts
+- [x] Training range: static, strafing and armed "sentry" dummies that respawn (sentries exercise player damage)
+### Map
+- [x] Original tactical map: A site, B site, Mid, connectors, attacker & defender spawns
+- [x] Multiple entrances per site; long sightlines + close corners
+- [x] Elevation: ramps, stairs, a raised platform
+- [x] Crates, barriers, doorways, windows; per-zone colours
+- [x] Site markers (A / B plant zones as floor decals + labels)
+- [x] Collision on all solid geometry; map boundary
+### HUD (Stage 1 scope)
+- [x] Crosshair (dynamic spread), health, armor, ammo, reload indicator
+- [x] Hit marker (headshot variant), damage indicator, kill notification
+- [x] Main menu with Play, Controls, Settings (sensitivity, FOV, volume*, FPS) + pause menu  
+      *volume is stored but there is no audio until Stage 4
+### Verification
+- [x] `npm run typecheck` clean
+- [x] Unit tests: 30 passing (movement/collision 10, weapons/damage/shooting 11, map validation 9)
+- [x] Playwright: 5 passing (boot, movement, kill+reload, sentry damage, weapon switch/ADS/scope); screenshots in `production/qa/evidence/`
+
+## Stage 2 — Tactical gameplay
+- [x] Teams 5v5 (human + 4 bot allies vs 5 bots), TeamManager
+- [x] Navigation graph (waypoints + A*) authored with the map
+- [x] Bot: patrol / move to site / follow / engage / take cover / reload / retreat
+- [x] Bot aim: reaction time, aim error, line-of-sight checks, vision cone
+- [x] Bot attackers pick a site, carry, plant; bot defenders hold sites, rotate, defuse
+- [x] RoundManager state machine: Buy → Live → Planted → RoundEnd → (Half) → MatchEnd
+- [x] Timers: buy, round, plant, detonation, defuse
+- [x] Spike: carry (attackers only), drop on death, pick up, plant in site (hold key, interrupt on move), world object + beeping, defuse (hold key)
+- [x] Plant/defuse progress bars; spike status on HUD
+- [x] Win conditions incl. "attackers dead after plant → defenders must still defuse"
+- [x] Round announcements; team score
+- [x] Slot 4 = spike; interaction key (F / hold)
+### Verification
+- [x] `npm run typecheck` clean
+- [x] Unit tests: 48 passing (adds rounds/spike 6, nav 6, headless 5v5 bot simulation 5, physics regression 1)
+- [x] Playwright: 7 passing (adds bot round played to a result, player plants at A); screenshots `stage2-*.png`
+- [x] Fixed: blocked moves could resolve behind the pre-move position (teleport through walls); bot/director bus listeners leaked across rounds
+- Known AI limits (Stage 4 polish): opening is usually a long mid duel; no crouch/jump-peeks; HOLD is static; no bot-vs-bot collision (steering only)
+
+## Stage 3 — Competitive systems
+- [ ] Economy: starting credits, kill reward, win/loss rewards (loss streak), plant bonus, cap
+- [ ] Buy menu (B): categories, prices, buy buttons, credits, current loadout; armor
+- [ ] Weapons: Rifle, SMG, Sniper, Shotgun, Pistol, Knife — distinct behaviour
+- [ ] Bots buy based on economy
+- [ ] Scoreboard (Tab): K/D/A, credits, agent, alive state
+- [ ] Side switch at half; match end (first to N) + results screen (winner, score, stats, restart)
+- [~] Kill feed (done in Stage 1 HUD); team indicators (ally name tags / minimap dots)
+
+## Stage 3b — Agents & abilities
+### Framework
+- [ ] Agent, AgentManager, Ability, AbilityManager, AbilityCooldown, AbilityProjectile,
+      AbilityEffect, AreaOfEffect, StatusEffect — data-driven definitions
+- [ ] Keys Z / Q / E / X, rebindable via config (C is crouch)
+- [ ] Charges, cooldowns, purchasable charges in buy phase, signature recharge, ultimate points
+- [ ] Ult points: kills, deaths, plant, defuse, ult orbs on map
+- [ ] Status effects: blind, slow, reveal, concuss, damage reduction, haste, pull
+- [ ] Smoke blocks bot vision and player view (raycast occlusion)
+- [ ] Audio hooks (event names) for all ability events
+- [ ] Ability HUD: 4 slots, icon, name, key, cooldown, charges, ult progress
+- [ ] Agent select screen: 8 agents, role, ability text, lock-in; per-agent colours
+### Priority 4 (implement + test first)
+- [ ] Smoke Orb (Mist C)
+- [ ] Flash Burst (Phantom C)
+- [ ] Scanner Pulse / Recon (Echo Q)
+- [ ] Dash (Phantom Q)
+### Remaining 28
+- [ ] Phantom: Combat Stim, Overdrive
+- [ ] Vortex: Shockwave, Gravity Pull, Phase Step, Cataclysm
+- [ ] Echo: Recon Drone, Tracking Dart, Surveillance Grid
+- [ ] Rift: Breach Wave, Seeker, Concussive Charge, Earthbreaker
+- [ ] Mist: Smoke Wall, Toxic Zone, Blackout
+- [ ] Tempest: Flame Zone, Ice Wall (destructible), Slow Field, Storm Field
+- [ ] Aegis: Barrier Wall, Healing Pulse, Defensive Sensor, Fortress
+- [ ] Trapper: Tripwire, Proximity Mine, Recon Camera, Lockdown Trap
+### Bot ability usage
+- [ ] Controllers smoke entrances before pushes; Initiators scan before entering;
+      Sentinels trap entrances on defence; Duelists dash/flash on entry; ults on value
+
+## Stage 4 — Polish
+- [ ] HUD polish, minimap
+- [ ] Procedural sound effects (WebAudio): shots, footsteps, reload, spike beeps, abilities
+- [ ] Viewmodel animations: bob, sway, reload, equip
+- [ ] Hit feedback: blood-less hit flashes, ragdoll-lite death topple
+- [ ] Lighting pass
+- [ ] Settings: sensitivity, FOV, volume, keybinds, graphics quality
+- [ ] Performance pass: instanced static map geometry, pooled effects, budget check

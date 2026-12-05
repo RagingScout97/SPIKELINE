@@ -1,0 +1,123 @@
+/**
+ * Data format for a map. Maps are pure data (src/map/maps/*.ts); MapBuilder turns
+ * them into meshes + colliders, and the nav graph feeds bot AI (Stage 2).
+ *
+ * Conventions: metres, Y up. Ground floor top is y = 0. Attackers spawn at
+ * the -Z end of the map, defenders at the +Z end (mirroring is not assumed).
+ */
+export type Vec3T = [number, number, number];
+export type Vec2T = [number, number];
+
+/** Visual role of a block; MapBuilder picks material settings from it. */
+export type BlockKind = 'floor' | 'wall' | 'cover' | 'trim' | 'ceiling' | 'glass' | 'boundary';
+
+export interface MapBlockDef {
+  /** Minimum corner [x, y, z]. */
+  min: Vec3T;
+  /** Maximum corner [x, y, z]. */
+  max: Vec3T;
+  color: string;
+  kind?: BlockKind;
+  /** Collision mask (see physics MASK). Default: all (move + bullet + vision). */
+  mask?: number;
+}
+
+export interface MapRampDef {
+  /** Footprint min [x, z]. */
+  min: Vec2T;
+  /** Footprint max [x, z]. */
+  max: Vec2T;
+  /** Axis along which height changes. */
+  axis: 'x' | 'z';
+  /** Surface height at the min end of `axis`. */
+  y0: number;
+  /** Surface height at the max end of `axis`. */
+  y1: number;
+  /** Bottom of the ramp (floor it rests on). */
+  baseY: number;
+  color: string;
+}
+
+export interface MapSiteDef {
+  id: 'A' | 'B';
+  /** Plant zone footprint [x, z]. */
+  min: Vec2T;
+  max: Vec2T;
+  /** Floor height of the plant zone. */
+  y: number;
+}
+
+export interface MapLabelDef {
+  text: string;
+  position: Vec3T;
+  color?: string;
+  size?: number;
+}
+
+/** Named region used by HUD callouts and bot tactics. */
+export interface MapCalloutDef {
+  name: string;
+  min: Vec2T;
+  max: Vec2T;
+}
+
+/** A navigation waypoint; links are bidirectional ids. */
+export interface NavNodeDef {
+  id: number;
+  pos: Vec3T;
+  links: number[];
+  /** Optional tags bots use: 'siteA', 'siteB', 'mid', 'attackerSpawn', 'defenderSpawn', 'choke', 'cover'. */
+  tags?: string[];
+}
+
+export interface MapDef {
+  name: string;
+  skyColor: string;
+  fogColor: string;
+  /** Overall playable bounds, used for the outer boundary walls and minimap. */
+  bounds: { min: Vec2T; max: Vec2T };
+  blocks: MapBlockDef[];
+  ramps: MapRampDef[];
+  sites: MapSiteDef[];
+  spawns: { attackers: Vec3T[]; defenders: Vec3T[] };
+  labels: MapLabelDef[];
+  callouts: MapCalloutDef[];
+  /** Practice dummy positions (Stage 1 target practice). */
+  dummies: Vec3T[];
+  nav: NavNodeDef[];
+}
+
+/**
+ * Authoring helper: an axis-aligned block from centre x/z, size w (x) / d (z),
+ * bottom y and height h.
+ */
+export function box(cx: number, cz: number, w: number, d: number, y: number, h: number,
+  color: string, kind: BlockKind = 'wall', mask?: number): MapBlockDef {
+  return { min: [cx - w / 2, y, cz - d / 2], max: [cx + w / 2, y + h, cz + d / 2], color, kind, mask };
+}
+
+/** Authoring helper: a block from explicit x/z extents. */
+export function span(x0: number, z0: number, x1: number, z1: number, y: number, h: number,
+  color: string, kind: BlockKind = 'wall', mask?: number): MapBlockDef {
+  return { min: [Math.min(x0, x1), y, Math.min(z0, z1)], max: [Math.max(x0, x1), y + h, Math.max(z0, z1)], color, kind, mask };
+}
+
+/**
+ * Authoring helper: a straight staircase of `steps` boxes rising along +axis
+ * (or -axis when dir = -1), each step `stepH` high, filling footprint x0..x1, z0..z1.
+ */
+export function stairs(x0: number, z0: number, x1: number, z1: number, baseY: number, topY: number,
+  steps: number, axis: 'x' | 'z', dir: 1 | -1, color: string): MapBlockDef[] {
+  const out: MapBlockDef[] = [];
+  const lo = axis === 'x' ? Math.min(x0, x1) : Math.min(z0, z1);
+  const hi = axis === 'x' ? Math.max(x0, x1) : Math.max(z0, z1);
+  const len = (hi - lo) / steps;
+  for (let i = 0; i < steps; i++) {
+    const h = ((i + 1) / steps) * (topY - baseY);
+    const a = dir === 1 ? lo + i * len : hi - (i + 1) * len;
+    const b = a + len;
+    if (axis === 'x') out.push(span(a, z0, b, z1, baseY, h, color, 'floor'));
+    else out.push(span(x0, a, x1, b, baseY, h, color, 'floor'));
+  }
+  return out;
+}

@@ -1,0 +1,243 @@
+/**
+ * In-game HUD (DOM overlay). Display only: it reads a per-frame snapshot via
+ * `update()` and reacts to bus events; it never mutates game state.
+ * DOM writes only happen when a displayed value changes.
+ */
+import type { EventBus } from '../core/EventBus';
+import type { GameEvents } from '../core/events';
+import type { TeamId } from '../data/teams';
+
+/** What the HUD needs each frame. */
+export interface HudSnapshot {
+  hp: number;
+  maxHp: number;
+  armor: number;
+  weaponName: string;
+  ammo: number;
+  reserve: number;
+  magSize: number;
+  /** 0..1 reload progress, or -1. */
+  reload: number;
+  /** Spread in radians, drives the crosshair gap. */
+  spread: number;
+  fovDeg: number;
+  scoped: boolean;
+  alive: boolean;
+  respawnIn: number;
+  activeSlot: string;
+  slots: { key: string; label: string; filled: boolean; slot: string }[];
+  /** Yaw of the local player, for damage direction indicators. */
+  yaw: number;
+  x: number;
+  z: number;
+  hint: string | null;
+}
+
+/** Name/team lookup so kill-feed entries can be coloured. */
+export type NameLookup = (id: number) => { name: string; team: TeamId } | null;
+
+export class GameHUD {
+  readonly el: HTMLElement;
+  private q = <T extends HTMLElement>(sel: string): T => this.el.querySelector(sel) as T;
+  private last = new Map<string, string>();
+  private hitTimer = 0;
+  private dmgTimer = 0;
+  private killNoticeTimer = 0;
+  /** Seconds until the announcement hides (0 = stays until replaced). */
+  private announceTimer = 0;
+  private fpsAcc = 0; private fpsFrames = 0;
+  private dirs: { el: HTMLElement; x: number; z: number; t: number }[] = [];
+  private unsub: (() => void)[] = [];
+
+  constructor(root: HTMLElement, private bus: EventBus<GameEvents>, private localId: () => number, private lookup: NameLookup) {
+    this.el = document.createElement('div');
+    this.el.id = 'hud';
+    this.el.innerHTML = `
+      <div id="damage-vignette"></div>
+      <div id="scope" class="hidden"></div>
+      <div id="crosshair">
+        <div class="ch dot"></div>
+        <div class="ch h l"></div><div class="ch h r"></div>
+        <div class="ch v t"></div><div class="ch v b"></div>
+      </div>
+      <div id="hitmarker"></div>
+      <div id="damage-dirs"></div>
+      <div id="topbar" class="hud-panel">
+        <div class="score atk" id="score-atk">0</div>
+        <div class="timer" id="round-timer">--:--</div>
+        <div class="score def" id="score-def">0</div>
+      </div>
+      <div id="mode-label">Training</div>
+      <div id="killfeed"></div>
+      <div id="announce" class="hidden"><div class="big"></div><div class="small"></div></div>
+      <div id="killnotice"></div>
+      <div id="hint" class="hidden"></div>
+      <div id="vitals">
+        <div class="vital hud-panel" id="hp-box"><div class="label">Health</div><div class="value" id="hp">100</div><div class="bar"><div id="hp-bar"></div></div></div>
+        <div class="vital hud-panel" id="armor-box"><div class="label">Armor</div><div class="value" id="armor">0</div><div class="bar"><div id="armor-bar"></div></div></div>
+      </div>
+      <div id="weapon-box" class="hud-panel">
+        <div id="weapon-name"></div>
+        <div id="ammo"><span class="mag"></span> <span class="reserve"></span></div>
+        <div id="reload"><div></div></div>
+        <div id="reload-hint"></div>
+        <div id="slots"></div>
+      </div>
+      <div id="death" class="hidden"><div class="big">ELIMINATED</div><div class="small"></div></div>
+      <div id="fps"></div>`;
+    root.appendChild(this.el);
+
+    this.unsub.push(bus.on('hit', (e) => {
+      if (e.attackerId === this.localId() && e.victimId !== this.localId()) this.showHitmarker(e.zone === 'head', e.killed);
+      if (e.victimId === this.localId()) this.showDamage(e.attackerId);
+    }));
+    this.unsub.push(bus.on('kill', (e) => {
+      this.addKillFeed(e.killerId, e.victimId, e.weaponId, e.headshot);
+      if (e.killerId === this.localId() && e.victimId !== this.localId()) this.showKillNotice(e.headshot);
+    }));
+  }
+
+  private set(key: string, el: HTMLElement, value: string, prop: 'text' | 'width' | 'html' = 'text'): void {
+    if (this.last.get(key) === value) return;
+    this.last.set(key, value);
+    if (prop === 'text') el.textContent = value;
+    else if (prop === 'html') el.innerHTML = value;
+    else el.style.width = value;
+  }
+
+  private toggle(key: string, el: HTMLElement, cls: string, on: boolean): void {
+    const v = on ? '1' : '0';
+    if (this.last.get(key) === v) return;
+    this.last.set(key, v);
+    el.classList.toggle(cls, on);
+  }
+
+  /** Sets the top-bar values (Stage 2 round manager drives this; training shows a clock). */
+  setTopBar(left: number, right: number, timer: string, label: string, leftColor = '#ff6a3d', rightColor = '#3dc8ff'): void {
+    this.set('sa', this.q('#score-atk'), String(left));
+    this.set('sd', this.q('#score-def'), String(right));
+    if (this.last.get('lc') !== leftColor) { this.last.set('lc', leftColor); this.q('#score-atk').style.color = leftColor; }
+    if (this.last.get('rc') !== rightColor) { this.last.set('rc', rightColor); this.q('#score-def').style.color = rightColor; }
+    this.set('rt', this.q('#round-timer'), timer);
+    this.set('ml', this.q('#mode-label'), label);
+  }
+
+  /** Big centre message (round start, etc.). Pass null to hide. */
+  announce(big: string | null, small = '', color = '#f2f4f8', duration = 0): void {
+    this.announceTimer = duration;
+    const a = this.q('#announce');
+    a.classList.toggle('hidden', big === null);
+    if (big !== null) {
+      (a.querySelector('.big') as HTMLElement).textContent = big;
+      (a.querySelector('.big') as HTMLElement).style.color = color;
+      (a.querySelector('.small') as HTMLElement).textContent = small;
+    }
+  }
+
+  update(dt: number, s: HudSnapshot): void {
+    // Vitals
+    this.set('hp', this.q('#hp'), String(Math.ceil(s.hp)));
+    this.set('hpb', this.q('#hp-bar'), `${(100 * s.hp) / s.maxHp}%`, 'width');
+    this.toggle('hplow', this.q('#hp-box'), 'low', s.hp <= 30);
+    this.set('ar', this.q('#armor'), String(Math.ceil(s.armor)));
+    this.set('arb', this.q('#armor-bar'), `${(100 * s.armor) / 50}%`, 'width');
+
+    // Weapon
+    this.set('wn', this.q('#weapon-name'), s.weaponName);
+    const inf = !Number.isFinite(s.ammo);
+    this.set('am', this.q('#ammo .mag'), inf ? '—' : String(s.ammo));
+    this.set('rs', this.q('#ammo .reserve'), inf ? '' : `/ ${s.reserve}`);
+    this.toggle('empty', this.q('#ammo'), 'empty', !inf && s.ammo <= Math.ceil(s.magSize * 0.2));
+    this.set('rl', this.q('#reload > div'), s.reload >= 0 ? `${s.reload * 100}%` : '0%', 'width');
+    const hintText = s.reload >= 0 ? 'RELOADING' : !inf && s.ammo === 0 && s.reserve === 0 ? 'NO AMMO' : !inf && s.ammo <= Math.ceil(s.magSize * 0.2) ? 'PRESS R TO RELOAD' : '';
+    this.set('rh', this.q('#reload-hint'), hintText);
+    const slotsHtml = s.slots.map(sl => `<div class="slot${sl.slot === s.activeSlot ? ' active' : ''}${sl.filled ? '' : ' empty'}">${sl.key} ${sl.label}</div>`).join('');
+    this.set('slots', this.q('#slots'), slotsHtml, 'html');
+
+    // Crosshair gap from spread → pixels at the current FOV.
+    const pxPerRad = innerHeight / 2 / Math.tan((s.fovDeg * Math.PI) / 360);
+    const gap = Math.round(Math.min(80, 3 + Math.tan(s.spread) * pxPerRad));
+    const gk = String(gap);
+    if (this.last.get('gap') !== gk) {
+      this.last.set('gap', gk);
+      const l = this.q('#crosshair .l'), r = this.q('#crosshair .r'), t = this.q('#crosshair .t'), b = this.q('#crosshair .b');
+      l.style.left = `${-gap - 7}px`; r.style.left = `${gap}px`; t.style.top = `${-gap - 7}px`; b.style.top = `${gap}px`;
+    }
+    this.toggle('scope', this.q('#scope'), 'hidden', !s.scoped);
+    this.toggle('ch', this.q('#crosshair'), 'hidden', s.scoped || !s.alive);
+
+    // Death screen
+    this.toggle('death', this.q('#death'), 'hidden', s.alive);
+    if (!s.alive) this.set('rsp', this.q('#death .small'), s.respawnIn > 0 ? `Respawning in ${Math.ceil(s.respawnIn)}` : '');
+
+    // Hint
+    this.toggle('hintv', this.q('#hint'), 'hidden', !s.hint);
+    if (s.hint) this.set('hint', this.q('#hint'), s.hint);
+
+    // Timers for transient feedback
+    if (this.announceTimer > 0) { this.announceTimer -= dt; if (this.announceTimer <= 0) this.announce(null); }
+    if (this.hitTimer > 0) { this.hitTimer -= dt; if (this.hitTimer <= 0) this.q('#hitmarker').style.opacity = '0'; }
+    if (this.dmgTimer > 0) { this.dmgTimer -= dt; this.q('#damage-vignette').style.opacity = String(Math.max(0, this.dmgTimer / 0.5) * 0.8); }
+    if (this.killNoticeTimer > 0) { this.killNoticeTimer -= dt; if (this.killNoticeTimer <= 0) this.q('#killnotice').classList.remove('show'); }
+    for (let i = this.dirs.length - 1; i >= 0; i--) {
+      const d = this.dirs[i];
+      d.t -= dt;
+      if (d.t <= 0) { d.el.remove(); this.dirs.splice(i, 1); continue; }
+      // Angle of the attacker relative to where the player looks (0 = ahead/top of screen).
+      const ang = Math.atan2(-(d.x - s.x), -(d.z - s.z)) - s.yaw;
+      d.el.style.transform = `rotate(${-ang}rad) translateY(-120px)`;
+      d.el.style.opacity = String(Math.min(1, d.t));
+    }
+
+    // FPS
+    this.fpsAcc += dt; this.fpsFrames++;
+    if (this.fpsAcc >= 0.5) { this.set('fps', this.q('#fps'), `${Math.round(this.fpsFrames / this.fpsAcc)} FPS`); this.fpsAcc = 0; this.fpsFrames = 0; }
+  }
+
+  /** Position source for damage direction indicators. */
+  positionOf: (id: number) => { x: number; z: number } | null = () => null;
+
+  private showHitmarker(head: boolean, kill: boolean): void {
+    const h = this.q('#hitmarker');
+    h.style.color = kill ? '#ff4d5e' : head ? '#ffd166' : '#ffffff';
+    h.style.opacity = '1';
+    h.style.transform = kill ? 'scale(1.35)' : 'scale(1)';
+    this.hitTimer = kill ? 0.35 : 0.15;
+  }
+
+  private showDamage(attackerId: number): void {
+    this.dmgTimer = 0.5;
+    const p = this.positionOf(attackerId);
+    if (!p) return;
+    const el = document.createElement('div');
+    el.className = 'dmg-dir';
+    this.q('#damage-dirs').appendChild(el);
+    this.dirs.push({ el, x: p.x, z: p.z, t: 1.5 });
+  }
+
+  private showKillNotice(headshot: boolean): void {
+    const k = this.q('#killnotice');
+    k.innerHTML = headshot ? 'ELIMINATED <span class="hs">◆ HEADSHOT</span>' : 'ELIMINATED';
+    k.classList.add('show');
+    this.killNoticeTimer = 1.6;
+  }
+
+  private addKillFeed(killerId: number, victimId: number, weaponId: string, headshot: boolean): void {
+    const k = this.lookup(killerId), v = this.lookup(victimId);
+    if (!v) return;
+    const feed = this.q('#killfeed');
+    const row = document.createElement('div');
+    row.className = 'kf' + (killerId === this.localId() || victimId === this.localId() ? ' me' : '');
+    const cls = (t: TeamId) => (t === 'attackers' ? 'atk' : 'def');
+    const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
+    row.innerHTML = `${k ? `<span class="${cls(k.team)}">${esc(k.name)}</span>` : ''}<span class="wpn">[${esc(weaponId.toUpperCase())}${headshot ? ' ◆' : ''}]</span><span class="${cls(v.team)}">${esc(v.name)}</span>`;
+    feed.prepend(row);
+    while (feed.children.length > 6) feed.lastElementChild!.remove();
+    setTimeout(() => row.remove(), 6000);
+  }
+
+  dispose(): void {
+    for (const u of this.unsub) u();
+    this.el.remove();
+  }
+}

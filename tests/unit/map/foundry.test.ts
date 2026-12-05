@@ -1,0 +1,167 @@
+/**
+ * Validation for the Foundry map: spawns, dummies and nav nodes stand clear on
+ * the ground, nav links are walkable straight lines, the graph is connected and
+ * both sites are reachable from the attacker spawn.
+ *
+ * MAP_ASCII=1 npx vitest run tests/unit/map  prints a 1 char = 1 m top-down view
+ * (north / defenders at the top).
+ */
+import { describe, expect, it } from 'vitest';
+import { CollisionWorld, MASK } from '../../../src/physics/CollisionWorld';
+import { FOUNDRY } from '../../../src/map/maps/foundry';
+import type { MapDef, NavNodeDef, Vec3T } from '../../../src/map/MapTypes';
+
+const RADIUS = 0.3;
+const HEIGHT = 1.8;
+
+function buildWorld(map: MapDef): CollisionWorld {
+  const world = new CollisionWorld();
+  for (const b of map.blocks) {
+    world.addBox({ x: b.min[0], y: b.min[1], z: b.min[2] }, { x: b.max[0], y: b.max[1], z: b.max[2] }, b.mask ?? MASK.ALL);
+  }
+  for (const r of map.ramps) {
+    world.addRamp({ minX: r.min[0], minZ: r.min[1], maxX: r.max[0], maxZ: r.max[1], axis: r.axis, y0: r.y0, y1: r.y1, baseY: r.baseY });
+  }
+  return world;
+}
+
+const v = (p: Vec3T, dy = 0) => ({ x: p[0], y: p[1] + dy, z: p[2] });
+
+function standable(world: CollisionWorld, p: Vec3T): string | null {
+  if (world.overlapsAt(v(p, 0.05), RADIUS, HEIGHT)) return 'overlaps a collider';
+  if (world.groundBelow(v(p), RADIUS, 0.1) === null) return 'no ground below';
+  return null;
+}
+
+/** Links along stairs/ramps are exempt from the knee-height (y+0.5) check. */
+const isSlopeLink = (a: NavNodeDef, b: NavNodeDef) =>
+  (a.tags?.includes('stairs') ?? false) && (b.tags?.includes('stairs') ?? false);
+
+function bfs(nav: NavNodeDef[], start: number): Set<number> {
+  const seen = new Set([start]);
+  const queue = [start];
+  while (queue.length) {
+    const n = queue.shift()!;
+    for (const l of nav[n].links) if (!seen.has(l)) { seen.add(l); queue.push(l); }
+  }
+  return seen;
+}
+
+const inSite = (map: MapDef, id: 'A' | 'B', p: Vec3T) => {
+  const s = map.sites.find((x) => x.id === id)!;
+  return p[0] >= s.min[0] && p[0] <= s.max[0] && p[2] >= s.min[1] && p[2] <= s.max[1];
+};
+
+function asciiMap(map: MapDef): string {
+  const { min, max } = map.bounds;
+  const rows: string[] = [];
+  for (let z = max[1] - 1; z >= min[1]; z--) {
+    let row = '';
+    for (let x = min[0]; x < max[0]; x++) {
+      const cx = x + 0.5, cz = z + 0.5;
+      let ch = '.';
+      for (const s of map.sites) {
+        if (cx >= s.min[0] && cx <= s.max[0] && cz >= s.min[1] && cz <= s.max[1]) ch = s.id;
+      }
+      for (const r of map.ramps) if (cx >= r.min[0] && cx <= r.max[0] && cz >= r.min[1] && cz <= r.max[1]) ch = '/';
+      let wall = false, cover = false, raised = false;
+      for (const b of map.blocks) {
+        if (cx < b.min[0] || cx > b.max[0] || cz < b.min[2] || cz > b.max[2]) continue;
+        if (b.kind === 'cover') cover = true;
+        else if (b.kind === 'floor' && b.max[1] > 0.1) raised = true;
+        else if (b.kind !== 'floor' && b.kind !== 'ceiling' && b.max[1] - Math.max(b.min[1], 0) > 1 && b.min[1] < 1.2) wall = true;
+        else if (b.kind === 'wall' && b.min[1] >= 1) ch = ch === '.' ? '-' : ch; // window header / lintel
+      }
+      if (raised) ch = '=';
+      if (cover) ch = 'c';
+      if (wall) ch = '#';
+      if (map.nav.some((n) => Math.floor(n.pos[0]) === x && Math.floor(n.pos[2]) === z)) ch = 'o';
+      row += ch;
+    }
+    rows.push(row);
+  }
+  return rows.join('\n');
+}
+
+describe('Foundry map', () => {
+  const map = FOUNDRY;
+  const world = buildWorld(map);
+
+  const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+  if (env.MAP_ASCII === '1') {
+    console.log(`blocks=${map.blocks.length} ramps=${map.ramps.length} nav=${map.nav.length}\n${asciiMap(map)}`);
+  }
+
+  it('has 5 spawns per team, spaced at least 1.5 m apart', () => {
+    for (const team of [map.spawns.attackers, map.spawns.defenders]) {
+      expect(team).toHaveLength(5);
+      for (let i = 0; i < team.length; i++) {
+        for (let j = i + 1; j < team.length; j++) {
+          expect(Math.hypot(team[i][0] - team[j][0], team[i][2] - team[j][2])).toBeGreaterThanOrEqual(1.5);
+        }
+      }
+    }
+  });
+
+  it('spawns and dummies stand clear on the ground', () => {
+    const pts = [...map.spawns.attackers, ...map.spawns.defenders, ...map.dummies];
+    const bad = pts.map((p) => [p, standable(world, p)] as const).filter(([, e]) => e);
+    expect(bad).toEqual([]);
+    expect(map.dummies).toHaveLength(6);
+  });
+
+  it('every nav node stands clear on the ground', () => {
+    const bad = map.nav.map((n) => [n.id, n.pos, standable(world, n.pos)] as const).filter(([, , e]) => e);
+    expect(bad).toEqual([]);
+  });
+
+  it('nav links are bidirectional and reference existing ids', () => {
+    map.nav.forEach((n, i) => {
+      expect(n.id).toBe(i);
+      for (const l of n.links) {
+        expect(map.nav[l]).toBeDefined();
+        expect(map.nav[l].links).toContain(n.id);
+      }
+    });
+  });
+
+  it('every nav link is a clear straight walk', () => {
+    const bad: string[] = [];
+    for (const a of map.nav) {
+      for (const id of a.links) {
+        if (id < a.id) continue;
+        const b = map.nav[id];
+        if (!world.lineClear(v(a.pos, 1.0), v(b.pos, 1.0), MASK.MOVE)) bad.push(`${a.id}-${b.id} @1.0`);
+        if (!isSlopeLink(a, b)) {
+          if (!world.lineClear(v(a.pos, 0.5), v(b.pos, 0.5), MASK.MOVE)) bad.push(`${a.id}-${b.id} @0.5`);
+          if (Math.abs(a.pos[1] - b.pos[1]) > 0.45) bad.push(`${a.id}-${b.id} height`);
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('nav graph is fully connected', () => {
+    expect(bfs(map.nav, 0).size).toBe(map.nav.length);
+  });
+
+  it('each site has at least 3 site-tagged nodes inside its plant zone', () => {
+    for (const id of ['A', 'B'] as const) {
+      const tag = id === 'A' ? 'siteA' : 'siteB';
+      const n = map.nav.filter((x) => x.tags?.includes(tag) && inSite(map, id, x.pos)).length;
+      expect(n).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('both sites are reachable from the attacker spawn', () => {
+    const start = map.nav.find((n) => n.tags?.includes('attackerSpawn'))!;
+    const reach = bfs(map.nav, start.id);
+    for (const tag of ['siteA', 'siteB']) {
+      expect(map.nav.some((n) => n.tags?.includes(tag) && reach.has(n.id))).toBe(true);
+    }
+  });
+
+  it('stays within the block budget', () => {
+    expect(map.blocks.length).toBeLessThan(400);
+  });
+});

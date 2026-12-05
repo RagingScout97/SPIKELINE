@@ -1,0 +1,221 @@
+/**
+ * Bot AI tuning (seconds, metres, radians). Every number the AI uses lives here so
+ * difficulty can be tuned without touching logic. Target feel: "basic-but-fair" —
+ * human-like reaction (~0.25–0.45 s), aim that settles over time instead of lasering
+ * at range, but competent at close range.
+ */
+import type { WeaponCategory } from './weapons';
+
+/** Fire discipline for one weapon category. */
+export interface BurstDef {
+  /** Shots per burst (inclusive range). Semi-autos use 1 (taps). */
+  min: number;
+  max: number;
+  /** Pause between bursts / taps (s), lets spray and bloom reset. */
+  pauseMin: number;
+  pauseMax: number;
+  /** Inside this distance the burst length is multiplied by `closeSprayMult`. */
+  closeRange: number;
+  closeSprayMult: number;
+  /** Stop moving before firing (counter-strafe) — rifles and snipers. */
+  stopToShoot: boolean;
+  /** Extra seconds of tracking before the first shot of an engagement (sniper settle). */
+  settleTime: number;
+  /** Close the distance when farther than this (m); 0 = never push in. */
+  pushRange: number;
+}
+
+export const BOTS = {
+  /** Log state transitions (console.debug). Can also be set per bot. */
+  debug: false,
+
+  // ---- Perception
+  /** Seconds between vision checks per bot (staggered by id). */
+  perceptionInterval: 0.12,
+  visionRange: 60,
+  /** Half-angle of the vision cone. */
+  visionHalfFov: (110 / 2) * (Math.PI / 180),
+  /** Enemies this close are noticed regardless of facing (peripheral / "feel"). */
+  peripheralRange: 4,
+  /** Loud footsteps heard within this distance. */
+  hearingFootstep: 24,
+  /** Gunshots heard within this distance. */
+  hearingShot: 50,
+  /** How long a heard/seen alert keeps the bot looking at it. */
+  alertMemory: 3.5,
+  /** Seconds a lost target is remembered (aiming at last seen position). */
+  targetMemory: 3.0,
+  /** Lost target this long (s) → aggressive bots go investigate. */
+  chaseDelay: 1.0,
+  /** Re-acquiring a target lost for less than this keeps a short reaction. */
+  reacquireWindow: 1.2,
+  reacquireReaction: 0.1,
+  /** Heard enemies closer than this make aggressive bots investigate. */
+  investigateRange: 22,
+  /** Give up an investigation after this long. */
+  investigateTimeout: 9,
+
+  // ---- Reaction + aim
+  reactionMin: 0.25,
+  reactionMax: 0.45,
+  /** Initial aim offset (m, per axis, random sign) at the target = base + perMetre * distance. */
+  aimErrorBase: 0.3,
+  aimErrorPerMetre: 0.014,
+  /** Rate (1/s) at which the aim offset shrinks while tracking a visible target. */
+  aimErrorShrink: 1.9,
+  /** The offset never shrinks below this fraction of its initial size... */
+  aimErrorMinFrac: 0.12,
+  /** ...nor below this many metres per metre of distance (no lasers at 40 m+). */
+  aimErrorFloorPerMetre: 0.008,
+  /** Initial offset magnitude is rolled in [this, 1] × the full size (never starts dead-on). */
+  aimErrorMinRoll: 0.5,
+  /** Enemy appearing within this angle of where the bot already aims (holding an angle)... */
+  preAimAngle: 0.2,
+  /** ...gets this reaction multiplier and initial aim-error multiplier. */
+  preAimReactionMult: 0.7,
+  preAimErrorMult: 0.6,
+  /** Small wobble (m per metre of distance), re-rolled every `aimJitterPeriod`. */
+  aimJitterPerMetre: 0.003,
+  aimJitterPeriod: 0.25,
+  /** Max view turn rate (rad/s). */
+  aimTurnSpeed: 9,
+  /** Exponential smoothing rate (1/s) of the view toward the desired aim. */
+  aimSmoothing: 13,
+  /** Smoothing / turn rate when just looking around (not fighting). */
+  lookSmoothing: 6,
+  lookTurnSpeed: 5,
+  /** Probability an engagement aims for the head (else chest). */
+  headAimChance: 0.35,
+  /** Fire when the crosshair is within this many metres of the intended point. */
+  fireTolerance: 0.22,
+  /** Never fire more than this far off (rad), even at point-blank. */
+  fireToleranceMaxAngle: 0.12,
+  /** Aim heights above the feet (standing body, scaled with crouch). */
+  headHeight: 1.62,
+  chestHeight: 1.2,
+
+  // ---- Fire discipline
+  burst: {
+    rifle:   { min: 3, max: 5, pauseMin: 0.22, pauseMax: 0.4, closeRange: 9, closeSprayMult: 2.2, stopToShoot: true, settleTime: 0, pushRange: 0 },
+    smg:     { min: 6, max: 10, pauseMin: 0.15, pauseMax: 0.3, closeRange: 10, closeSprayMult: 1.6, stopToShoot: false, settleTime: 0, pushRange: 24 },
+    sniper:  { min: 1, max: 1, pauseMin: 0.3, pauseMax: 0.5, closeRange: 0, closeSprayMult: 1, stopToShoot: true, settleTime: 0.35, pushRange: 0 },
+    shotgun: { min: 1, max: 1, pauseMin: 0.05, pauseMax: 0.15, closeRange: 0, closeSprayMult: 1, stopToShoot: false, settleTime: 0, pushRange: 9 },
+    pistol:  { min: 1, max: 1, pauseMin: 0.14, pauseMax: 0.28, closeRange: 0, closeSprayMult: 1, stopToShoot: false, settleTime: 0, pushRange: 0 },
+    knife:   { min: 1, max: 1, pauseMin: 0.1, pauseMax: 0.2, closeRange: 0, closeSprayMult: 1, stopToShoot: false, settleTime: 0, pushRange: 1 },
+    spike:   { min: 0, max: 0, pauseMin: 1, pauseMax: 1, closeRange: 0, closeSprayMult: 1, stopToShoot: false, settleTime: 0, pushRange: 0 },
+  } satisfies Record<WeaponCategory, BurstDef>,
+  /** Horizontal speed (m/s) at or below which a "stop to shoot" weapon fires. */
+  counterStrafeSpeed: 0.9,
+  /** Rifles may spray on the move inside this distance. */
+  rifleRunGunRange: 4,
+  /** Strafe direction changes every [min, max] seconds while fighting. */
+  strafeMin: 0.35,
+  strafeMax: 0.9,
+  /** Rifles ADS on targets farther than this; snipers always ADS when fighting. */
+  rifleAdsRange: 20,
+  /** Reload when nothing is visible and the mag is below this fraction. */
+  reloadFraction: 0.5,
+  /** No enemy seen for this long counts as "safe" to reload. */
+  reloadSafeTime: 1.2,
+
+  // ---- Health / cover
+  /** Seek cover below this HP while fighting. */
+  coverHp: 35,
+  coverSearchRadius: 16,
+  /** Nodes checked for cover per search (each costs one vision raycast). */
+  coverMaxChecks: 10,
+  /** Non-'cover'-tagged nodes are penalised by this many metres. */
+  coverTagBonus: 4,
+  /** Stay in cover this long after arriving (reloading / waiting). */
+  coverHoldTime: 3,
+  /** Minimum time between cover searches. */
+  coverCooldown: 6,
+  coverTimeout: 5,
+
+  // ---- Navigation / movement
+  /** Waypoint counts as reached within this horizontal distance. */
+  waypointReach: 0.7,
+  /** Destination counts as reached within this distance. */
+  arriveRadius: 0.9,
+  /** Leave HOLD and walk back when pushed farther than this from the plan spot. */
+  holdLeash: 2.0,
+  /** Re-plan the route when the goal moves farther than this. */
+  repathGoalMove: 1.5,
+  /** Minimum seconds between path searches (except forced). */
+  repathMinInterval: 0.3,
+  /** Seconds between "can I skip the next waypoint?" checks. */
+  lookAheadInterval: 0.2,
+  /** Stuck check: progress window (s) and minimum distance moved in it (m). */
+  stuckWindow: 0.8,
+  stuckMinMove: 0.45,
+  /** Duration of a jump + sidestep unstick manoeuvre. */
+  unstickTime: 0.6,
+  /** Teammates closer than this push each other apart (no body collision between bots). */
+  separationRadius: 1.2,
+  separationWeight: 0.8,
+  /** Look this far along the path while moving. */
+  lookAheadDistance: 6,
+
+  // ---- Objective
+  /** Keep planting despite a visible enemy past this plant progress. */
+  plantCommit: 0.7,
+  /** Defuse is "critical" (ignore enemies) when spare time after finishing is below this. */
+  defuseCriticalSlack: 4,
+  /** Spike pickup/defuse approach radius (must be < RULES.spikeInteractRange). */
+  spikeApproachRadius: 0.7,
+} as const;
+
+/** Team-tactics tuning used by BotDirector. */
+export const BOT_TACTICS = {
+  /** Seconds between director re-plans. */
+  replanInterval: 0.25,
+  // ---- Attack
+  /** Attacker groups stage this far (path distance, m) before the site entrance. */
+  stageDistance: 9,
+  /** Extra distance per additional member on the same lane (a loose column, not a stack). */
+  stageSpacing: 2.5,
+  /** Furthest stage distance searched for a spot without sight of the site. */
+  stageMaxDistance: 20,
+  /** A member counts as staged within this distance of its stage spot. */
+  stageReadyRadius: 3.5,
+  /** Wait this long after everyone is staged, then execute. */
+  stageSettle: 1.5,
+  /** Execute anyway this long after live start... */
+  executeTimeout: 42,
+  /** ...or when this little round time is left. */
+  executeTimeLeft: 45,
+  /** Carrier waits this long after the execute call so entry fraggers go first. */
+  carrierDelay: 1.2,
+  /** Site nodes within this distance of the site centre are entry / retake spots. */
+  siteAreaRadius: 15,
+  /** Post-plant positions: distance band from the spike, with sight of it. */
+  postPlantMin: 4,
+  postPlantMax: 17,
+  /** Lurkers walk (silent) within this distance of their stage spot. */
+  lurkWalkRange: 22,
+  /** Chance of 2 lurkers (else 1) with 5 attackers. */
+  twoLurkerChance: 0.4,
+  // ---- Defence
+  /** Defensive hold spots: distance band from the entrance they watch. */
+  holdMin: 5,
+  holdMax: 20,
+  /** Hold spot preference bonuses. */
+  holdCoverBonus: 3,
+  holdPlatformBonus: 2,
+  /** Site "heat" from reports; rotate when one site reaches this. */
+  rotateHeat: 2.0,
+  heatDecay: 0.25,
+  heatSighting: 1.0,
+  heatSound: 0.35,
+  heatCarrier: 3.0,
+  /** Reports within this distance of a site centre count for that site. */
+  heatRadius: 26,
+  /** Mid holder: how far down the lane it should see. */
+  midViewMax: 45,
+  /** Retake: group up this far (path distance) short of the spike... */
+  retakeStageDistance: 16,
+  /** ...and go in when everyone is there, the spike timer drops below this... */
+  retakeRushTimer: 26,
+  /** ...or this many seconds (plus 20 s travel allowance) after the plant. */
+  retakeStageWait: 4,
+} as const;

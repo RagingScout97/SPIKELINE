@@ -1,0 +1,119 @@
+/**
+ * Stage 2 match overlays on top of GameHUD: alive pips, spike status, the
+ * plant/defuse progress bar, spectate label, Tab scoreboard and the results
+ * screen. Display-only; buttons call back into Game.
+ */
+import type { TeamId } from '../data/teams';
+import { TEAMS } from '../data/teams';
+
+export interface BoardRow {
+  id: number; name: string; squad: 0 | 1; team: TeamId; alive: boolean; me: boolean;
+  kills: number; deaths: number; assists: number; damage: number; weapon: string;
+}
+
+export interface MatchSnapshot {
+  /** Side the human currently plays. */
+  mySide: TeamId;
+  aliveAtk: number;
+  aliveDef: number;
+  spikeText: string | null;
+  spikeClass: string;
+  progress: { label: string; value: number; checkpoint?: boolean } | null;
+  spectating: string | null;
+}
+
+const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+
+export class MatchHUD {
+  readonly el: HTMLElement;
+  private last = new Map<string, string>();
+  private q = <T extends HTMLElement>(s: string): T => this.el.querySelector(s) as T;
+
+  constructor(root: HTMLElement, private onRestart: () => void, private onMenu: () => void) {
+    this.el = document.createElement('div');
+    this.el.id = 'match-hud';
+    this.el.innerHTML = `
+      <div id="pips"><div class="side" id="pips-atk"></div><div class="side" id="pips-def"></div></div>
+      <div id="spike-status" class="hidden"></div>
+      <div id="progress" class="hidden"><div class="lbl"></div><div class="track"><div class="fill"></div></div><div class="mark hidden"></div></div>
+      <div id="spectate" class="hidden"></div>
+      <div id="scoreboard" class="board hidden"></div>
+      <div id="results" class="board hidden"></div>`;
+    root.appendChild(this.el);
+    this.q('#results').addEventListener('click', (e) => {
+      const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
+      if (act === 'restart') this.onRestart();
+      if (act === 'menu') this.onMenu();
+    });
+  }
+
+  private put(key: string, v: string, apply: () => void): void {
+    if (this.last.get(key) === v) return;
+    this.last.set(key, v); apply();
+  }
+
+  update(s: MatchSnapshot): void {
+    const pipHtml = (n: number, team: TeamId) =>
+      Array.from({ length: 5 }, (_, i) => `<div class="pip${i < n ? '' : ' dead'}" style="color:${TEAMS[team].ui}"></div>`).join('');
+    this.put('pa', `${s.aliveAtk}`, () => { this.q('#pips-atk').innerHTML = pipHtml(s.aliveAtk, 'attackers'); });
+    this.put('pd', `${s.aliveDef}`, () => { this.q('#pips-def').innerHTML = pipHtml(s.aliveDef, 'defenders'); });
+    this.put('sp', `${s.spikeText}|${s.spikeClass}`, () => {
+      const e = this.q('#spike-status');
+      e.classList.toggle('hidden', !s.spikeText);
+      e.className = s.spikeText ? s.spikeClass : 'hidden';
+      e.textContent = s.spikeText ?? '';
+    });
+    const pr = s.progress;
+    this.put('pr', pr ? `${pr.label}|${Math.round(pr.value * 200)}|${pr.checkpoint}` : 'none', () => {
+      const e = this.q('#progress');
+      e.classList.toggle('hidden', !pr);
+      if (!pr) return;
+      (e.querySelector('.lbl') as HTMLElement).textContent = pr.label;
+      (e.querySelector('.fill') as HTMLElement).style.width = `${pr.value * 100}%`;
+      e.querySelector('.mark')!.classList.toggle('hidden', !pr.checkpoint);
+    });
+    this.put('spec', s.spectating ?? '', () => {
+      const e = this.q('#spectate');
+      e.classList.toggle('hidden', !s.spectating);
+      e.innerHTML = s.spectating ? `SPECTATING <b>${esc(s.spectating)}</b>` : '';
+    });
+  }
+
+  /** Shows/hides the Tab scoreboard. */
+  showScoreboard(on: boolean, rows: BoardRow[], score: [number, number], round: number): void {
+    const e = this.q('#scoreboard');
+    e.classList.toggle('hidden', !on);
+    if (!on) return;
+    e.innerHTML = `<div class="hdr"><div class="big">${score[0]} : ${score[1]}</div><div>ROUND ${round}</div></div>${this.tables(rows)}`;
+  }
+
+  private tables(rows: BoardRow[]): string {
+    const table = (squad: 0 | 1) => {
+      const rs = rows.filter(r => r.squad === squad).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+      if (!rs.length) return '';
+      const team = rs[0].team;
+      return `<h3 style="color:${TEAMS[team].ui}">${squad === 0 ? 'Your squad' : 'Enemy squad'} · ${TEAMS[team].name}</h3>
+        <table><tr><th>Player</th><th>Weapon</th><th>K</th><th>D</th><th>A</th><th>DMG</th></tr>
+        ${rs.map(r => `<tr class="${r.me ? 'me' : ''}${r.alive ? '' : ' dead'}"><td>${esc(r.name)}</td><td>${esc(r.weapon)}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.assists}</td><td>${r.damage}</td></tr>`).join('')}
+        </table>`;
+    };
+    return table(0) + table(1);
+  }
+
+  /** Match results screen. `history` entries: winning squad per round. */
+  showResults(won: boolean, score: [number, number], history: { squad: 0 | 1; reason: string }[], rows: BoardRow[]): void {
+    const e = this.q('#results');
+    e.classList.remove('hidden');
+    const best = [...rows].sort((a, b) => b.kills - a.kills)[0];
+    e.innerHTML = `
+      <div class="hdr"><div class="big" style="color:${won ? 'var(--good)' : 'var(--bad)'}">${won ? 'VICTORY' : 'DEFEAT'}</div><div class="big">${score[0]} : ${score[1]}</div></div>
+      <div class="rounds">${history.map((h, i) => `<div class="rnd" title="Round ${i + 1}: ${esc(h.reason)}" style="background:${h.squad === 0 ? 'var(--good)' : 'var(--bad)'}">${i + 1}</div>`).join('')}</div>
+      <div class="note">Match MVP: <b>${esc(best?.name ?? '-')}</b> · ${best?.kills ?? 0} kills</div>
+      ${this.tables(rows)}
+      <button class="btn primary" data-act="restart">Play again</button><button class="btn" data-act="menu">Main menu</button>`;
+  }
+
+  hideResults(): void { this.q('#results').classList.add('hidden'); }
+  setVisible(v: boolean): void { this.el.classList.toggle('hidden', !v); }
+  dispose(): void { this.el.remove(); }
+}

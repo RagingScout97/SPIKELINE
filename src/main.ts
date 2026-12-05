@@ -1,0 +1,48 @@
+/**
+ * Entry point: creates the Game, runs the render loop and installs the
+ * automated-check hook (window.game, see hook.ts).
+ */
+import './ui/ui.css';
+import { Game } from './core/Game';
+import { install, manual, params, seedFrom } from './hook';
+
+const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
+const ui = document.createElement('div');
+ui.id = 'ui';
+document.body.appendChild(ui);
+
+const game = new Game(canvas, ui, seedFrom(1));
+game.manual = manual;
+canvas.addEventListener('click', () => game.handleCanvasClick());
+
+const STEP = 1 / 60;
+install({
+  get scene() { return game.state; },
+  get state() { return game.debugState(); },
+  press(code: string) { game.input.setKey(code, true); queueMicrotask(() => game.input.setKey(code, false)); },
+  hold(code: string, on: boolean) {
+    if (code.startsWith('Mouse')) game.input.setButton(Number(code.slice(5)), on);
+    else game.input.setKey(code, on);
+  },
+  step(n = 1, draw = true) { for (let i = 0; i < n; i++) game.frame(STEP, draw && i === n - 1); },
+});
+// Extra test helpers: start without a pointer-lock gesture, and turn the view.
+Object.assign(window, {
+  gameDebug: {
+    play: (mode: 'match' | 'training' = 'match') => game.play(mode),
+    look: (dx: number, dy: number) => game.input.addMouse(dx, dy),
+    game,
+  },
+});
+const startScene = params.get('scene');
+if (startScene === 'training' || startScene === 'play') game.play('training');
+else if (startScene === 'match') game.play('match');
+
+if (!manual) {
+  let last = performance.now();
+  game.sm.renderer.setAnimationLoop((now: number) => {
+    const dt = (now - last) / 1000;
+    last = now;
+    game.frame(dt);
+  });
+}

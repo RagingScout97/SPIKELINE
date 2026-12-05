@@ -25,3 +25,7 @@ framework:
 # here. `/project-settings --local <key>=<value>` writes there; `/project-settings <key>=<value>`
 # edits this file. See `.claude/docs/config-resolution.md` for the full
 # precedence order.
+
+engine:
+  name: Web
+  # Three.js 0.186.1 + TypeScript 5.9 + Vite 6 (pinned for Node 20.19; see package.json)
