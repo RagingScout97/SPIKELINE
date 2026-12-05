@@ -45,6 +45,8 @@ import { AGENTS } from '../data/agents';
 import type { ShopItemId } from '../data/economy';
 import type { Settings } from '../ui/Settings';
 import { TrainingRange, type DummyKind } from '../gameplay/TrainingRange';
+import { TouchControls } from '../ui/TouchControls';
+import { isTouchDevice } from '../utils/device';
 import { MatchController } from '../gameplay/MatchController';
 import { WEAPONS, ARMOR, type WeaponSlot } from '../data/weapons';
 import { TEAMS, SKIN_TONES, type TeamId } from '../data/teams';
@@ -119,6 +121,8 @@ export class Game {
   private eyeA = { x: 0, y: 0, z: 0 };
   private eyeB = { x: 0, y: 0, z: 0 };
   private training: TrainingRange | null = null;
+  /** On-screen controls (phones / tablets only). */
+  private touch: TouchControls | null = null;
   /** Abilities outside a 5v5 match (training sandbox, duel). */
   private sandboxAbilities: AbilitySystem | null = null;
   private lobby: OnlineLobby;
@@ -138,8 +142,10 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, seed: number) {
     this.rng = makeRng(seed);
     this.uiRoot = uiRoot;
-    this.sm = new SceneManager(canvas);
+    const touch = isTouchDevice();
+    this.sm = new SceneManager(canvas, touch);
     this.input = new InputManager(canvas);
+    this.input.touchMode = touch;
     this.sm.setAtmosphere(this.mapDef.skyColor, this.mapDef.fogColor);
     this.map = buildMap(this.mapDef, this.world, this.sm.scene);
     this.effects = new Effects(this.sm.scene);
@@ -182,6 +188,17 @@ export class Game {
     this.abilityView = new AbilityView(this.sm.scene);
     this.minimap = new Minimap(uiRoot, this.mapDef);
     this.minimap.setVisible(false);
+    if (touch) {
+      document.documentElement.classList.add('touch');
+      const hint = document.createElement('div');
+      hint.id = 'rotate-hint';
+      hint.innerHTML = '<div>⟳</div>Turn your phone sideways to play';
+      document.body.appendChild(hint);
+      this.touch = new TouchControls(document.body, this.input, {
+        onPause: () => { this.input.unlock(); if (this.state === 'playing' && !this.lobby.isOpen) this.pause(); },
+        nextSlotCode: () => this.nextSlotCode(),
+      });
+    }
     this.input.onUnlock = () => {
       this.buyMenu.show(false);
       if (this.state === 'playing' && !this.manual && !this.lobby.isOpen) this.pause();
@@ -470,6 +487,7 @@ export class Game {
     const ab = this.abilities;
     if (ab) this.abilityView.update(dt, ab.entities, this.player.squad);
     for (const v of this.views) v.update(dt);
+    this.updateTouch();
     this.updateListener();
     this.audio.update(dt);
     if (draw) this.sm.render(this.state !== 'menu' && this.player.alive && !this.snapshot.scoped);
@@ -484,7 +502,7 @@ export class Game {
     if (!canBuy) this.buyMenu.show(false);
     else if (this.input.pressed('buy')) this.buyMenu.show(!this.buyMenu.open);
     if (this.buyMenu.open) {
-      this.buyMenu.setVirtualCursor(this.input.locked);
+      this.buyMenu.setVirtualCursor(this.input.locked && !this.input.touchMode);
       const mv = this.input.consumeMouse();
       this.buyMenu.moveCursor(mv.dx, mv.dy);
       if (this.input.mousePressed(0)) this.buyMenu.click(0);
@@ -635,7 +653,7 @@ export class Game {
       { key: '4', label: 'Spike', filled: !!p.loadout.spike, slot: 'spike' },
     ];
     s.yaw = p.yaw; s.x = p.pos.x; s.z = p.pos.z;
-    s.hint = this.manual || this.input.locked ? null : 'Click to capture the mouse';
+    s.hint = this.manual || this.input.locked ? null : this.input.touchMode ? 'Tap the screen to play' : 'Click to capture the mouse';
 
     const m = this.match;
     if (m && this.mode === 'match') {
@@ -968,6 +986,34 @@ export class Game {
     }
     if (p.alive) put(p.pos.x, p.pos.z, 'self', '#ffffff', p.yaw);
     this.minimap.draw(dt, p.team === 'attackers', this.markers, n);
+  }
+
+  /** Touch: which on-screen buttons the current mode needs, and whether the controls show at all. */
+  private updateTouch(): void {
+    const t = this.touch;
+    if (!t) return;
+    const m = this.match, d = this.duel;
+    const over = (this.mode === 'match' && m?.phase === 'matchEnd') || (!!d && (d.phase === 'matchEnd' || d.phase === 'disconnected'));
+    t.setVisible(this.state === 'playing' && (this.input.locked || this.manual) && !this.buyMenu.open && !this.lobby.isOpen && !over);
+    if (!t.visible) return;
+    t.setContext({
+      interact: this.mode === 'match',
+      buy: this.mode === 'match' ? m?.phase === 'buy' : d ? d.phase === 'pre' || d.phase === 'waiting' : this.mode === 'training',
+      buyLabel: this.mode === 'match' ? 'BUY' : 'WEAPON',
+      abilities: !!this.abilities,
+    });
+  }
+
+  /** Next weapon slot key for the touch SWAP button (primary → sidearm → knife → …). */
+  private nextSlotCode(): string | null {
+    const p = this.player;
+    const order = [['primary', 'Digit1'], ['secondary', 'Digit2'], ['melee', 'Digit3']] as const;
+    const i = order.findIndex(([s]) => s === p.activeSlot);
+    for (let k = 1; k <= order.length; k++) {
+      const [slot, code] = order[(Math.max(0, i) + k) % order.length];
+      if (p.loadout[slot]) return code;
+    }
+    return null;
   }
 
   /** Re-locks the pointer when the player clicks the canvas while playing. */

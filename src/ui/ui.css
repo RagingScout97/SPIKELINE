@@ -249,3 +249,47 @@
 .ol-score { font: 800 44px var(--font); text-align: center; margin: 6px 0; }
 .ol-score span:first-child { color: var(--good); }
 .ol-score span:last-child { color: var(--bad); }
+
+/* ---------------------------------------------------------------- touch (phones / tablets) */
+/* Small landscape screens: shrink the whole HUD and menus. */
+@media (max-height: 600px) { html.touch #ui { zoom: 0.72; } }
+@media (max-height: 430px) { html.touch #ui { zoom: 0.6; } }
+/* Keep the thumbs' corners free: ammo goes top-right, the kill feed below it. */
+html.touch #weapon-box { bottom: auto; top: 10px; right: 14px; }
+html.touch #killfeed { top: 260px; }
+html.touch #hint { bottom: 46%; }
+html, body { overscroll-behavior: none; }
+html.touch, html.touch body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+
+#touch { position: fixed; inset: 0; z-index: 50; pointer-events: none; touch-action: none; font-family: 'Segoe UI', system-ui, sans-serif; }
+#touch .tc-move, #touch .tc-look, #touch button { pointer-events: auto; touch-action: none; }
+#touch .tc-move { position: absolute; left: 0; top: 18%; bottom: 0; width: 42%; }
+#touch .tc-look { position: absolute; right: 0; top: 0; bottom: 0; width: 58%; }
+#touch .tc-stick { position: absolute; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.07); pointer-events: none; }
+#touch .tc-knob { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; background: rgba(255,255,255,0.5); }
+#touch button { position: absolute; margin: 0; padding: 0; color: #f2f4f8; font: 700 11px/1 inherit; font-family: inherit; letter-spacing: 1px; border: 2px solid rgba(255,255,255,0.38); background: rgba(14,18,26,0.42); -webkit-user-select: none; user-select: none; }
+#touch button.on { background: rgba(255,110,60,0.62); border-color: rgba(255,170,130,0.9); }
+#touch button:active { filter: brightness(1.4); }
+#touch .tc-btn { width: 62px; height: 62px; border-radius: 50%; }
+#touch .tc-small { width: 52px; height: 52px; font-size: 9px; }
+#touch .tc-fire { background: rgba(230,60,50,0.4); border-color: rgba(255,140,120,0.7); font-size: 13px; }
+#touch .tc-fire-r { right: calc(env(safe-area-inset-right) + 104px); bottom: 64px; width: 86px; height: 86px; }
+#touch .tc-fire-l { left: calc(env(safe-area-inset-left) + 22px); top: 40%; width: 62px; height: 62px; }
+#touch .tc-jump { right: calc(env(safe-area-inset-right) + 22px); bottom: 34px; }
+#touch .tc-crouch { right: calc(env(safe-area-inset-right) + 22px); bottom: 108px; font-size: 9px; }
+#touch .tc-ads { right: calc(env(safe-area-inset-right) + 116px); bottom: 162px; }
+#touch .tc-reload { right: calc(env(safe-area-inset-right) + 200px); bottom: 30px; }
+#touch .tc-swap { right: calc(env(safe-area-inset-right) + 200px); bottom: 94px; }
+#touch .tc-use { right: calc(env(safe-area-inset-right) + 200px); bottom: 158px; }
+#touch .tc-abil { position: absolute; right: calc(env(safe-area-inset-right) + 18px); top: 104px; display: flex; gap: 8px; }
+#touch .tc-abil button { position: static; width: 46px; height: 46px; border-radius: 10px; font-size: 15px; }
+#touch .tc-top { position: absolute; top: 8px; left: calc(env(safe-area-inset-left) + 150px); display: flex; gap: 8px; }
+#touch .tc-pill { position: static; height: 34px; min-width: 46px; padding: 0 12px; border-radius: 17px; }
+#touch .tc-buy { position: absolute; left: calc(env(safe-area-inset-left) + 96px); top: calc(40% + 14px); }
+
+#rotate-hint { display: none; }
+@media (orientation: portrait) {
+  html.touch #rotate-hint { display: flex; position: fixed; inset: 0; z-index: 100; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: #0b0e14; color: #f2f4f8; font: 700 18px 'Segoe UI', system-ui, sans-serif; letter-spacing: 1px; text-align: center; padding: 24px; }
+  html.touch #rotate-hint div { font-size: 64px; color: #ff6b3d; }
+}

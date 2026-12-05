@@ -28,6 +28,12 @@ export class InputManager {
   bindings: Bindings = { ...DEFAULT_BINDINGS };
   /** True while the canvas has pointer lock. */
   locked = false;
+  /**
+   * Touch mode (phones/tablets): there is no pointer lock. `lock()` / `unlock()`
+   * just mark input as captured, and the on-screen controls feed setKey /
+   * setButton / addMouse.
+   */
+  touchMode = false;
   /** Go fullscreen (with Keyboard Lock for browser shortcuts) whenever the pointer is captured. */
   fullscreen = false;
   /** Called when pointer lock is lost (e.g. Esc) so the game can pause. */
@@ -53,6 +59,10 @@ export class InputManager {
    */
   lock(): void {
     this.enterFullscreen();
+    if (this.touchMode) {
+      if (!this.locked) { this.locked = true; this.mouseDX = 0; this.mouseDY = 0; }
+      return;
+    }
     const el = this.element as HTMLElement & { requestPointerLock(opts?: { unadjustedMovement?: boolean }): Promise<void> | void };
     if (!el.requestPointerLock) return;
     const plain = (): void => {
@@ -65,7 +75,16 @@ export class InputManager {
     } catch { plain(); }
   }
 
-  unlock(): void { if (document.pointerLockElement) document.exitPointerLock(); }
+  unlock(): void {
+    if (this.touchMode) {
+      if (!this.locked) return;
+      this.locked = false;
+      this.down.clear(); this.buttons.clear();
+      this.onUnlock?.();
+      return;
+    }
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
 
   /**
    * Fullscreen (when enabled) so Keyboard Lock can hold W and R: browsers never let
@@ -75,7 +94,15 @@ export class InputManager {
    */
   private enterFullscreen(): void {
     if (!this.fullscreen || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
-    try { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { /* needs a gesture */ }); }
+    try {
+      document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+        .then(() => {
+          // Phones: hold landscape while playing (Android Chrome; iOS ignores it).
+          const o = screen.orientation as ScreenOrientation & { lock?(o: string): Promise<void> };
+          if (this.touchMode) o?.lock?.('landscape').catch(() => { /* unsupported */ });
+        })
+        .catch(() => { /* needs a gesture */ });
+    }
     catch { /* unsupported */ }
   }
 
@@ -154,7 +181,7 @@ export class InputManager {
   };
   private onKeyUp = (e: KeyboardEvent): void => { this.setKey(e.code, false); };
   private onMouseMove = (e: MouseEvent): void => {
-    if (!this.locked) return;
+    if (!this.locked || this.touchMode) return;
     if (this.skipMoves > 0) { this.skipMoves--; return; }
     const mag = Math.abs(e.movementX) + Math.abs(e.movementY);
     // Reject single-event spikes: a real flick ramps up over several events,
@@ -166,11 +193,13 @@ export class InputManager {
     this.lastMoveMag = mag;
     this.mouseDX += e.movementX; this.mouseDY += e.movementY;
   };
-  private onMouseDown = (e: MouseEvent): void => { if (this.locked) this.setButton(e.button, true); };
-  private onMouseUp = (e: MouseEvent): void => { this.setButton(e.button, false); };
+  // Touch mode: taps also produce emulated mouse events; only the on-screen controls count.
+  private onMouseDown = (e: MouseEvent): void => { if (this.locked && !this.touchMode) this.setButton(e.button, true); };
+  private onMouseUp = (e: MouseEvent): void => { if (!this.touchMode) this.setButton(e.button, false); };
   private onBlur = (): void => { this.down.clear(); this.buttons.clear(); };
   private onContext = (e: Event): void => { if (this.locked) e.preventDefault(); };
   private onLockChange = (): void => {
+    if (this.touchMode) return;
     const was = this.locked;
     this.locked = document.pointerLockElement === this.element;
     if (this.locked && !was) { this.skipMoves = 2; this.lastMoveMag = 0; this.mouseDX = 0; this.mouseDY = 0; }

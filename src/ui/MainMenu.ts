@@ -62,7 +62,7 @@ export class MainMenu {
     if (view === 'pause') return `
       <div class="menu">
         <div class="logo" style="font-size:44px">PAUSED</div>
-        <div class="tagline">click resume to lock the mouse again</div>
+        <div class="tagline">press resume to jump back in</div>
         <button class="btn primary" data-act="resume">Resume</button>
         <button class="btn" data-act="controls">Controls</button>
         <button class="btn" data-act="settings">Settings</button>

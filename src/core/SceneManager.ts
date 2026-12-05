@@ -3,6 +3,7 @@
  * scene drawn on top (so the first-person weapon never clips into walls).
  */
 import * as THREE from 'three';
+import { TOUCH } from '../data/touch';
 import { GAME } from '../data/game';
 
 export class SceneManager {
@@ -15,9 +16,10 @@ export class SceneManager {
   readonly sun: THREE.DirectionalLight;
   private baseFov: number = GAME.fov;
 
-  constructor(readonly canvas: HTMLCanvasElement) {
+  /** `lowPower`: touch devices — capped pixel ratio and a smaller shadow map. */
+  constructor(readonly canvas: HTMLCanvasElement, lowPower = false) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, lowPower ? TOUCH.maxPixelRatio : 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.autoClear = false;
@@ -34,7 +36,8 @@ export class SceneManager {
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
     sc.left = -80; sc.right = 80; sc.top = 80; sc.bottom = -80; sc.near = 1; sc.far = 220;
-    this.sun.shadow.mapSize.set(4096, 4096);
+    const shadowSize = lowPower ? TOUCH.shadowMapSize : 4096;
+    this.sun.shadow.mapSize.set(shadowSize, shadowSize);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.sun, this.sun.target);
