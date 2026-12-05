@@ -9,6 +9,8 @@ const SPIKE_MIN_PX = 200;
 /** ...and is dropped if it is this many times bigger than the previous event (+ slack). */
 const SPIKE_RATIO = 6;
 const SPIKE_SLACK_PX = 60;
+/** Keys held by Keyboard Lock in fullscreen: Ctrl+W (close tab) and Ctrl+R (reload) during crouch. */
+const LOCKED_KEYS = ['KeyW', 'KeyR'];
 
 export class InputManager {
   private down = new Set<string>();
@@ -26,6 +28,8 @@ export class InputManager {
   bindings: Bindings = { ...DEFAULT_BINDINGS };
   /** True while the canvas has pointer lock. */
   locked = false;
+  /** Go fullscreen (with Keyboard Lock for browser shortcuts) whenever the pointer is captured. */
+  fullscreen = false;
   /** Called when pointer lock is lost (e.g. Esc) so the game can pause. */
   onUnlock: (() => void) | null = null;
 
@@ -38,6 +42,7 @@ export class InputManager {
     addEventListener('blur', this.onBlur);
     addEventListener('contextmenu', this.onContext);
     document.addEventListener('pointerlockchange', this.onLockChange);
+    document.addEventListener('fullscreenchange', this.onFullscreenChange);
   }
 
   /**
@@ -47,6 +52,7 @@ export class InputManager {
    * and falls back to a normal lock where that option is unsupported.
    */
   lock(): void {
+    this.enterFullscreen();
     const el = this.element as HTMLElement & { requestPointerLock(opts?: { unadjustedMovement?: boolean }): Promise<void> | void };
     if (!el.requestPointerLock) return;
     const plain = (): void => {
@@ -60,6 +66,25 @@ export class InputManager {
   }
 
   unlock(): void { if (document.pointerLockElement) document.exitPointerLock(); }
+
+  /**
+   * Fullscreen (when enabled) so Keyboard Lock can hold W and R: browsers never let
+   * a normal window block Ctrl+W, but in fullscreen Chrome/Edge deliver it to the
+   * page. Esc is not locked, so it still releases the mouse and pauses.
+   * Must run inside a user gesture; failures (no gesture, unsupported) are ignored.
+   */
+  private enterFullscreen(): void {
+    if (!this.fullscreen || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+    try { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { /* needs a gesture */ }); }
+    catch { /* unsupported */ }
+  }
+
+  private onFullscreenChange = (): void => {
+    const kb = (navigator as Navigator & { keyboard?: { lock?(codes: string[]): Promise<void>; unlock?(): void } }).keyboard;
+    if (!kb?.lock) return;
+    if (document.fullscreenElement) kb.lock(LOCKED_KEYS).catch(() => { /* not allowed */ });
+    else kb.unlock?.();
+  };
 
   /** True while any key bound to `action` is held. */
   isDown(action: Action): boolean {
@@ -119,6 +144,7 @@ export class InputManager {
     removeEventListener('blur', this.onBlur);
     removeEventListener('contextmenu', this.onContext);
     document.removeEventListener('pointerlockchange', this.onLockChange);
+    document.removeEventListener('fullscreenchange', this.onFullscreenChange);
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {

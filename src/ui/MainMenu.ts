@@ -83,6 +83,7 @@ export class MainMenu {
         <label class="setting">Field of view<input type="range" min="70" max="110" step="1" data-key="fov" value="${s.fov}"><span class="val">${s.fov}</span></label>
         <label class="setting">Volume<input type="range" min="0" max="1" step="0.05" data-key="volume" value="${s.volume}"><span class="val">${Math.round(s.volume * 100)}%</span></label>
         <label class="setting">Show FPS<input type="checkbox" data-key="showFps" ${s.showFps ? 'checked' : ''}><span></span></label>
+        <label class="setting" title="In fullscreen, Ctrl+W (crouch + forward) cannot close the tab">Fullscreen while playing<input type="checkbox" data-key="fullscreen" ${s.fullscreen ? 'checked' : ''}><span></span></label>
         <button class="btn" data-act="back" style="margin-top:16px">Back</button>
       </div>`;
   }
@@ -104,7 +105,7 @@ export class MainMenu {
     const input = e.target as HTMLInputElement;
     const key = input.dataset.key as keyof Settings | undefined;
     if (!key) return;
-    if (key === 'showFps') this.settings.showFps = input.checked;
+    if (key === 'showFps' || key === 'fullscreen') this.settings[key] = input.checked;
     else (this.settings[key] as number) = Number(input.value);
     const val = input.parentElement?.querySelector('.val');
     if (val) val.textContent = key === 'volume' ? `${Math.round(this.settings.volume * 100)}%` : key === 'sensitivity' ? this.settings.sensitivity.toFixed(2) : String(input.value);

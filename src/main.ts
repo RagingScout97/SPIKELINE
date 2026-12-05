@@ -13,6 +13,7 @@ document.body.appendChild(ui);
 
 const game = new Game(canvas, ui, seedFrom(1));
 game.manual = manual;
+if (manual) game.input.fullscreen = false;
 canvas.addEventListener('click', () => game.handleCanvasClick());
 
 const STEP = 1 / 60;

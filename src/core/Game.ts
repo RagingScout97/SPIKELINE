@@ -221,6 +221,8 @@ export class Game {
       fovDeg: GAME.fov, scoped: false, alive: true, respawnIn: 0, activeSlot: 'primary', slots: [], yaw: 0, x: 0, z: 0, hint: null,
     };
     this.applySettings(this.menu.settings);
+    // Ctrl+W / closing the tab mid-game asks "Leave site?" first.
+    addEventListener('beforeunload', this.onBeforeUnload);
     // Build the match roster up front so the menu backdrop has characters in it.
     this.setupMatch();
   }
@@ -410,6 +412,7 @@ export class Game {
     if (this.mode === 'match' && this.match?.phase === 'matchEnd') return; // results screen has its own buttons
     if (this.lobby.isOpen) return;
     this.state = 'paused';
+    this.matchHud.showScoreboard(false, [], null, '');
     this.menu.show('pause');
   }
 
@@ -428,6 +431,7 @@ export class Game {
     this.hud.announce(null);
     this.matchHud.hideResults();
     this.matchHud.setVisible(false);
+    this.matchHud.showScoreboard(false, [], null, '');
     this.minimap.setVisible(false);
     this.buyMenu.show(false);
     this.abilityBar.setVisible(false);
@@ -437,7 +441,15 @@ export class Game {
     this.setupMatch();
   }
 
+  /** Mid-game (or while matchmaking), leaving the page needs a confirmation. */
+  private onBeforeUnload = (e: BeforeUnloadEvent): void => {
+    if (this.manual || (this.state === 'menu' && !this.matchmaking)) return;
+    e.preventDefault();
+    e.returnValue = ''; // older Chromium needs this for the prompt
+  };
+
   applySettings(s: Settings): void {
+    this.input.fullscreen = s.fullscreen && !this.manual;
     this.controller.sensitivity = s.sensitivity;
     this.sm.setBaseFov(s.fov);
     this.snapshot.fovDeg = s.fov;
@@ -666,7 +678,7 @@ export class Game {
       const spec = this.spectateTarget();
       ms.spectating = spec ? `${spec.name}  (click to switch)` : null;
       this.matchHud.update(ms);
-      this.matchHud.showScoreboard(this.input.isDown('scoreboard') && r.phase !== 'matchEnd', this.boardRows(), [mine, theirs], r.round);
+      this.matchHud.showScoreboard(this.input.isDown('scoreboard') && r.phase !== 'matchEnd', this.boardRows(), [mine, theirs], `ROUND ${r.round}`);
     } else if (this.duel) {
       const d = this.duel;
       const label = d.phase === 'waiting' ? 'Waiting for opponent…' : d.phase === 'pre' ? `Round ${d.round} · B: change weapon` :
@@ -677,12 +689,35 @@ export class Game {
       if (!s.hint && d.phase === 'pre' && p.alive) s.hint = `Press B to change weapon (${p.loadout.primary?.def.name ?? ''}) · first to ${DUEL.roundsToWin}`;
       this.drawDuelMinimap(dt);
       this.updateAbilityHud();
+      const showBoard = this.boardKeyHeld() && d.phase !== 'matchEnd' && d.phase !== 'disconnected';
+      this.matchHud.showScoreboard(showBoard, showBoard ? this.simpleBoardRows() : [], [d.score[0], d.score[1]],
+        `${d.phase === 'waiting' ? 'WAITING' : `ROUND ${d.round}`} · FIRST TO ${DUEL.roundsToWin}${ping ? ` ·${ping.slice(2)} PING` : ''}`, ['You', 'Opponent']);
     } else {
       this.hud.setTopBar(p.kills, p.deaths, this.fmtTime(this.time), 'Training · Kills / Deaths');
       this.drawDuelMinimap(dt);
       this.updateAbilityHud();
+      const showBoard = this.boardKeyHeld();
+      this.matchHud.showScoreboard(showBoard, showBoard ? this.simpleBoardRows() : [], null, `TRAINING · ${this.fmtTime(this.time)}`, ['You', 'Targets']);
     }
     this.hud.update(dt, s);
+  }
+
+  /** Tab held, and no overlay (lobby, results) is on top. */
+  private boardKeyHeld(): boolean {
+    return this.input.isDown('scoreboard') && !this.lobby.isOpen;
+  }
+
+  /** Scoreboard rows for modes without match stats (duel, training): K/D only. */
+  private simpleBoardRows(): BoardRow[] {
+    const ab = this.abilities;
+    return this.combatants.map(c => ({
+      id: c.id, name: c.name, squad: (c === this.player ? 0 : 1) as 0 | 1, team: c.team, alive: c.alive, me: c === this.player,
+      kills: c.kills, deaths: c.deaths, assists: null, damage: null,
+      weapon: c.weapon?.def.name ?? c.loadout.primary?.def.name ?? '-',
+      credits: null,
+      armor: c.alive ? c.health.armor : 0,
+      agent: ab?.stateOf(c)?.agent.name ?? '',
+    }));
   }
 
   private boardRows(): BoardRow[] {
@@ -875,6 +910,7 @@ export class Game {
     if (e.kind === 'connected') {
       this.hud.announce(`VS ${e.name.toUpperCase()}`, 'Online 1v1 · Crucible', '#ffd166', 3);
     } else if (e.kind === 'pre') {
+      if (e.round === 1) for (const c of this.combatants) { c.kills = 0; c.deaths = 0; } // new match / rematch
       if (this.lobby.isOpen) { this.lobby.show('none'); if (this.state === 'playing') this.input.lock(); }
       this.refreshPlayerVisuals();
       if (this.player.weapon) this.viewmodel.setWeapon(this.player.weapon.def.category);

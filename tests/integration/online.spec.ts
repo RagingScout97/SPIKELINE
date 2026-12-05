@@ -52,6 +52,33 @@ test('training runs on the small arena with unlimited abilities', async ({ page 
   expect(errors).toEqual([]);
 });
 
+test('Tab shows the scoreboard in training, and leaving mid-game asks first', async ({ page }) => {
+  const errors = await open(page, 'manual=1&scene=training');
+  await step(page, 30);
+  const board = page.locator('#scoreboard');
+  await expect(board).toBeHidden();
+  await page.evaluate(() => window.game!.hold('Tab', true));
+  await step(page, 2);
+  await expect(board).toBeVisible();
+  await expect(board).toContainText('TRAINING');
+  await expect(board).toContainText('Targets');
+  await page.screenshot({ path: `${EVIDENCE}/training-scoreboard.png` });
+  await page.evaluate(() => window.game!.hold('Tab', false));
+  await step(page, 2);
+  await expect(board).toBeHidden();
+  // Mid-game, closing the tab (e.g. an accidental Ctrl+W) triggers the "Leave site?" prompt.
+  const blocked = await page.evaluate(() => {
+    const g = (window as unknown as { gameDebug: { game: { manual: boolean } } }).gameDebug.game;
+    g.manual = false;
+    const ev = new Event('beforeunload', { cancelable: true });
+    dispatchEvent(ev);
+    g.manual = true;
+    return ev.defaultPrevented;
+  });
+  expect(blocked).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test('menu leads to agent select and the online lobby', async ({ page }) => {
   const errors = await open(page, 'manual=1');
   await step(page, 5);
@@ -153,6 +180,19 @@ test('two players duel: hits, a kill and the score reach both sides', async ({ b
   expect(gs.duel!.round).toBe(2);
   expect(gs.alive).toBe(true);
   expect(hs.duel!.remote.alive).toBe(true);
+
+  // Tab shows the duel scoreboard: score, both players, the kill on each side.
+  await host.evaluate(() => window.game!.hold('Tab', true));
+  await step(host, 2);
+  const board = host.locator('#scoreboard');
+  await expect(board).toBeVisible();
+  await expect(board).toContainText('1 : 0');
+  await expect(board).toContainText('Opponent');
+  await expect(board.locator('tr.me td').nth(4)).toHaveText('1'); // K
+  await host.screenshot({ path: `${EVIDENCE}/duel-scoreboard.png` });
+  await host.evaluate(() => window.game!.hold('Tab', false));
+  await step(host, 2);
+  await expect(board).toBeHidden();
 
   expect(errA).toEqual([]);
   expect(errB).toEqual([]);

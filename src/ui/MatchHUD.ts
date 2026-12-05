@@ -8,8 +8,11 @@ import { TEAMS } from '../data/teams';
 
 export interface BoardRow {
   id: number; name: string; squad: 0 | 1; team: TeamId; alive: boolean; me: boolean;
-  kills: number; deaths: number; assists: number; damage: number; weapon: string;
-  /** Banked credits (null = hidden: enemy squad). */
+  kills: number; deaths: number;
+  /** Null where the mode does not track it (the column is dropped when no row has it). */
+  assists: number | null; damage: number | null;
+  weapon: string;
+  /** Banked credits (null = hidden: enemy squad, or a mode without economy). */
   credits: number | null;
   armor: number;
   /** Agent name. */
@@ -36,6 +39,8 @@ export class MatchHUD {
   readonly el: HTMLElement;
   private last = new Map<string, string>();
   private q = <T extends HTMLElement>(s: string): T => this.el.querySelector(s) as T;
+  /** Tab scoreboard: lives outside the match HUD so every mode (5v5, duel, training) can show it. */
+  private readonly board: HTMLElement;
 
   constructor(root: HTMLElement, private onRestart: () => void, private onMenu: () => void) {
     this.el = document.createElement('div');
@@ -46,9 +51,12 @@ export class MatchHUD {
       <div id="progress" class="hidden"><div class="lbl"></div><div class="track"><div class="fill"></div></div><div class="mark hidden"></div></div>
       <div id="spectate" class="hidden"></div>
       <div id="credits"></div>
-      <div id="scoreboard" class="board hidden"></div>
       <div id="results" class="board hidden"></div>`;
     root.appendChild(this.el);
+    this.board = document.createElement('div');
+    this.board.id = 'scoreboard';
+    this.board.className = 'board hidden';
+    root.appendChild(this.board);
     this.q('#results').addEventListener('click', (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'restart') this.onRestart();
@@ -91,22 +99,33 @@ export class MatchHUD {
     });
   }
 
-  /** Shows/hides the Tab scoreboard. */
-  showScoreboard(on: boolean, rows: BoardRow[], score: [number, number], round: number): void {
-    const e = this.q('#scoreboard');
+  /**
+   * Shows/hides the Tab scoreboard. `score` and `sub` fill the header (e.g. "3 : 2",
+   * "ROUND 6"); `titles` name the two tables (default: your squad / enemy squad).
+   */
+  showScoreboard(on: boolean, rows: BoardRow[], score: [number, number] | null, sub: string, titles?: [string, string]): void {
+    const e = this.board;
     e.classList.toggle('hidden', !on);
     if (!on) return;
-    e.innerHTML = `<div class="hdr"><div class="big">${score[0]} : ${score[1]}</div><div>ROUND ${round}</div></div>${this.tables(rows)}`;
+    const html = `<div class="hdr"><div class="big">${score ? `${score[0]} : ${score[1]}` : ''}</div><div>${esc(sub)}</div></div>${this.tables(rows, titles)}`;
+    this.put('board', html, () => { e.innerHTML = html; });
   }
 
-  private tables(rows: BoardRow[]): string {
+  /** True while the Tab scoreboard is open. */
+  get scoreboardOpen(): boolean { return !this.board.classList.contains('hidden'); }
+
+  private tables(rows: BoardRow[], titles: [string, string] = ['Your squad', 'Enemy squad']): string {
+    const hasCredits = rows.some(r => r.credits !== null);
+    const hasAssists = rows.some(r => r.assists !== null);
+    const hasDamage = rows.some(r => r.damage !== null);
+    const num = (n: number | null) => (n === null ? '–' : String(n));
     const table = (squad: 0 | 1) => {
       const rs = rows.filter(r => r.squad === squad).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
       if (!rs.length) return '';
       const team = rs[0].team;
-      return `<h3 style="color:${TEAMS[team].ui}">${squad === 0 ? 'Your squad' : 'Enemy squad'} · ${TEAMS[team].name}</h3>
-        <table><tr><th>Player</th><th>Agent</th><th>Weapon</th><th>Armor</th><th>Credits</th><th>K</th><th>D</th><th>A</th><th>DMG</th></tr>
-        ${rs.map(r => `<tr class="${r.me ? 'me' : ''}${r.alive ? '' : ' dead'}"><td>${r.alive ? '' : '✖ '}${esc(r.name)}</td><td>${esc(r.agent)}</td><td>${esc(r.weapon)}</td><td>${r.armor ? (r.armor > 25 ? 'Heavy' : 'Light') : '–'}</td><td>${r.credits === null ? '–' : '¤ ' + r.credits.toLocaleString('en-US')}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.assists}</td><td>${r.damage}</td></tr>`).join('')}
+      return `<h3 style="color:${TEAMS[team].ui}">${esc(titles[squad])} · ${TEAMS[team].name}</h3>
+        <table><tr><th>Player</th><th>Agent</th><th>Weapon</th><th>Armor</th>${hasCredits ? '<th>Credits</th>' : ''}<th>K</th><th>D</th>${hasAssists ? '<th>A</th>' : ''}${hasDamage ? '<th>DMG</th>' : ''}</tr>
+        ${rs.map(r => `<tr class="${r.me ? 'me' : ''}${r.alive ? '' : ' dead'}"><td>${r.alive ? '' : '✖ '}${esc(r.name)}</td><td>${esc(r.agent)}</td><td>${esc(r.weapon)}</td><td>${r.armor ? (r.armor > 25 ? 'Heavy' : 'Light') : '–'}</td>${hasCredits ? `<td>${r.credits === null ? '–' : '¤ ' + r.credits.toLocaleString('en-US')}</td>` : ''}<td>${r.kills}</td><td>${r.deaths}</td>${hasAssists ? `<td>${num(r.assists)}</td>` : ''}${hasDamage ? `<td>${num(r.damage)}</td>` : ''}</tr>`).join('')}
         </table>`;
     };
     return table(0) + table(1);
@@ -127,5 +146,5 @@ export class MatchHUD {
 
   hideResults(): void { this.q('#results').classList.add('hidden'); }
   setVisible(v: boolean): void { this.el.classList.toggle('hidden', !v); }
-  dispose(): void { this.el.remove(); }
+  dispose(): void { this.el.remove(); this.board.remove(); }
 }
