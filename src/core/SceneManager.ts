@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { TOUCH } from '../data/touch';
 import { GAME } from '../data/game';
+import type { GraphicsPreset } from '../data/graphics';
 
 export class SceneManager {
   readonly renderer: THREE.WebGLRenderer;
@@ -15,9 +16,11 @@ export class SceneManager {
   readonly viewCamera: THREE.PerspectiveCamera;
   readonly sun: THREE.DirectionalLight;
   private baseFov: number = GAME.fov;
+  /** Shadow map size currently in use (0 = shadows off). */
+  shadowSize = 0;
 
   /** `lowPower`: touch devices — capped pixel ratio and a smaller shadow map. */
-  constructor(readonly canvas: HTMLCanvasElement, lowPower = false) {
+  constructor(readonly canvas: HTMLCanvasElement, private readonly lowPower = false) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, lowPower ? TOUCH.maxPixelRatio : 2));
     this.renderer.shadowMap.enabled = true;
@@ -36,8 +39,8 @@ export class SceneManager {
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
     sc.left = -80; sc.right = 80; sc.top = 80; sc.bottom = -80; sc.near = 1; sc.far = 220;
-    const shadowSize = lowPower ? TOUCH.shadowMapSize : 4096;
-    this.sun.shadow.mapSize.set(shadowSize, shadowSize);
+    this.shadowSize = lowPower ? TOUCH.shadowMapSize : 4096;
+    this.sun.shadow.mapSize.set(this.shadowSize, this.shadowSize);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.sun, this.sun.target);
@@ -48,6 +51,24 @@ export class SceneManager {
     this.viewScene.add(vSun);
 
     addEventListener('resize', this.resize);
+    this.resize();
+  }
+
+  /**
+   * Applies a graphics preset live: pixel-ratio cap and sun shadow resolution
+   * (0 = no shadows). Touch devices never exceed their own mobile budget.
+   */
+  setQuality(p: GraphicsPreset): void {
+    const ratioCap = this.lowPower ? Math.min(p.maxPixelRatio, TOUCH.maxPixelRatio) : p.maxPixelRatio;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, ratioCap));
+    const size = this.lowPower ? Math.min(p.shadowMapSize, TOUCH.shadowMapSize) : p.shadowMapSize;
+    this.sun.castShadow = size > 0;
+    if (size > 0 && size !== this.shadowSize) {
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null; // re-created at the new size on the next render
+      this.sun.shadow.mapSize.set(size, size);
+    }
+    this.shadowSize = size;
     this.resize();
   }
 

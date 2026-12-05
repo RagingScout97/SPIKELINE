@@ -44,6 +44,8 @@ import { ABILITY_SLOTS, type AbilitySlot } from '../abilities/types';
 import { AGENTS } from '../data/agents';
 import type { ShopItemId } from '../data/economy';
 import type { Settings } from '../ui/Settings';
+import { DEFAULT_BINDINGS, keyLabel, resolveBindings, type Action } from '../data/controls';
+import { GRAPHICS } from '../data/graphics';
 import { TrainingRange, type DummyKind } from '../gameplay/TrainingRange';
 import { TouchControls } from '../ui/TouchControls';
 import { isTouchDevice } from '../utils/device';
@@ -72,7 +74,6 @@ const SPECTATE_DELAY = 2;
 const SPOT_INTERVAL = 0.2;
 /** Minimap: enemies further than this from every ally are never spotted. */
 const SPOT_RANGE = 60;
-const SLOT_KEYS: Record<AbilitySlot, string> = { ability1: 'Z', ability2: 'Q', signature: 'E', ultimate: 'X' };
 /** Highlight colour for enemies revealed by recon abilities. */
 const REVEAL_COLOR = '#ff3040';
 
@@ -222,7 +223,10 @@ export class Game {
       this.effects.tracer(e.from, e.to, shooter?.team === 'defenders' ? '#9fe8ff' : '#fff3b0');
     });
     this.bus.on('impact', (e) => this.effects.burst(e.point, e.normal, '#d8d2c4', 5, 2.2));
-    this.bus.on('hit', (e) => this.effects.burst(e.point, { x: 0, y: 1, z: 0 }, e.zone === 'head' ? '#ffd166' : '#ff4d5e', e.zone === 'head' ? 9 : 6, 2.8));
+    this.bus.on('hit', (e) => {
+      this.effects.burst(e.point, { x: 0, y: 1, z: 0 }, e.zone === 'head' ? '#ffd166' : '#ff4d5e', e.zone === 'head' ? 9 : 6, 2.8);
+      this.views.find(v => v.combatant.id === e.victimId)?.model.flashHit(e.zone === 'head');
+    });
     this.bus.on('weaponSwitch', (e) => {
       if (e.id === this.player?.id) { this.viewmodel.setWeapon(WEAPONS[e.weaponId].category); this.controller.resetRecoil(); }
     });
@@ -420,7 +424,7 @@ export class Game {
       this.state = 'playing';
       this.menu.show('none');
       this.input.lock();
-      this.hud.announce('TRAINING', 'Unlimited abilities: Z Q E X · B: cycle primary weapon · sentries shoot back', '#f2f4f8', 4);
+      this.hud.announce('TRAINING', `Unlimited abilities: ${this.abilityKeys()} · ${this.keyName('buy')}: cycle primary weapon · sentries shoot back`, '#f2f4f8', 4);
     }
     this.hud.el.classList.remove('hidden');
   }
@@ -465,7 +469,20 @@ export class Game {
     e.returnValue = ''; // older Chromium needs this for the prompt
   };
 
+  /** Display name of the first key bound to an action (HUD prompts). */
+  private keyName(a: Action): string { return keyLabel(this.input.bindings[a][0]); }
+
+  /** "Z Q E X" with the current bindings. */
+  private abilityKeys(): string { return ABILITY_SLOTS.map(sl => this.slotKey(sl)).join(' '); }
+
+  /** Key label shown on an ability slot. */
+  private slotKey(slot: AbilitySlot): string { return keyLabel(this.input.bindings[slot][0]); }
+
   applySettings(s: Settings): void {
+    // Touch controls send the default key codes, so phones always use the defaults.
+    this.input.bindings = this.input.touchMode ? { ...DEFAULT_BINDINGS } : resolveBindings(s.bindings);
+    for (const v of this.slotViews) v.key = this.slotKey(v.def.slot);
+    this.sm.setQuality(GRAPHICS[s.graphics]);
     this.input.fullscreen = s.fullscreen && !this.manual;
     this.controller.sensitivity = s.sensitivity;
     this.sm.setBaseFov(s.fov);
@@ -668,12 +685,12 @@ export class Game {
       // Interaction prompts.
       if (!s.hint && p.alive) {
         if (sp.phase === 'carried' && sp.carrierId === p.id) {
-          s.hint = sp.siteAt(p.pos) ? (r.phase === 'live' ? 'Hold F to plant the spike (stand still)' : null) : 'You carry the spike — take it to site A or B';
+          s.hint = sp.siteAt(p.pos) ? (r.phase === 'live' ? `Hold ${this.keyName('interact')} to plant the spike (stand still)` : null) : 'You carry the spike — take it to site A or B';
         } else if (sp.phase === 'planted' && p.team === 'defenders' && Math.hypot(p.pos.x - sp.pos.x, p.pos.z - sp.pos.z) < RULES.spikeInteractRange + 1) {
-          s.hint = 'Hold F to defuse (stand still)';
+          s.hint = `Hold ${this.keyName('interact')} to defuse (stand still)`;
         }
       }
-      if (!s.hint && r.phase === 'buy' && p.alive && !this.buyMenu.open) s.hint = 'Press B to open the buy menu';
+      if (!s.hint && r.phase === 'buy' && p.alive && !this.buyMenu.open) s.hint = `Press ${this.keyName('buy')} to open the buy menu`;
       const ms = this.matchSnap;
       ms.credits = m.economy.get(p.id);
       ms.income = r.phase === 'buy' ? (m.economy.lastIncome.get(p.id) ?? null) : null;
@@ -704,7 +721,7 @@ export class Game {
       const ping = d.rtt >= 0 ? ` · ${d.rtt} ms` : '';
       const mySide = p.team, enemySide: TeamId = mySide === 'attackers' ? 'defenders' : 'attackers';
       this.hud.setTopBar(d.score[0], d.score[1], this.fmtTime(d.timeLeft), label + ping, TEAMS[mySide].ui, TEAMS[enemySide].ui);
-      if (!s.hint && d.phase === 'pre' && p.alive) s.hint = `Press B to change weapon (${p.loadout.primary?.def.name ?? ''}) · first to ${DUEL.roundsToWin}`;
+      if (!s.hint && d.phase === 'pre' && p.alive) s.hint = `Press ${this.keyName('buy')} to change weapon (${p.loadout.primary?.def.name ?? ''}) · first to ${DUEL.roundsToWin}`;
       this.drawDuelMinimap(dt);
       this.updateAbilityHud();
       const showBoard = this.boardKeyHeld() && d.phase !== 'matchEnd' && d.phase !== 'disconnected';
@@ -783,9 +800,9 @@ export class Game {
     if (!st) return;
     this.abilityBar.setAgent(st.agent);
     this.abilityBar.setVisible(true);
-    this.slotViews = st.agent.abilities.map(def => ({ def, key: SLOT_KEYS[def.slot], charges: 0, recharge: 0, usable: false }));
+    this.slotViews = st.agent.abilities.map(def => ({ def, key: this.slotKey(def.slot), charges: 0, recharge: 0, usable: false }));
     this.buyMenu.setAbilities(st.agent.abilities.filter(a => a.price > 0).map(a => ({
-      slot: a.slot, key: SLOT_KEYS[a.slot], name: a.name, price: a.price, description: a.description, color: a.color,
+      slot: a.slot, key: this.slotKey(a.slot), name: a.name, price: a.price, description: a.description, color: a.color,
     })), st.agent.name);
   }
 
@@ -932,7 +949,7 @@ export class Game {
       if (this.lobby.isOpen) { this.lobby.show('none'); if (this.state === 'playing') this.input.lock(); }
       this.refreshPlayerVisuals();
       if (this.player.weapon) this.viewmodel.setWeapon(this.player.weapon.def.category);
-      this.hud.announce(`ROUND ${e.round}`, `vs ${d.remoteName} · B: change weapon · Z Q E X: abilities`, TEAMS[this.player.team].ui, 3);
+      this.hud.announce(`ROUND ${e.round}`, `vs ${d.remoteName} · ${this.keyName('buy')}: change weapon · ${this.abilityKeys()}: abilities`, TEAMS[this.player.team].ui, 3);
     } else if (e.kind === 'live') {
       this.hud.announce('FIGHT', '', '#f2f4f8', 1.5);
     } else if (e.kind === 'end') {

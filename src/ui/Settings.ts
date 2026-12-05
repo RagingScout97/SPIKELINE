@@ -1,5 +1,9 @@
 /** Player settings persisted to localStorage. */
 import { GAME } from '../data/game';
+import type { BindingOverrides } from '../data/controls';
+
+/** Graphics preset: render resolution cap + shadow quality (see data/graphics.ts). */
+export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export interface Settings {
   sensitivity: number;
@@ -12,17 +16,26 @@ export interface Settings {
    * cannot close the tab.
    */
   fullscreen: boolean;
+  /** Graphics preset. */
+  graphics: GraphicsQuality;
+  /** Rebound keys (only the actions that differ from data/controls DEFAULT_BINDINGS). */
+  bindings: BindingOverrides;
 }
 
 const KEY = 'blockfront.settings.v1';
-export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: GAME.fov, volume: 0.6, showFps: true, fullscreen: true };
+export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: GAME.fov, volume: 0.6, showFps: true, fullscreen: true, graphics: 'high', bindings: {} };
 
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (raw) {
+      const s = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } as Settings;
+      if (!['low', 'medium', 'high'].includes(s.graphics)) s.graphics = DEFAULT_SETTINGS.graphics;
+      if (!s.bindings || typeof s.bindings !== 'object') s.bindings = {};
+      return s;
+    }
   } catch { /* private mode or bad JSON: defaults */ }
-  return { ...DEFAULT_SETTINGS };
+  return { ...DEFAULT_SETTINGS, bindings: {} };
 }
 
 export function saveSettings(s: Settings): void {

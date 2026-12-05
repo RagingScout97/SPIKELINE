@@ -33,6 +33,9 @@ const FOREARM = 0.33; // elbow -> hand centre
 const SHOULDER_X = 0.31;
 const SHOULDER_Y = 0.45; // above hips (spine-local)
 const NECK_Y = 0.53; // above hips (spine-local)
+/** Damage flash length (s) and peak emissive intensity. */
+const HIT_FLASH_SECONDS = 0.12;
+const HIT_FLASH_INTENSITY = 0.9;
 
 /** Crouched pose targets (tuned so total height is ~1.2 m). */
 const CROUCH_HIP_Y = 0.4;
@@ -133,6 +136,9 @@ export class CharacterModel {
   private weaponBaseEmissive: THREE.Color[] = [];
   private weaponBaseIntensity: number[] = [];
   private highlight: THREE.Color | null = null;
+  /** Seconds left on the damage flash, and its colour. */
+  private hitFlash = 0;
+  private readonly hitColor = new THREE.Color();
 
   private weapon: THREE.Group | null = null;
   private foregrip: THREE.Vector3 | null = null;
@@ -318,6 +324,25 @@ export class CharacterModel {
     this.applyHighlight();
   }
 
+  /** Brief emissive flash when this character takes damage (gold for a headshot). */
+  flashHit(headshot = false): void {
+    this.hitFlash = HIT_FLASH_SECONDS;
+    this.hitColor.set(headshot ? '#ffd166' : '#ffffff');
+  }
+
+  /** Seconds left on the current damage flash (0 = none). */
+  get hitFlashLeft(): number { return this.hitFlash; }
+
+  private updateHitFlash(dt: number): void {
+    if (this.hitFlash <= 0) return;
+    this.hitFlash = Math.max(0, this.hitFlash - dt);
+    if (this.hitFlash === 0) { this.applyHighlight(); return; }
+    const k = (this.hitFlash / HIT_FLASH_SECONDS) * HIT_FLASH_INTENSITY;
+    for (const list of [this.mats, this.weaponMats]) {
+      for (const mt of list) { mt.emissive.copy(this.hitColor); mt.emissiveIntensity = k; }
+    }
+  }
+
   private applyHighlight(): void {
     const apply = (mats: THREE.MeshLambertMaterial[], base: THREE.Color[], baseI: number[]): void => {
       for (let i = 0; i < mats.length; i++) {
@@ -343,6 +368,7 @@ export class CharacterModel {
     const crouch = THREE.MathUtils.clamp(s.crouch, 0, 1);
     const dead = THREE.MathUtils.clamp(s.dead, 0, 1);
     const alive = 1 - dead;
+    this.updateHitFlash(dt);
 
     // --- timers ---
     this.walkW = damp(this.walkW, s.grounded ? Math.min(1, s.speed / 4) : 0, 10, dt);

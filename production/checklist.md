@@ -128,8 +128,11 @@ Simplified-but-functional items are marked `[~]` with a note — never silently 
 ## Stage 4 — Polish
 - [ ] HUD polish, minimap
 - [x] Procedural sound effects (WebAudio): shots, footsteps, reload, spike beeps, abilities — `src/audio/` (Synth + GameAudio), distance falloff / stereo pan / far-muffle, unlocked on first click or key, volume slider wired; unit 18 (`tests/unit/audio/`), Playwright `audio.spec.ts` measures a non-silent output and silence at volume 0
-- [ ] Viewmodel animations: bob, sway, reload, equip
-- [ ] Hit feedback: blood-less hit flashes, ragdoll-lite death topple
+- [x] Viewmodel animations: bob, sway, reload, equip (in `ViewModel.update` since Stage 1; seen in stage1 weapon-switch/reload runs)
+- [x] Hit feedback: characters flash white (gold on headshot) for 0.12 s when damaged (`CharacterModel.flashHit`); death topple since Stage 1
 - [ ] Lighting pass
-- [ ] Settings: sensitivity, FOV, volume, keybinds, graphics quality
-- [ ] Performance pass: instanced static map geometry, pooled effects, budget check
+- [x] Settings: sensitivity, FOV, volume, keybinds, graphics quality — Key bindings screen (click → press key, Esc cancels, conflicts swap, reset to defaults; saved as overrides; HUD prompts/ability keys/controls screen follow the bindings; touch devices keep defaults). Graphics Low/Medium/High = pixel-ratio cap 1/1.5/2 + shadows off/2048/4096, applied live (`data/graphics.ts`)
+- [~] Performance pass: map blocks already one InstancedMesh per kind, effects pooled; graphics presets give low-end devices a cheaper path. A measured frame-budget check is still to do
+### Verification (Stage 4 polish, 2026-12-06)
+- [x] Unit: key binding logic 10 (`tests/unit/ui/controls.test.ts`); total 188
+- [x] Playwright: `polish.spec.ts` — rebind jump→V and reload↔F swap persist into play (V jumps, Space doesn't), reset restores defaults; graphics Low/Medium change shadow + pixel ratio live; a shot dummy flashes then clears. Screenshots `stage4-*.png`; total 21

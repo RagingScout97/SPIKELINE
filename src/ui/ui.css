@@ -113,6 +113,14 @@
 .setting { display: grid; grid-template-columns: 150px 1fr 56px; gap: 12px; align-items: center; margin: 12px 0; font-size: 14px; }
 .setting input[type=range] { width: 100%; accent-color: var(--atk); }
 .setting .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.setting select { width: 100%; padding: 4px 6px; background: rgba(255,255,255,0.06); color: var(--text); border: 1px solid var(--line); font: 600 13px var(--font); }
+.setting select option { background: #1a1d24; }
+.bind-list { max-height: max(160px, calc(86vh - 300px)); overflow-y: auto; margin-top: 10px; padding-right: 6px; }
+.bind-row { display: grid; grid-template-columns: 1fr 150px; gap: 12px; align-items: center; padding: 4px 0; font-size: 14px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+.bind { padding: 5px 8px; background: rgba(255,255,255,0.08); color: var(--text); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; font: 600 13px var(--font); cursor: pointer; }
+.bind:hover { border-color: var(--atk); }
+.bind.listening { background: var(--atk); color: #140600; border-color: var(--atk); animation: bind-pulse 0.9s ease-in-out infinite; }
+@keyframes bind-pulse { 50% { filter: brightness(1.25); } }
 .note { color: var(--muted); font-size: 12px; margin-top: 10px; line-height: 1.5; }
 
 /* ---- Stage 2: match HUD ---- */
