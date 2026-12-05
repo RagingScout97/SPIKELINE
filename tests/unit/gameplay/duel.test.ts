@@ -217,6 +217,49 @@ describe('duel match end', () => {
   });
 });
 
+describe('duel only ever fills the other side with a real player', () => {
+  /** A link whose far end never answers (half-open WebRTC, unreachable peer). */
+  function deadLink(isHost: boolean): NetLink {
+    return { isHost, open: true, onMessage: null, onClose: null, send() { /* lost */ }, close() { this.open = false; } };
+  }
+
+  it('keeps the opponent hidden and drops the duel when no hello ever arrives', () => {
+    const c = client(deadLink(true), 'Alone', 'mist', 3);
+    for (let t = 0; t < DUEL.helloTimeout - 1; t += DT) c.duel.update(DT);
+    expect(c.duel.remotePresent).toBe(false);
+    expect(c.duel.phase).toBe('waiting');
+    for (let t = 0; t < 2; t += DT) c.duel.update(DT);
+    expect(c.duel.phase).toBe('disconnected');
+    expect(c.events.some(e => e.kind === 'disconnected')).toBe(true);
+  });
+
+  it('shows the opponent only while their state keeps arriving, then drops a silent one', () => {
+    const s = setup();
+    s.step(1);
+    expect(s.host.duel.remotePresent).toBe(true);
+    s.gl.send = () => { /* the guest's packets stop reaching the host */ };
+    s.step(DUEL.staleStateTime + 0.5);
+    expect(s.host.duel.remotePresent).toBe(false);
+    expect(s.host.duel.phase).not.toBe('disconnected');
+    s.step(DUEL.silenceTimeout);
+    expect(s.host.duel.phase).toBe('disconnected');
+  });
+
+  it('does not report hits on the hidden stand-in', () => {
+    const s = setup();
+    s.step(DUEL.firstPreRoundTime + 0.5);
+    s.gl.send = () => { /* silent guest */ };
+    s.step(DUEL.staleStateTime + 0.5);
+    let hits = 0;
+    const send = s.hl.send.bind(s.hl);
+    s.hl.send = (m: object) => { if ((m as { t: string }).t === 'h') hits++; send(m); };
+    place(s.host, 0, -15, Math.PI);
+    s.host.remote.placeAt(0, 0, -8, 0);
+    shootAtChest(s.host);
+    expect(hits).toBe(0);
+  });
+});
+
 describe('duel protocol', () => {
   it('rejects malformed or out-of-range messages', () => {
     expect(parseMsg(null)).toBeNull();

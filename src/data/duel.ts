@@ -23,4 +23,10 @@ export const DUEL = {
   maxExtrapolate: 0.15,
   /** Ping interval, seconds. */
   pingInterval: 2,
+  /** Give up if the opponent's hello has not arrived after this many seconds. */
+  helloTimeout: 15,
+  /** Drop the duel after this many seconds without any message from the opponent. */
+  silenceTimeout: 20,
+  /** Hide the opponent's body when its last state is older than this (seconds). */
+  staleStateTime: 3,
 } as const;

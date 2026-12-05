@@ -16,13 +16,19 @@
  */
 import Peer, { type DataConnection, type PeerError } from 'peerjs';
 import type { NetLink } from './NetLink';
+import { getIceServers } from './ice';
 
 const PREFIX = 'spikeline-duel-v1-';
 const SLOT_COUNT = 24;
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 5;
-/** Seconds to wait for a lobby host to answer / a connection to open. */
-const JOIN_TIMEOUT = 8000;
+/**
+ * Ms to wait for a connection to a lobby host to open and answer. Across two
+ * networks (especially through a TURN relay) ICE can take well over 8 s.
+ */
+const JOIN_TIMEOUT = 20000;
+/** Ms to wait on a quick-match slot whose host never answers (a stale or unreachable host). */
+const SCAN_TIMEOUT = 12000;
 const RESCAN_MIN = 5000, RESCAN_JITTER = 5000;
 
 type Status = (text: string) => void;
@@ -66,9 +72,11 @@ export interface Matchmaking {
   cancel(): void;
 }
 
-function makePeer(id?: string): Promise<Peer> {
+async function makePeer(id?: string): Promise<Peer> {
+  const iceServers = await getIceServers();
   return new Promise((resolve, reject) => {
-    const peer = id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
+    const opts = { debug: 0, config: { iceServers } };
+    const peer = id ? new Peer(id, opts) : new Peer(opts);
     const onErr = (e: PeerError<string>) => { peer.destroy(); reject(e); };
     peer.once('open', () => { peer.off('error', onErr); resolve(peer); });
     peer.once('error', onErr);
@@ -103,32 +111,39 @@ function acceptFirst(peer: Peer, onMatched: (conn: DataConnection) => void): voi
   });
 }
 
+/** Why a join attempt failed: no such host, host already matched, or no network path. */
+export type JoinFailure = 'missing' | 'busy' | 'unreachable';
+type JoinResult = { conn: DataConnection } | { fail: JoinFailure };
+
 /**
  * Guest side: connect to `id` and wait for the host's { t: 'mm', ok }. Resolves
- * the open connection, or null if nobody is there / the host is busy.
+ * the open connection, or why it failed.
  */
-function tryJoin(peer: Peer, id: string): Promise<DataConnection | null> {
+function tryJoin(peer: Peer, id: string, timeoutMs = JOIN_TIMEOUT): Promise<JoinResult> {
   return new Promise((resolve) => {
     let done = false;
     const conn = peer.connect(id, { reliable: true, serialization: 'json' });
-    const finish = (ok: boolean) => {
+    const finish = (r: JoinResult) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       peer.off('error', onErr);
       conn.off('data', onData);
-      if (!ok) { try { conn.close(); } catch { /* ignore */ } }
-      resolve(ok ? conn : null);
+      if (!('conn' in r)) { try { conn.close(); } catch { /* ignore */ } }
+      resolve(r);
     };
-    const onErr = (e: PeerError<string>) => { if (e.type === 'peer-unavailable' && e.message.includes(id)) finish(false); };
+    const onErr = (e: PeerError<string>) => { if (e.type === 'peer-unavailable' && e.message.includes(id)) finish({ fail: 'missing' }); };
     const onData = (d: unknown) => {
       const m = d as { t?: string; ok?: boolean };
-      if (m && m.t === 'mm') finish(!!m.ok);
+      if (m && m.t === 'mm') finish(m.ok ? { conn } : { fail: 'busy' });
     };
-    const timer = setTimeout(() => finish(false), JOIN_TIMEOUT);
+    // The host exists (no peer-unavailable) but no data channel opened in time:
+    // the two networks could not reach each other.
+    const timer = setTimeout(() => finish({ fail: 'unreachable' }), timeoutMs);
     peer.on('error', onErr);
     conn.on('data', onData);
-    conn.on('close', () => finish(false));
+    conn.on('close', () => finish({ fail: 'unreachable' }));
+    conn.on('error', () => finish({ fail: 'unreachable' }));
   });
 }
 
@@ -149,8 +164,8 @@ export function quickMatch(status: Status): Matchmaking {
     const scan = async (upTo: number): Promise<NetLink | null> => {
       for (let n = 0; n < upTo; n++) {
         check();
-        const conn = await tryJoin(client, slotId(n));
-        if (conn) return new PeerLink(false, conn, client);
+        const r = await tryJoin(client, slotId(n), SCAN_TIMEOUT);
+        if ('conn' in r) return new PeerLink(false, r.conn, client);
       }
       return null;
     };
@@ -184,8 +199,9 @@ export function quickMatch(status: Status): Matchmaking {
         if (settled || cancelled) return;
         void (async () => {
           for (let n = 0; n < slot && !settled; n++) {
-            const conn = await tryJoin(client, slotId(n));
-            if (conn && !settled) { settled = true; host!.destroy(); resolve(new PeerLink(false, conn, client)); return; }
+            const r = await tryJoin(client, slotId(n), SCAN_TIMEOUT);
+            if ('conn' in r && !settled) { settled = true; host!.destroy(); resolve(new PeerLink(false, r.conn, client)); return; }
+            if ('conn' in r) r.conn.close();
           }
           timers.push(setTimeout(rescan, RESCAN_MIN + Math.random() * RESCAN_JITTER));
         })();
@@ -238,11 +254,20 @@ export function joinRoom(code: string, status: Status): Matchmaking {
   const result = (async (): Promise<NetLink> => {
     status(`Joining room ${code}…`);
     peer = await makePeer();
-    const conn = await tryJoin(peer, `${PREFIX}room-${code}`);
-    if (!conn) { peer.destroy(); throw new Error(`Room ${code} not found, or it is already full.`); }
-    return new PeerLink(false, conn, peer);
+    status(`Connecting to room ${code}… (can take up to ${JOIN_TIMEOUT / 1000} s across different networks)`);
+    const r = await tryJoin(peer, `${PREFIX}room-${code}`);
+    if ('conn' in r) return new PeerLink(false, r.conn, peer);
+    peer.destroy();
+    throw new Error(joinFailureText(r.fail, code));
   })();
   return { result, cancel() { peer?.destroy(); } };
+}
+
+/** User-facing text for a failed room join. */
+export function joinFailureText(fail: JoinFailure, code: string): string {
+  if (fail === 'missing') return `Room ${code} not found. Check the code, and make sure your friend is still on the "waiting" screen.`;
+  if (fail === 'busy') return `Room ${code} already has two players.`;
+  return `Found room ${code}, but could not connect to it. Your two networks are blocking a direct connection — try again, or have the other player host instead.`;
 }
 
 /** User-facing text for a matchmaking failure. */

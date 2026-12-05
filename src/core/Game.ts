@@ -564,7 +564,8 @@ export class Game {
   private updateCamera(): void {
     const p = this.player, cam = this.sm.camera;
     const spec = this.spectateTarget();
-    for (const v of this.views) v.model.setVisible(v.combatant !== spec);
+    const ghost = this.duel && !this.duel.remotePresent ? this.combatants[1] : null;
+    for (const v of this.views) v.model.setVisible(v.combatant !== spec && v.combatant !== ghost);
     if (spec) {
       cam.position.set(spec.pos.x, spec.pos.y + eyeHeight(spec.mover), spec.pos.z);
       cam.rotation.set(spec.pitch, spec.yaw, 0);
@@ -791,6 +792,7 @@ export class Game {
     };
     for (const c of this.combatants) {
       if (c === p || !c.alive) continue;
+      if (this.duel && !this.duel.remotePresent) continue;
       if (c.status.reveal > 0 || (p.alive && ab.canSee(p.eye(this.eyeA), c.eye(this.eyeB)))) put(c.pos.x, c.pos.z, 'enemy', TEAMS[c.team].ui);
     }
     if (p.alive) put(p.pos.x, p.pos.z, 'self', '#ffffff', p.yaw);
@@ -863,7 +865,7 @@ export class Game {
     this.setupAbilityHud();
     this.refreshPlayerVisuals();
     this.hud.el.classList.remove('hidden');
-    this.hud.announce('CONNECTED', 'Waiting for the round to start…', '#f2f4f8', 3);
+    this.hud.announce('CONNECTING…', 'Waiting for your opponent to answer', '#f2f4f8', DUEL.helloTimeout);
     this.state = 'playing';
     this.input.lock();
   }

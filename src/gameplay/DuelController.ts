@@ -77,6 +77,9 @@ export class DuelController {
   private sendTimer = 0;
   private pingTimer = 0;
   private helloReceived = false;
+  /** Seconds since the duel began / since the last message from the opponent. */
+  private elapsed = 0;
+  private silence = 0;
   /** Latest remote state and seconds since it arrived. */
   private target = { p: { x: 0, y: 0, z: 0 }, v: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, crouch: 0, grounded: true, age: 0, has: false };
   private stepDist = 0;
@@ -115,6 +118,10 @@ export class DuelController {
   /** Can the local player move / shoot / use abilities. */
   get moveLocked(): boolean { return this.phase !== 'live' && this.phase !== 'end'; }
   get combatLive(): boolean { return this.phase === 'live'; }
+  /** The opponent's body is only shown while real, recent state is arriving from them. */
+  get remotePresent(): boolean {
+    return this.helloReceived && this.target.has && this.target.age < DUEL.staleStateTime && this.phase !== 'disconnected';
+  }
 
   // ------------------------------------------------------------ local actions
   /** Uses an ability (local player) and tells the other side. */
@@ -153,8 +160,15 @@ export class DuelController {
 
   // ------------------------------------------------------------ frame
   update(dt: number): void {
-    for (const raw of this.inbox.splice(0)) this.handle(raw);
+    const msgs = this.inbox.splice(0);
+    if (msgs.length) this.silence = 0;
+    for (const raw of msgs) this.handle(raw);
     if (this.phase === 'disconnected') return;
+    // Only a real player ever fills the other side: no answer means no duel.
+    this.elapsed += dt;
+    this.silence += dt;
+    if (!this.helloReceived && this.elapsed > DUEL.helloTimeout) { this.disconnect('Could not reach your opponent — the connection never finished opening.'); return; }
+    if (this.silence > DUEL.silenceTimeout) { this.disconnect('Lost the connection to your opponent.'); return; }
     const { abilities, local } = this.d;
 
     abilities.enabled = this.combatLive;
@@ -277,7 +291,7 @@ export class DuelController {
     const { local, remote, bus } = this.d;
     const weapon = !!WEAPONS[sourceId];
     if (victim === remote) {
-      if (attacker === local && weapon && !this.replaying) {
+      if (attacker === local && weapon && !this.replaying && this.remotePresent) {
         this.send({ t: 'h', dmg: amount, z: zone, pen: armorPen, w: sourceId });
         // Local feedback (hitmarker, blood); the kill arrives as a 'd' message.
         bus.emit('hit', { attackerId: local.id, victimId: remote.id, zone, damage: amount, point: { x: remote.pos.x, y: remote.pos.y + 1.2, z: remote.pos.z }, killed: false });
@@ -386,7 +400,7 @@ export class DuelController {
   }
 
   private hideRemote(): void {
-    // Until the first state arrives, park the stand-in at its spawn.
+    // Until the first state arrives, park the stand-in at its spawn (Game keeps it hidden: see remotePresent).
     const s = this.isHost ? this.d.map.spawns.defenders[0] : this.d.map.spawns.attackers[0];
     this.d.remote.placeAt(s[0], s[1], s[2], 0);
   }
