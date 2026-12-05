@@ -181,3 +181,6 @@ dist-single/
 
 # Vercel CLI link
 .vercel/
+
+.vercel
+.env*
