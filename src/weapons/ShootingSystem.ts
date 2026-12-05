@@ -21,8 +21,17 @@ export interface ShotResult {
 const tmpEye: V3 = { x: 0, y: 0, z: 0 };
 const tmpDir: V3 = { x: 0, y: 0, z: 0 };
 
+/**
+ * Decides whether damage is applied locally (online play: the shooter decides
+ * bullet hits, each client decides damage to its own player). Return false to
+ * skip applying it here.
+ */
+export type DamageGate = (attacker: Combatant | null, victim: Combatant, amount: number, zone: HitZone, armorPen: number, sourceId: string) => boolean;
+
 export class ShootingSystem {
-  /** Optional filter so smoke etc. can be added later (returns false to block). */
+  /** Online play installs a gate; null = apply all damage locally. */
+  gate: DamageGate | null = null;
+
   constructor(private world: CollisionWorld, private bus: EventBus<GameEvents>, private rng: Rng,
     private combatants: () => readonly Combatant[], private friendlyFire = false) {}
 
@@ -114,8 +123,9 @@ export class ShootingSystem {
   }
 
   /** Applies damage and emits hit/kill. Also used by abilities. */
-  applyDamage(attacker: Combatant | null, victim: Combatant, amount: number, zone: HitZone, armorPen: number, sourceId: string): number {
+  applyDamage(attacker: Combatant | null, victim: Combatant, amount: number, zone: HitZone, armorPen: number, sourceId: string, force = false): number {
     if (!victim.alive) return 0;
+    if (!force && this.gate && !this.gate(attacker, victim, amount, zone, armorPen, sourceId)) return 0;
     const dealt = victim.health.damage(amount, armorPen);
     const killed = !victim.alive;
     this.bus.emit('hit', { attackerId: attacker?.id ?? -1, victimId: victim.id, zone, damage: dealt, point: this.lastHitPoint, killed });

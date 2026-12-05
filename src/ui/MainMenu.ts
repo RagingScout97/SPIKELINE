@@ -6,6 +6,7 @@ import { loadSettings, saveSettings, type Settings } from './Settings';
 
 export interface MenuCallbacks {
   onPlay(): void;
+  onOnline(): void;
   onTraining(): void;
   onResume(): void;
   onQuitToMenu(): void;
@@ -15,8 +16,8 @@ export interface MenuCallbacks {
 const CONTROLS: [string, string][] = [
   ['W A S D', 'Move'], ['Mouse', 'Look'], ['Left Click', 'Shoot'], ['Right Click', 'Aim down sights'],
   ['Space', 'Jump'], ['Shift', 'Walk (quiet, accurate)'], ['Ctrl / C', 'Crouch'], ['R', 'Reload'],
-  ['1 2 3 4', 'Primary / Secondary / Knife / Spike'], ['B', 'Buy menu (Stage 3)'], ['F (hold)', 'Plant spike in a site / defuse'],
-  ['C Q E X', 'Abilities (Stage 3b)'], ['Tab (hold)', 'Scoreboard'], ['Esc', 'Pause / release mouse'],
+  ['1 2 3 4', 'Primary / Secondary / Knife / Spike'], ['B', 'Buy menu / change weapon (1v1, training)'], ['F (hold)', 'Plant spike in a site / defuse'],
+  ['Z Q E X', 'Abilities'], ['Tab (hold)', 'Scoreboard'], ['Esc', 'Pause / release mouse'],
 ];
 
 export class MainMenu {
@@ -50,12 +51,13 @@ export class MainMenu {
     if (view === 'main') return `
       <div class="menu">
         <div class="logo"><span>SPIKE</span><span class="b2">LINE</span></div>
-        <div class="tagline">5v5 tactical shooter · prototype</div>
-        <button class="btn primary" data-act="play">Play 5v5 match</button>
-        <button class="btn" data-act="training">Training range</button>
+        <div class="tagline">tactical shooter · prototype</div>
+        <button class="btn primary" data-act="online">1v1 Online</button>
+        <button class="btn" data-act="play">5v5 vs bots</button>
+        <button class="btn" data-act="training">Training (test abilities)</button>
         <button class="btn" data-act="controls">Controls</button>
         <button class="btn" data-act="settings">Settings</button>
-        <div class="note">You + 4 bots attack/defend the spike against 5 bots on "Foundry". First to 7 rounds, sides swap after 6.</div>
+        <div class="note"><b>1v1 Online:</b> duel a friend (room code) or a random player on the small "Crucible" arena.<br><b>5v5:</b> you + 4 bots vs 5 bots on "Foundry".<br><b>Training:</b> dummies and unlimited abilities.</div>
       </div>`;
     if (view === 'pause') return `
       <div class="menu">
@@ -89,6 +91,7 @@ export class MainMenu {
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
     if (!act) return;
     if (act === 'play') this.cb.onPlay();
+    else if (act === 'online') this.cb.onOnline();
     else if (act === 'training') this.cb.onTraining();
     else if (act === 'resume') this.cb.onResume();
     else if (act === 'quit') this.cb.onQuitToMenu();

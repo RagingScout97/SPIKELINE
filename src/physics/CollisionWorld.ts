@@ -84,6 +84,9 @@ export class CollisionWorld {
     if (i >= 0) this.boxes.splice(i, 1);
   }
 
+  /** Removes every collider (map switch). */
+  clear(): void { this.boxes.length = 0; this.ramps.length = 0; }
+
   addRamp(r: Omit<Ramp, 'id'>): Ramp {
     const ramp: Ramp = { ...r, id: this.nextId++ };
     this.ramps.push(ramp);

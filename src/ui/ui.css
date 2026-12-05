@@ -227,3 +227,25 @@
 #buy .buy-abilities h4 { margin: 0 0 8px; font-size: 12px; letter-spacing: 3px; opacity: 0.65; }
 #buy .buy-abilities .buy-item { width: 230px; }
 #buy .buy-abilities .chg { font-size: 11px; opacity: 0.8; margin-top: 4px; }
+
+/* ---- 1v1 online lobby ---- */
+#online .ol .btn { margin-top: 8px; }
+.ol-row { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 10px; margin: 6px 0 10px; color: var(--muted); font-size: 13px; letter-spacing: 1px; text-transform: uppercase; }
+.ol input { font: 600 16px var(--font); color: var(--text); background: rgba(255,255,255,0.06); border: 1px solid var(--line); border-radius: 3px; padding: 9px 10px; outline: none; user-select: text; }
+.ol input:focus { border-color: var(--atk); }
+.ol-sep { text-align: center; color: var(--muted); font-size: 12px; letter-spacing: 2px; margin: 14px 0 4px; }
+.ol-join, .ol-link { display: flex; gap: 8px; align-items: stretch; margin-top: 8px; }
+.ol-join input { flex: 1; text-transform: uppercase; letter-spacing: 6px; font-size: 20px; text-align: center; }
+.ol-link input { flex: 1; font-size: 12px; }
+.ol-join .btn, .ol-link .btn { width: auto; margin-top: 0 !important; padding-left: 18px; padding-right: 18px; }
+.ol-error { margin-top: 10px; color: var(--bad); font-size: 14px; }
+.ol-codebox { text-align: center; padding: 10px 0 4px; }
+.ol-label { color: var(--muted); font-size: 12px; letter-spacing: 3px; }
+.ol-code { font: 800 56px var(--font); letter-spacing: 12px; color: var(--gold); }
+.ol-status { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 16px; }
+.ol-spin { width: 16px; height: 16px; border: 3px solid var(--line); border-top-color: var(--atk); border-radius: 50%; animation: ol-spin 0.9s linear infinite; flex: none; }
+@keyframes ol-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ol-spin { animation-duration: 3s; } }
+.ol-score { font: 800 44px var(--font); text-align: center; margin: 6px 0; }
+.ol-score span:first-child { color: var(--good); }
+.ol-score span:last-child { color: var(--bad); }

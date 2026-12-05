@@ -58,12 +58,12 @@ test('player moves, jumps, collides and lands', async ({ page }) => {
   await step(page, 90);
   expect((await state(page)).grounded).toBe(true);
   // Walk into the boundary wall for 5 s: must never leave the map.
-  await place(page, 0, -58, 0, 0); // facing −Z (back wall)
+  await place(page, 0, -27, 0, 0); // facing −Z (Crucible's south wall at z = −30)
   await page.evaluate(() => window.game!.hold('KeyW', true));
   await step(page, 300);
   await page.evaluate(() => window.game!.hold('KeyW', false));
   const s3 = await state(page);
-  expect(s3.pos.z).toBeGreaterThan(-66);
+  expect(s3.pos.z).toBeGreaterThan(-30);
   expect(s3.pos.y).toBeLessThan(0.5);
   expect(errors).toEqual([]);
 });
@@ -71,8 +71,8 @@ test('player moves, jumps, collides and lands', async ({ page }) => {
 test('shooting damages and kills a dummy; reload works', async ({ page }) => {
   const errors = await open(page, 'manual=1&scene=training');
   await step(page, 30);
-  // Static dummy 5 stands at (-16, 0, -53) in attacker spawn. Stand 7 m south of it facing +Z (yaw π).
-  await place(page, -16, -60, Math.PI, -0.06);
+  // Static dummy 5 stands at (-14, 0, 24) on Crucible. Stand 7 m south of it facing +Z (yaw π).
+  await place(page, -14, 17, Math.PI, -0.06);
   await step(page, 70); // finish equip
   await page.screenshot({ path: `${EVIDENCE}/stage1-aim-dummy.png` });
   // Tap-fire (rifle recoil climbs during a spray, so taps keep the aim on target).
@@ -104,8 +104,8 @@ test('shooting damages and kills a dummy; reload works', async ({ page }) => {
 
 test('sentries shoot back: player takes damage', async ({ page }) => {
   const errors = await open(page, 'manual=1&scene=training');
-  // Sentry 3 is at (-5, 0, -4) facing −Z; stand 10 m in front of it.
-  await place(page, -5, -14, Math.PI, 0);
+  // Sentry 3 is at (-6, 0, 12) facing −Z; stand 10 m in front of it.
+  await place(page, -6, 2, Math.PI, 0);
   await step(page, 600);
   const s = await state(page);
   expect(s.hp < 100 || s.deaths > 0).toBe(true);
@@ -115,7 +115,7 @@ test('sentries shoot back: player takes damage', async ({ page }) => {
 
 test('weapons switch, ADS zooms, sniper scope shows', async ({ page }) => {
   const errors = await open(page, 'manual=1&scene=training');
-  await place(page, 0, -30, Math.PI, 0);
+  await place(page, 0, -26, Math.PI, 0);
   await step(page, 60);
   await page.evaluate(() => window.game!.press('Digit2'));
   await step(page, 40);
@@ -144,7 +144,7 @@ test('weapons switch, ADS zooms, sniper scope shows', async ({ page }) => {
 
 test('aiming down sights lines each sight up with the crosshair', async ({ page }) => {
   const errors = await open(page, 'manual=1&scene=training');
-  await place(page, 0, -30, Math.PI, 0);
+  await place(page, 0, -26, Math.PI, 0);
   await step(page, 60, false);
   const aimShot = async (name: string) => {
     await page.evaluate(() => window.game!.hold('Mouse2', true));

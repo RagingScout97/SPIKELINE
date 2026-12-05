@@ -3,8 +3,9 @@
  *   input → player → match/AI (or training) → effects → camera → HUD → render.
  * Systems talk through the EventBus; Game only wires them together.
  *
- * Modes: 'match' (5v5 spike plant/defuse vs bots, Stage 2) and 'training'
- * (Stage 1 range with dummies).
+ * Modes: 'match' (5v5 spike plant/defuse vs bots, Stage 2), 'training'
+ * (dummies + unlimited abilities on the small Crucible arena) and 'duel'
+ * (1v1 online against a real player, see gameplay/DuelController).
  */
 import * as THREE from 'three';
 import { SceneManager } from './SceneManager';
@@ -14,6 +15,14 @@ import { InputManager } from '../utils/InputManager';
 import { CollisionWorld } from '../physics/CollisionWorld';
 import { buildMap, type BuiltMap } from '../map/MapBuilder';
 import { FOUNDRY } from '../map/maps/foundry';
+import { ARENA } from '../map/maps/arena';
+import { AbilitySystem } from '../abilities/AbilitySystem';
+import { DuelController, type DuelEvent } from '../gameplay/DuelController';
+import { OnlineLobby } from '../ui/OnlineLobby';
+import { RelayLink, type NetLink } from '../net/NetLink';
+import { quickMatch, hostRoom, joinRoom, normaliseCode, describeError, type Matchmaking } from '../net/PeerMatchmaker';
+import { cleanName } from '../net/protocol';
+import { DUEL } from '../data/duel';
 import type { MapDef } from '../map/MapTypes';
 import { Combatant } from '../entities/Combatant';
 import { CharacterView } from '../entities/CharacterView';
@@ -46,10 +55,12 @@ import { eyeHeight } from '../player/Movement';
 import { MASK } from '../physics/CollisionWorld';
 import { GameAudio } from '../audio/GameAudio';
 import { Synth } from '../audio/Synth';
-import { audioContext } from '../hook';
+import { audioContext, params } from '../hook';
 
 export type GameState = 'menu' | 'playing' | 'paused';
-export type GameMode = 'match' | 'training';
+export type GameMode = 'match' | 'training' | 'duel';
+/** What the agent select screen leads to. */
+type AgentPurpose = 'match' | 'training' | 'duel';
 
 const TRAINING_PRIMARIES = ['rifle', 'smg', 'sniper', 'shotgun'] as const;
 const DUMMY_KINDS: DummyKind[] = ['static', 'strafe', 'sentry', 'sentry', 'static', 'strafe'];
@@ -76,6 +87,8 @@ export class Game {
   /** When true (tests / ?manual=1) input works without pointer lock. */
   manual = false;
   match: MatchController | null = null;
+  /** Online 1v1 (mode 'duel'). */
+  duel: DuelController | null = null;
 
   private mapDef: MapDef = FOUNDRY;
   private map: BuiltMap;
@@ -106,6 +119,12 @@ export class Game {
   private eyeA = { x: 0, y: 0, z: 0 };
   private eyeB = { x: 0, y: 0, z: 0 };
   private training: TrainingRange | null = null;
+  /** Abilities outside a 5v5 match (training sandbox, duel). */
+  private sandboxAbilities: AbilitySystem | null = null;
+  private lobby: OnlineLobby;
+  private matchmaking: Matchmaking | null = null;
+  private agentPurpose: AgentPurpose = 'match';
+  private uiRoot: HTMLElement;
   private nextId = 1;
   private primaryIdx = 0;
   private time = 0;
@@ -118,6 +137,7 @@ export class Game {
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, seed: number) {
     this.rng = makeRng(seed);
+    this.uiRoot = uiRoot;
     this.sm = new SceneManager(canvas);
     this.input = new InputManager(canvas);
     this.sm.setAtmosphere(this.mapDef.skyColor, this.mapDef.fogColor);
@@ -138,8 +158,9 @@ export class Game {
     this.matchHud = new MatchHUD(uiRoot, () => this.startMatch(), () => this.quitToMenu());
     this.matchHud.setVisible(false);
     this.menu = new MainMenu(uiRoot, {
-      onPlay: () => { this.menu.show('none'); this.agentSelect.show(true); },
-      onTraining: () => this.play('training'),
+      onPlay: () => this.openAgentSelect('match'),
+      onOnline: () => this.openAgentSelect('duel'),
+      onTraining: () => this.openAgentSelect('training'),
       onResume: () => this.resume(),
       onQuitToMenu: () => this.quitToMenu(),
       onSettingsChanged: (s) => this.applySettings(s),
@@ -148,13 +169,22 @@ export class Game {
       (slot) => this.buyAbility(slot as AbilitySlot, true), (slot) => this.buyAbility(slot as AbilitySlot, false));
     this.abilityBar = new AbilityBar(uiRoot);
     this.abilityBar.setVisible(false);
-    this.agentSelect = new AgentSelect(uiRoot, (id) => { this.agentId = id; this.play('match', id); }, () => this.menu.show('main'));
+    this.agentSelect = new AgentSelect(uiRoot, (id) => this.onAgentLocked(id), () => this.menu.show('main'));
+    this.lobby = new OnlineLobby(uiRoot, {
+      onQuickMatch: (name) => this.beginMatchmaking('quick', name),
+      onCreateRoom: (name) => this.beginMatchmaking('create', name),
+      onJoinRoom: (name, code) => this.beginMatchmaking('join', name, code),
+      onCancel: () => { this.cancelMatchmaking(); this.lobby.openLobby(); },
+      onBack: () => { this.cancelMatchmaking(); this.lobby.show('none'); this.menu.show('main'); },
+      onRematch: () => this.duel?.requestRematch(),
+      onLeave: () => this.quitToMenu(),
+    });
     this.abilityView = new AbilityView(this.sm.scene);
     this.minimap = new Minimap(uiRoot, this.mapDef);
     this.minimap.setVisible(false);
     this.input.onUnlock = () => {
       this.buyMenu.show(false);
-      if (this.state === 'playing' && !this.manual) this.pause();
+      if (this.state === 'playing' && !this.manual && !this.lobby.isOpen) this.pause();
     };
 
     // ---- Audio: browsers only start sound after a gesture, so unlock on any click / key press.
@@ -162,7 +192,7 @@ export class Game {
       playerId: () => this.player?.id ?? -1,
       playerTeam: () => this.player?.team ?? 'attackers',
       posOf: (id) => this.combatants.find(c => c.id === id)?.pos ?? null,
-      spike: () => this.match ? this.match.spike : null,
+      spike: () => this.match && this.mode === 'match' ? this.match.spike : null,
       spikeFuse: RULES.spikeTimer,
     });
     const unlockAudio = (): void => this.synth.unlock();
@@ -203,6 +233,41 @@ export class Game {
     this.match?.dispose();
     this.match = null;
     this.training = null;
+    this.duel?.dispose();
+    this.duel = null;
+    this.sandboxAbilities?.dispose();
+    this.sandboxAbilities = null;
+    this.highlighted.clear();
+  }
+
+  /** Swaps the level: meshes, colliders, atmosphere and minimap. */
+  private loadMap(def: MapDef): void {
+    if (def === this.mapDef) return;
+    this.abilityView.clear();
+    this.map.dispose();
+    this.world.clear();
+    this.mapDef = def;
+    this.sm.setAtmosphere(def.skyColor, def.fogColor);
+    this.map = buildMap(def, this.world, this.sm.scene);
+    const visible = this.minimap.canvas.style.display !== 'none';
+    this.minimap.dispose();
+    this.minimap = new Minimap(this.uiRoot, def);
+    this.minimap.setVisible(visible);
+  }
+
+  /** The ability system in play (match, training sandbox or duel), if any. */
+  get abilities(): AbilitySystem | null { return this.match?.abilities ?? this.sandboxAbilities; }
+
+  private openAgentSelect(purpose: AgentPurpose): void {
+    this.agentPurpose = purpose;
+    this.menu.show('none');
+    this.agentSelect.show(true);
+  }
+
+  private onAgentLocked(id: string): void {
+    this.agentId = id;
+    if (this.agentPurpose === 'duel') { this.agentSelect.show(false); this.lobby.openLobby(params.get('join') ?? undefined); }
+    else this.play(this.agentPurpose, id);
   }
 
   private createCombatant(name: string, team: TeamId, isPlayer: boolean): Combatant {
@@ -220,6 +285,7 @@ export class Game {
 
   private setupMatch(): void {
     this.clearRoster();
+    this.loadMap(FOUNDRY);
     this.mode = 'match';
     this.match = new MatchController(this.bus, this.world, this.shooting, this.mapDef, this.rng,
       { createCombatant: (n, t, p) => this.createCombatant(n, t, p) });
@@ -227,9 +293,14 @@ export class Game {
 
   private setupTraining(): void {
     this.clearRoster();
+    this.loadMap(ARENA);
     this.mode = 'training';
     this.training = new TrainingRange(this.world, this.shooting, this.rng);
     this.createCombatant('You', 'attackers', true);
+    this.player.squad = 0;
+    this.sandboxAbilities = new AbilitySystem(this.world, this.bus, this.rng, this.shooting, () => this.combatants, []);
+    this.sandboxAbilities.setAgent(this.player, this.agentId);
+    this.sandboxAbilities.enabled = true;
     this.player.loadout.primary = new WeaponInstance(WEAPONS.rifle);
     this.player.loadout.secondary = new WeaponInstance(WEAPONS.pistol);
     this.player.loadout.melee = new WeaponInstance(WEAPONS.knife);
@@ -238,6 +309,7 @@ export class Game {
     this.mapDef.dummies.forEach((p, i) => {
       const kind = DUMMY_KINDS[i % DUMMY_KINDS.length];
       const c = this.createCombatant(`${kind === 'sentry' ? 'Sentry' : 'Dummy'} ${i + 1}`, 'defenders', false);
+      c.squad = 1;
       if (kind === 'sentry') { c.loadout.secondary = new WeaponInstance(WEAPONS.pistol); c.activeSlot = 'secondary'; }
       else c.health.armor = 25;
       this.training!.add(c, kind, { x: p[0], y: p[1], z: p[2] }, 0);
@@ -318,22 +390,25 @@ export class Game {
     if (mode === 'match') {
       this.startMatch(agentId ?? this.agentId);
     } else {
+      if (agentId) this.agentId = agentId;
       this.setupTraining();
       this.matchHud.setVisible(false);
-      this.minimap.setVisible(false);
+      this.minimap.setVisible(true);
       this.buyMenu.show(false);
-      this.abilityBar.setVisible(false);
       this.abilityView.clear();
+      this.setupAbilityHud();
+      this.refreshPlayerVisuals();
       this.state = 'playing';
       this.menu.show('none');
       this.input.lock();
-      this.hud.announce('TRAINING', 'Shoot the dummies · sentries shoot back · B: cycle primary weapon', '#f2f4f8', 3.5);
+      this.hud.announce('TRAINING', 'Unlimited abilities: Z Q E X · B: cycle primary weapon · sentries shoot back', '#f2f4f8', 4);
     }
     this.hud.el.classList.remove('hidden');
   }
 
   pause(): void {
-    if (this.match?.phase === 'matchEnd') return; // results screen has its own buttons
+    if (this.mode === 'match' && this.match?.phase === 'matchEnd') return; // results screen has its own buttons
+    if (this.lobby.isOpen) return;
     this.state = 'paused';
     this.menu.show('pause');
   }
@@ -345,6 +420,9 @@ export class Game {
   }
 
   quitToMenu(): void {
+    this.cancelMatchmaking();
+    this.duel?.leave();
+    this.lobby.show('none');
     this.state = 'menu';
     this.hud.el.classList.add('hidden');
     this.hud.announce(null);
@@ -372,17 +450,17 @@ export class Game {
   frame(dt: number, draw = true): void {
     dt = Math.min(dt, GAME.maxDeltaTime);
     this.time += dt;
-    if (this.state === 'playing') this.tick(dt);
+    // An online duel keeps running while the pause menu is open.
+    if (this.state === 'playing' || (this.state === 'paused' && this.mode === 'duel')) this.tick(dt);
     else this.menuCamera(dt);
     this.effects.update(dt);
-    if (this.match) {
-      this.spikeView.update(dt, this.match.spike);
-      this.abilityView.update(dt, this.match.abilities.entities, this.player.squad);
-    }
+    if (this.match) this.spikeView.update(dt, this.match.spike);
+    const ab = this.abilities;
+    if (ab) this.abilityView.update(dt, ab.entities, this.player.squad);
     for (const v of this.views) v.update(dt);
     this.updateListener();
     this.audio.update(dt);
-    if (draw) this.sm.render(this.state === 'playing' && this.player.alive && !this.snapshot.scoped);
+    if (draw) this.sm.render(this.state !== 'menu' && this.player.alive && !this.snapshot.scoped);
     this.input.endFrame();
   }
 
@@ -400,9 +478,17 @@ export class Game {
       if (this.input.mousePressed(0)) this.buyMenu.click(0);
       if (this.input.mousePressed(2)) this.buyMenu.click(2);
     }
-    this.controller.enabled = (this.manual || this.input.locked) && m?.phase !== 'matchEnd' && !this.buyMenu.open;
-    this.controller.moveLocked = !!m && m.movementLocked;
-    this.controller.fireLocked = !!m && !m.combatLive;
+    const duel = this.duel;
+    this.controller.enabled = (this.manual || this.input.locked) && m?.phase !== 'matchEnd' && !this.buyMenu.open && this.state === 'playing'
+      && !this.lobby.isOpen && (!duel || (duel.phase !== 'matchEnd' && duel.phase !== 'disconnected'));
+    this.controller.moveLocked = (!!m && m.movementLocked) || (!!duel && duel.moveLocked);
+    this.controller.fireLocked = (!!m && !m.combatLive) || (!!duel && !duel.combatLive);
+
+    // Duel: B picks the primary during the freeze.
+    if (duel && this.controller.enabled && this.input.pressed('buy')) {
+      const id = duel.cyclePrimary();
+      if (id) this.bus.emit('weaponSwitch', { id: p.id, weaponId: id });
+    }
 
     // Training-only: B cycles the primary weapon (the buy menu replaces this in Stage 3).
     if (this.mode === 'training' && this.controller.enabled && this.input.pressed('buy')) {
@@ -413,8 +499,12 @@ export class Game {
       this.bus.emit('weaponSwitch', { id: p.id, weaponId: p.loadout.primary.def.id });
     }
 
-    if (m && this.controller.enabled && p.alive) {
-      for (const slot of ABILITY_SLOTS) if (this.input.pressed(slot)) m.abilities.activate(p, slot);
+    const abil = this.abilities;
+    if (abil && this.controller.enabled && p.alive) {
+      for (const slot of ABILITY_SLOTS) {
+        if (!this.input.pressed(slot)) continue;
+        if (duel) duel.castLocal(slot); else abil.activate(p, slot);
+      }
     }
 
     this.updateCamera();
@@ -429,12 +519,17 @@ export class Game {
     if (m) {
       m.update(dt);
       if (!p.alive && this.input.mousePressed(0)) this.spectateIdx++; // cycle spectate target
+    } else if (duel) {
+      duel.update(dt);
     } else if (this.training) {
       if (!p.alive) {
         p.deadTime += dt;
         if (p.deadTime >= GAME.playerRespawnSeconds) this.spawnTrainingPlayer();
       }
+      const sb = this.sandboxAbilities;
+      if (sb) { this.refillTrainingAbilities(); sb.preMove(); }
       this.training.update(dt, p);
+      sb?.update(dt);
     }
     // Weapon changed outside the controller (spike pickup/plant, round reset).
     if (p.weapon !== prevWeapon && p.weapon) this.viewmodel.setWeapon(p.weapon.def.category);
@@ -571,8 +666,20 @@ export class Game {
       ms.spectating = spec ? `${spec.name}  (click to switch)` : null;
       this.matchHud.update(ms);
       this.matchHud.showScoreboard(this.input.isDown('scoreboard') && r.phase !== 'matchEnd', this.boardRows(), [mine, theirs], r.round);
+    } else if (this.duel) {
+      const d = this.duel;
+      const label = d.phase === 'waiting' ? 'Waiting for opponent…' : d.phase === 'pre' ? `Round ${d.round} · B: change weapon` :
+        d.phase === 'live' ? `Round ${d.round} · vs ${d.remoteName}` : d.phase === 'end' ? 'Round over' : d.phase === 'matchEnd' ? 'Match over' : 'Disconnected';
+      const ping = d.rtt >= 0 ? ` · ${d.rtt} ms` : '';
+      const mySide = p.team, enemySide: TeamId = mySide === 'attackers' ? 'defenders' : 'attackers';
+      this.hud.setTopBar(d.score[0], d.score[1], this.fmtTime(d.timeLeft), label + ping, TEAMS[mySide].ui, TEAMS[enemySide].ui);
+      if (!s.hint && d.phase === 'pre' && p.alive) s.hint = `Press B to change weapon (${p.loadout.primary?.def.name ?? ''}) · first to ${DUEL.roundsToWin}`;
+      this.drawDuelMinimap(dt);
+      this.updateAbilityHud();
     } else {
       this.hud.setTopBar(p.kills, p.deaths, this.fmtTime(this.time), 'Training · Kills / Deaths');
+      this.drawDuelMinimap(dt);
+      this.updateAbilityHud();
     }
     this.hud.update(dt, s);
   }
@@ -618,7 +725,7 @@ export class Game {
 
   /** Ability bar + buy-menu ability row for the human's agent. */
   private setupAbilityHud(): void {
-    const st = this.match!.abilities.stateOf(this.player);
+    const st = this.abilities?.stateOf(this.player);
     if (!st) return;
     this.abilityBar.setAgent(st.agent);
     this.abilityBar.setVisible(true);
@@ -629,7 +736,9 @@ export class Game {
   }
 
   private updateAbilityHud(): void {
-    const m = this.match!, p = this.player, ab = m.abilities, st = ab.stateOf(p);
+    const ab = this.abilities;
+    if (!ab) return;
+    const p = this.player, st = ab.stateOf(p);
     if (st) {
       for (let i = 0; i < 4; i++) {
         const v = this.slotViews[i];
@@ -662,6 +771,130 @@ export class Game {
   private sellItem(id: ShopItemId): void {
     if (!this.match || !this.match.sell(this.player, id)) return;
     if (this.player.weapon) this.bus.emit('weaponSwitch', { id: this.player.id, weaponId: this.player.weapon.def.id });
+  }
+
+  /** Training: every ability is always ready. */
+  private refillTrainingAbilities(): void {
+    const st = this.sandboxAbilities?.stateOf(this.player);
+    if (!st) return;
+    for (let i = 0; i < 3; i++) st.charges[i] = st.agent.abilities[i].maxCharges;
+    st.ult = st.agent.abilities[3].ultPoints ?? 7;
+  }
+
+  /** Duel / training minimap: self, plus opponents in line of sight or revealed. */
+  private drawDuelMinimap(dt: number): void {
+    const p = this.player, ab = this.abilities!;
+    let n = 0;
+    const put = (x: number, z: number, kind: MinimapMarker['kind'], color: string, yaw = 0) => {
+      const mk = this.markers[n++];
+      mk.x = x; mk.z = z; mk.kind = kind; mk.color = color; mk.yaw = yaw;
+    };
+    for (const c of this.combatants) {
+      if (c === p || !c.alive) continue;
+      if (c.status.reveal > 0 || (p.alive && ab.canSee(p.eye(this.eyeA), c.eye(this.eyeB)))) put(c.pos.x, c.pos.z, 'enemy', TEAMS[c.team].ui);
+    }
+    if (p.alive) put(p.pos.x, p.pos.z, 'self', '#ffffff', p.yaw);
+    this.minimap.draw(dt, p.team === 'attackers', this.markers, n);
+  }
+
+  // ---------------------------------------------------------------- online duel
+  private beginMatchmaking(kind: 'quick' | 'create' | 'join', name: string, code = ''): void {
+    this.cancelMatchmaking();
+    const nick = cleanName(name);
+    // Automated checks bridge two pages instead of using the internet.
+    if (params.get('net') === 'relay') { this.startDuel(new RelayLink(kind !== 'join'), nick); return; }
+    const status = (t: string) => this.lobby.setStatus(t);
+    let mm: Matchmaking;
+    if (kind === 'quick') mm = quickMatch(status);
+    else if (kind === 'create') mm = hostRoom((c) => this.lobby.setCode(c), status);
+    else {
+      const c = normaliseCode(code);
+      if (!c) { this.lobby.setError('Enter the 5-character room code your friend sent you.'); return; }
+      mm = joinRoom(c, status);
+    }
+    this.matchmaking = mm;
+    this.lobby.setCode(null);
+    this.lobby.show('searching');
+    mm.result.then((link) => {
+      if (this.matchmaking !== mm) { link.close(); return; }
+      this.matchmaking = null;
+      this.startDuel(link, nick);
+    }, (err) => {
+      if (this.matchmaking !== mm) return;
+      this.matchmaking = null;
+      const msg = describeError(err);
+      if (msg) this.lobby.setError(msg); else this.lobby.openLobby();
+    });
+  }
+
+  private cancelMatchmaking(): void {
+    this.matchmaking?.cancel();
+    this.matchmaking = null;
+  }
+
+  /** Connected: build the duel on Crucible and drop the player in. */
+  private startDuel(link: NetLink, name: string): void {
+    this.lobby.show('none');
+    this.menu.show('none');
+    this.agentSelect.show(false);
+    this.clearRoster();
+    this.loadMap(ARENA);
+    this.mode = 'duel';
+    const host = link.isHost;
+    const local = this.createCombatant(name, host ? 'attackers' : 'defenders', true);
+    const remote = this.createCombatant('Opponent', host ? 'defenders' : 'attackers', false);
+    // Something in hand while waiting for the host's first round.
+    local.loadout.primary = new WeaponInstance(WEAPONS[DUEL.primaries[0]]);
+    local.loadout.secondary = new WeaponInstance(WEAPONS.pistol);
+    local.loadout.melee = new WeaponInstance(WEAPONS.knife);
+    local.activeSlot = 'primary';
+    const sp = host ? this.mapDef.spawns.attackers[0] : this.mapDef.spawns.defenders[0];
+    local.placeAt(sp[0], sp[1], sp[2], host ? Math.PI : 0);
+    local.health.reset(DUEL.armor);
+    this.sandboxAbilities = new AbilitySystem(this.world, this.bus, this.rng, this.shooting, () => this.combatants, []);
+    this.duel = new DuelController({
+      bus: this.bus, shooting: this.shooting, abilities: this.sandboxAbilities, local, remote, link, map: this.mapDef, name, agentId: this.agentId,
+    });
+    this.duel.onEvent = (e) => this.onDuelEvent(e);
+    this.matchHud.setVisible(false);
+    this.buyMenu.show(false);
+    this.abilityView.clear();
+    this.minimap.setVisible(true);
+    this.setupAbilityHud();
+    this.refreshPlayerVisuals();
+    this.hud.el.classList.remove('hidden');
+    this.hud.announce('CONNECTED', 'Waiting for the round to start…', '#f2f4f8', 3);
+    this.state = 'playing';
+    this.input.lock();
+  }
+
+  private onDuelEvent(e: DuelEvent): void {
+    const d = this.duel!;
+    if (e.kind === 'connected') {
+      this.hud.announce(`VS ${e.name.toUpperCase()}`, 'Online 1v1 · Crucible', '#ffd166', 3);
+    } else if (e.kind === 'pre') {
+      if (this.lobby.isOpen) { this.lobby.show('none'); if (this.state === 'playing') this.input.lock(); }
+      this.refreshPlayerVisuals();
+      if (this.player.weapon) this.viewmodel.setWeapon(this.player.weapon.def.category);
+      this.hud.announce(`ROUND ${e.round}`, `vs ${d.remoteName} · B: change weapon · Z Q E X: abilities`, TEAMS[this.player.team].ui, 3);
+    } else if (e.kind === 'live') {
+      this.hud.announce('FIGHT', '', '#f2f4f8', 1.5);
+    } else if (e.kind === 'end') {
+      const t = e.winner === 'local' ? ['ROUND WON', '#5dff9d'] : e.winner === 'remote' ? ['ROUND LOST', '#ff4d5e'] : ['DRAW', '#ffd166'];
+      this.hud.announce(t[0], `${d.score[0]} – ${d.score[1]}`, t[1], DUEL.roundEndTime);
+    } else if (e.kind === 'matchEnd') {
+      this.hud.announce(null);
+      this.lobby.showResults(e.won, d.score[0], d.score[1], d.remoteName);
+      if (this.state === 'paused') { this.state = 'playing'; this.menu.show('none'); }
+      this.input.unlock();
+    } else if (e.kind === 'rematchRequested') {
+      this.lobby.rematchAsked();
+    } else if (e.kind === 'disconnected') {
+      this.hud.announce(null);
+      this.lobby.showDisconnected(e.reason);
+      if (this.state === 'paused') { this.state = 'playing'; this.menu.show('none'); }
+      this.input.unlock();
+    }
   }
 
   /** Allies, self, line-of-sight-spotted enemies and the spike (if your side would know where it is). */
@@ -701,7 +934,7 @@ export class Game {
 
   /** Re-locks the pointer when the player clicks the canvas while playing. */
   handleCanvasClick(): void {
-    if (this.state === 'playing' && !this.input.locked && this.match?.phase !== 'matchEnd') this.input.lock();
+    if (this.state === 'playing' && !this.input.locked && this.match?.phase !== 'matchEnd' && !this.lobby.isOpen) this.input.lock();
   }
 
   /** Read-only summary for the automated test hook. */
@@ -713,6 +946,20 @@ export class Game {
       hp: p.health.hp, armor: p.health.armor, alive: p.alive, kills: p.kills, deaths: p.deaths, team: p.team,
       weapon: p.weapon?.def.id, ammo: p.weapon?.ammo, reserve: p.weapon?.reserve, reloading: p.weapon?.reloading,
     };
+    if (this.duel) {
+      const d = this.duel;
+      base.duel = { phase: d.phase, round: d.round, score: [...d.score], timeLeft: d.timeLeft, host: d.isHost, remoteName: d.remoteName,
+        remote: { alive: d.remoteHp > 0 && this.combatants[1]?.alive, pos: { ...this.combatants[1].pos }, hp: d.remoteHp } };
+      base.agent = p.agentId;
+    }
+    if (this.abilities && !this.match) {
+      const st = this.abilities.stateOf(p);
+      base.abilities = st ? { charges: [...st.charges], ult: st.ult } : null;
+      base.entities = this.abilities.entities.map(e => ({ kind: e.kind, owner: e.ownerId }));
+      base.agent = p.agentId;
+    }
+    base.map = this.mapDef.name;
+    base.lobby = this.lobby.isOpen;
     if (this.training) base.dummies = this.training.dummies.map(d => ({ name: d.c.name, kind: d.kind, hp: d.c.health.hp, alive: d.c.alive, pos: { ...d.c.pos } }));
     if (this.match) {
       const m = this.match;
