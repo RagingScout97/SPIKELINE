@@ -1,0 +1,200 @@
+/**
+ * Procedural sound effects with the Web Audio API — no audio files.
+ * Every sound is built from filtered noise bursts and swept oscillators.
+ *
+ * Browsers only allow audio after a user gesture, so the AudioContext is created
+ * (or resumed) by `unlock()`, which Game calls on clicks and key presses.
+ * Until then `play()` is a silent no-op.
+ */
+import { AUDIO } from '../data/audio';
+import { masterGain } from './spatial';
+import type { PlayOpts, SoundId, SoundOut } from './GameAudio';
+
+type Wave = OscillatorType;
+interface NoiseSpec { type: BiquadFilterType; f: number; f1?: number; q?: number; dur: number; peak: number; attack?: number; at?: number }
+interface ToneSpec { wave: Wave; f: number; f1?: number; dur: number; peak: number; attack?: number; at?: number }
+type Layer = ({ noise: NoiseSpec } | { tone: ToneSpec });
+
+const n = (type: BiquadFilterType, f: number, dur: number, peak: number, extra: Partial<NoiseSpec> = {}): Layer => ({ noise: { type, f, dur, peak, ...extra } });
+const t = (wave: Wave, f: number, dur: number, peak: number, extra: Partial<ToneSpec> = {}): Layer => ({ tone: { wave, f, dur, peak, ...extra } });
+
+/** A gun: body (band noise), boom (low noise), thump (falling sine), crack (high noise). */
+function gun(band: number, len: number, boom: number, thump: number, crack: number, weight: number): Layer[] {
+  return [
+    n('bandpass', band, len, 0.9 * weight, { q: 0.8 }),
+    n('lowpass', boom, len * 1.4, 0.8 * weight),
+    t('sine', thump, len * 0.7, 0.8 * weight, { f1: thump * 0.3 }),
+    n('highpass', 3200, 0.04, crack * weight),
+  ];
+}
+
+/** The sound recipes. Frequencies are scaled by the play rate. */
+const RECIPES: Record<SoundId, Layer[]> = {
+  shot_rifle: gun(1200, 0.17, 420, 140, 0.5, 1),
+  shot_smg: gun(1800, 0.1, 650, 180, 0.4, 0.75),
+  shot_pistol: gun(1500, 0.13, 520, 200, 0.45, 0.8),
+  shot_sniper: [...gun(850, 0.45, 260, 110, 0.7, 1.15),
+    n('highpass', 2600, 0.03, 0.25, { at: 0.55 }), n('bandpass', 1400, 0.05, 0.3, { at: 0.72 })],
+  shot_shotgun: gun(700, 0.3, 300, 120, 0.5, 1.15),
+  knife: [n('bandpass', 2800, 0.14, 0.4, { f1: 5200, q: 2, attack: 0.04 })],
+  footstep: [n('lowpass', 900, 0.07, 0.5), t('sine', 95, 0.05, 0.3, { f1: 60 })],
+  jump: [n('lowpass', 1300, 0.08, 0.25)],
+  land: [n('lowpass', 500, 0.12, 0.6), t('sine', 80, 0.1, 0.5, { f1: 40 })],
+  mag_out: [n('highpass', 2000, 0.025, 0.5), t('square', 900, 0.03, 0.06, { f1: 600 })],
+  mag_in: [n('bandpass', 1200, 0.05, 0.6, { q: 1.5 }), t('triangle', 320, 0.05, 0.2, { f1: 200 })],
+  rack: [n('bandpass', 2400, 0.08, 0.45, { f1: 1600, q: 2 }), n('highpass', 2500, 0.03, 0.4, { at: 0.09 })],
+  equip: [n('bandpass', 2200, 0.07, 0.3, { q: 2 }), n('highpass', 3000, 0.02, 0.3, { at: 0.06 })],
+  hitmarker: [t('triangle', 1450, 0.05, 0.4, { f1: 1300 })],
+  headshot: [t('sine', 2200, 0.12, 0.45), t('sine', 3300, 0.08, 0.2)],
+  hurt: [n('lowpass', 320, 0.16, 0.7), t('sine', 75, 0.15, 0.6, { f1: 40 })],
+  kill: [t('triangle', 880, 0.08, 0.35), t('triangle', 1320, 0.16, 0.35, { at: 0.07 })],
+  impact: [n('bandpass', 2600, 0.05, 0.35, { q: 1.5 })],
+  beep: [t('sine', 2400, 0.09, 0.45), t('square', 2400, 0.05, 0.05)],
+  plant_tick: [t('square', 620, 0.05, 0.1)],
+  planted: [t('sine', 1600, 0.12, 0.4), t('sine', 1600, 0.12, 0.4, { at: 0.16 }), t('sine', 2100, 0.25, 0.4, { at: 0.32 })],
+  defused: [t('sine', 600, 0.4, 0.4, { f1: 1250 }), t('triangle', 1250, 0.3, 0.25, { at: 0.35 })],
+  explode: [n('lowpass', 700, 2.4, 1.2, { f1: 120 }), t('sine', 62, 1.6, 1, { f1: 24 }), n('bandpass', 220, 2.8, 0.6), n('highpass', 2500, 0.15, 0.6)],
+  buy_start: [t('sine', 880, 0.1, 0.25)],
+  round_start: [t('triangle', 440, 0.12, 0.3), t('triangle', 660, 0.3, 0.3, { at: 0.13 })],
+  round_win: [523, 659, 784, 1047].map((f, i) => t('triangle', f, 0.32, 0.25, { at: i * 0.11 })),
+  round_lose: [392, 330, 262].map((f, i) => t('triangle', f, 0.4, 0.25, { at: i * 0.16 })),
+  ability_cast: [n('bandpass', 400, 0.28, 0.35, { f1: 2400, q: 3 }), t('sine', 600, 0.22, 0.15, { f1: 1200 })],
+  ability_pop: [n('lowpass', 1500, 0.32, 0.5, { f1: 300 }), t('sine', 320, 0.26, 0.4, { f1: 150 })],
+  ability_hit: [t('sawtooth', 800, 0.2, 0.12, { f1: 400 }), n('bandpass', 1800, 0.1, 0.2, { q: 2 })],
+  bounce: [n('highpass', 1500, 0.03, 0.25)],
+  ult_ready: [659, 988, 1319].map((f, i) => t('sine', f, 0.5, 0.2, { at: i * 0.09 })),
+  deny: [t('square', 160, 0.12, 0.1)],
+};
+
+/** Length of a recipe in seconds (longest layer end). */
+function lengthOf(layers: Layer[]): number {
+  let end = 0;
+  for (const l of layers) { const s = 'noise' in l ? l.noise : l.tone; end = Math.max(end, (s.at ?? 0) + s.dur); }
+  return end;
+}
+
+/** The browser's sound output (implements SoundOut). */
+export class Synth implements SoundOut {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private noiseBuf: AudioBuffer | null = null;
+  private voices = 0;
+  private volume = 0.6;
+  private meter: AnalyserNode | null = null;
+  private meterBuf: Float32Array<ArrayBuffer> | null = null;
+  /** Sounds started since the page loaded (diagnostics / checks). */
+  played = 0;
+
+  constructor(private makeContext: () => AudioContext) {}
+
+  /** True once audio can be heard. */
+  get running(): boolean { return this.ctx?.state === 'running'; }
+
+  /** Creates or resumes the AudioContext. Call from a user gesture (click / key press). */
+  unlock(): void {
+    try {
+      if (!this.ctx) this.build(this.makeContext());
+      if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
+    } catch { /* no Web Audio: stay silent */ }
+  }
+
+  /** Master volume, 0..1 (the settings slider). */
+  setVolume(v: number): void {
+    this.volume = v;
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(masterGain(v), this.ctx.currentTime, 0.02);
+  }
+
+  play(id: SoundId, o: PlayOpts): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || ctx.state !== 'running' || this.voices >= AUDIO.maxVoices) return;
+    const layers = RECIPES[id];
+    const start = ctx.currentTime + 0.005 + o.delay;
+    // voice: gain → muffle lowpass → pan → master
+    const g = ctx.createGain();
+    g.gain.value = o.gain;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 20000 * Math.pow(0.05, o.muffle);
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = o.pan;
+    g.connect(lp).connect(pan).connect(this.master);
+
+    let last: AudioScheduledSourceNode | null = null, lastEnd = -1;
+    for (const l of layers) {
+      const { src, end } = 'noise' in l ? this.noise(ctx, g, l.noise, start, o.rate) : this.tone(ctx, g, l.tone, start, o.rate);
+      if (end > lastEnd) { lastEnd = end; last = src; }
+    }
+    this.voices++;
+    this.played++;
+    if (last) last.onended = () => { this.voices--; g.disconnect(); lp.disconnect(); pan.disconnect(); };
+  }
+
+  /** Peak absolute sample level of the output right now (0 = silence). For checks. */
+  level(): number {
+    if (!this.meter || !this.meterBuf) return 0;
+    this.meter.getFloatTimeDomainData(this.meterBuf);
+    let peak = 0;
+    for (const v of this.meterBuf) peak = Math.max(peak, Math.abs(v));
+    return peak;
+  }
+
+  /** Seconds a sound lasts (for tests / tooling). */
+  static lengthOf(id: SoundId): number { return lengthOf(RECIPES[id]); }
+
+  private build(ctx: AudioContext): void {
+    this.ctx = ctx;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 4;
+    comp.attack.value = 0.003; comp.release.value = 0.2;
+    comp.connect(ctx.destination);
+    this.meter = ctx.createAnalyser();
+    this.meter.fftSize = 2048;
+    this.meterBuf = new Float32Array(this.meter.fftSize);
+    comp.connect(this.meter);
+    this.master = ctx.createGain();
+    this.master.gain.value = masterGain(this.volume);
+    this.master.connect(comp);
+    const len = Math.floor(ctx.sampleRate * 1);
+    this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = this.noiseBuf.getChannelData(0);
+    let seed = 1;
+    for (let i = 0; i < len; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; d[i] = seed / 2147483648 - 1; }
+  }
+
+  private envelope(ctx: AudioContext, dest: AudioNode, t0: number, dur: number, peak: number, attack: number): GainNode {
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(peak, t0 + attack);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    env.connect(dest);
+    return env;
+  }
+
+  private noise(ctx: AudioContext, dest: AudioNode, s: NoiseSpec, start: number, rate: number): { src: AudioScheduledSourceNode; end: number } {
+    const t0 = start + (s.at ?? 0), end = t0 + s.dur;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.playbackRate.value = rate;
+    const f = ctx.createBiquadFilter();
+    f.type = s.type;
+    f.Q.value = s.q ?? 0.7;
+    f.frequency.setValueAtTime(s.f * rate, t0);
+    if (s.f1) f.frequency.exponentialRampToValueAtTime(s.f1 * rate, end);
+    src.connect(f).connect(this.envelope(ctx, dest, t0, s.dur, s.peak, s.attack ?? 0.002));
+    src.start(t0, Math.random() * 0.5);
+    src.stop(end + 0.02);
+    return { src, end };
+  }
+
+  private tone(ctx: AudioContext, dest: AudioNode, s: ToneSpec, start: number, rate: number): { src: AudioScheduledSourceNode; end: number } {
+    const t0 = start + (s.at ?? 0), end = t0 + s.dur;
+    const o = ctx.createOscillator();
+    o.type = s.wave;
+    o.frequency.setValueAtTime(s.f * rate, t0);
+    if (s.f1) o.frequency.exponentialRampToValueAtTime(s.f1 * rate, end);
+    o.connect(this.envelope(ctx, dest, t0, s.dur, s.peak, s.attack ?? 0.003));
+    o.start(t0);
+    o.stop(end + 0.02);
+    return { src: o, end };
+  }
+}

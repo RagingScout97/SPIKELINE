@@ -44,6 +44,9 @@ import { RULES } from '../data/rules';
 import { makeRng, type Rng } from '../utils/rng';
 import { eyeHeight } from '../player/Movement';
 import { MASK } from '../physics/CollisionWorld';
+import { GameAudio } from '../audio/GameAudio';
+import { Synth } from '../audio/Synth';
+import { audioContext } from '../hook';
 
 export type GameState = 'menu' | 'playing' | 'paused';
 export type GameMode = 'match' | 'training';
@@ -94,6 +97,9 @@ export class Game {
   private slotViews: AbilitySlotView[] = [];
   private highlighted = new Set<number>();
   private minimap: Minimap;
+  /** Procedural sound output (Web Audio) and the event → sound mapping. */
+  readonly synth = new Synth(audioContext);
+  private audio: GameAudio;
   private markers: MinimapMarker[] = Array.from({ length: 16 }, () => ({ x: 0, z: 0, kind: 'ally' as const, color: '#fff' }));
   private spotted = new Set<number>();
   private spotTimer = 0;
@@ -150,6 +156,18 @@ export class Game {
       this.buyMenu.show(false);
       if (this.state === 'playing' && !this.manual) this.pause();
     };
+
+    // ---- Audio: browsers only start sound after a gesture, so unlock on any click / key press.
+    this.audio = new GameAudio(this.bus, this.synth, {
+      playerId: () => this.player?.id ?? -1,
+      playerTeam: () => this.player?.team ?? 'attackers',
+      posOf: (id) => this.combatants.find(c => c.id === id)?.pos ?? null,
+      spike: () => this.match ? this.match.spike : null,
+      spikeFuse: RULES.spikeTimer,
+    });
+    const unlockAudio = (): void => this.synth.unlock();
+    window.addEventListener('pointerdown', unlockAudio);
+    window.addEventListener('keydown', unlockAudio);
 
     // ---- Event → effects / announcements.
     this.bus.on('tracer', (e) => {
@@ -345,6 +363,7 @@ export class Game {
     this.controller.sensitivity = s.sensitivity;
     this.sm.setBaseFov(s.fov);
     this.snapshot.fovDeg = s.fov;
+    this.synth.setVolume(s.volume);
     (this.hud.el.querySelector('#fps') as HTMLElement).style.display = s.showFps ? '' : 'none';
   }
 
@@ -361,6 +380,8 @@ export class Game {
       this.abilityView.update(dt, this.match.abilities.entities, this.player.squad);
     }
     for (const v of this.views) v.update(dt);
+    this.updateListener();
+    this.audio.update(dt);
     if (draw) this.sm.render(this.state === 'playing' && this.player.alive && !this.snapshot.scoped);
     this.input.endFrame();
   }
@@ -464,6 +485,14 @@ export class Game {
       cam.rotation.set(p.pitch * (1 - k) - 0.4 * k, p.yaw, 0.5 * k);
     }
     cam.updateMatrixWorld();
+  }
+
+  /** Ears follow the camera; world sounds only play in-game. */
+  private updateListener(): void {
+    this.audio.active = this.state === 'playing';
+    const cam = this.sm.camera, e = cam.matrixWorld.elements, l = this.audio.listener;
+    l.pos.x = cam.position.x; l.pos.y = cam.position.y; l.pos.z = cam.position.z;
+    l.right.x = e[0]; l.right.y = e[1]; l.right.z = e[2];
   }
 
   private menuCamera(dt: number): void {

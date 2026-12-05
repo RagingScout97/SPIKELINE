@@ -127,7 +127,7 @@ Simplified-but-functional items are marked `[~]` with a note — never silently 
 
 ## Stage 4 — Polish
 - [ ] HUD polish, minimap
-- [ ] Procedural sound effects (WebAudio): shots, footsteps, reload, spike beeps, abilities
+- [x] Procedural sound effects (WebAudio): shots, footsteps, reload, spike beeps, abilities — `src/audio/` (Synth + GameAudio), distance falloff / stereo pan / far-muffle, unlocked on first click or key, volume slider wired; unit 18 (`tests/unit/audio/`), Playwright `audio.spec.ts` measures a non-silent output and silence at volume 0
 - [ ] Viewmodel animations: bob, sway, reload, equip
 - [ ] Hit feedback: blood-less hit flashes, ragdoll-lite death topple
 - [ ] Lighting pass
