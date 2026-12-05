@@ -20,6 +20,15 @@ const PLACEMENT: Record<WeaponCategory, { hip: [number, number, number]; ads: [n
   spike: { hip: [0.18, -0.24, -0.42], ads: [0.18, -0.24, -0.42] },
 };
 
+/**
+ * Aim-down-sights: distance (m) from the eye to the weapon's `aim` marker. The
+ * marker is placed exactly on the screen centre, so the sight lines up with
+ * the crosshair. Weapons without a marker use PLACEMENT[..].ads.
+ */
+const ADS_SIGHT_DIST: Partial<Record<WeaponCategory, number>> = {
+  rifle: 0.24, smg: 0.24, pistol: 0.36, shotgun: 0.85,
+};
+
 export interface ViewModelState {
   /** Horizontal speed fraction (0..1) for bob. */
   moveFrac: number;
@@ -57,6 +66,8 @@ export class ViewModel {
   private gloveMat: THREE.MeshLambertMaterial;
   private cache = new Map<WeaponCategory, THREE.Group>();
   private tmp = new THREE.Vector3();
+  /** Camera-space holder position while fully aimed (sight on crosshair). */
+  private adsPos: [number, number, number] = [0, 0, 0];
 
   constructor(scene: THREE.Scene, sleeveColor: string) {
     this.root.name = 'viewmodel';
@@ -83,6 +94,11 @@ export class ViewModel {
     this.weapon = model;
     this.holder.add(model);
     this.muzzle = model.getObjectByName('muzzle') ?? null;
+    const aim = model.getObjectByName('aim');
+    const dist = ADS_SIGHT_DIST[category];
+    this.adsPos = aim && dist !== undefined
+      ? [-aim.position.x, -aim.position.y, -dist - aim.position.z]
+      : [...PLACEMENT[category].ads];
     this.buildArms(category);
   }
 
@@ -128,7 +144,7 @@ export class ViewModel {
   }
 
   update(dt: number, s: ViewModelState): void {
-    const p = PLACEMENT[this.category];
+    const hip = PLACEMENT[this.category].hip, ads = this.adsPos;
     const a = s.ads;
     // Bob (only on ground), reduced while aiming.
     if (s.grounded) this.bobPhase += dt * (4 + 6 * s.moveFrac) * (s.moveFrac > 0.05 ? 1 : 0.3);
@@ -144,9 +160,9 @@ export class ViewModel {
     this.kickRot += (0 - this.kickRot) * damp(10, dt);
     this.knifeSwing = Math.max(0, this.knifeSwing - dt * 4);
 
-    let x = p.hip[0] + (p.ads[0] - p.hip[0]) * a + bobX + this.swayX * swayK;
-    let y = p.hip[1] + (p.ads[1] - p.hip[1]) * a + bobY + this.swayY * swayK - s.crouch * 0.01;
-    let z = p.hip[2] + (p.ads[2] - p.hip[2]) * a + this.kick * 0.05;
+    let x = hip[0] + (ads[0] - hip[0]) * a + bobX + this.swayX * swayK;
+    let y = hip[1] + (ads[1] - hip[1]) * a + bobY + this.swayY * swayK - s.crouch * 0.01;
+    let z = hip[2] + (ads[2] - hip[2]) * a + this.kick * 0.05;
     let rx = this.kickRot * 0.08, ry = this.swayX * 2 * swayK, rz = 0;
 
     if (s.reload >= 0) {

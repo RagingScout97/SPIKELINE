@@ -141,3 +141,27 @@ test('weapons switch, ADS zooms, sniper scope shows', async ({ page }) => {
   await page.screenshot({ path: `${EVIDENCE}/stage1-shotgun.png` });
   expect(errors).toEqual([]);
 });
+
+test('aiming down sights lines each sight up with the crosshair', async ({ page }) => {
+  const errors = await open(page, 'manual=1&scene=training');
+  await place(page, 0, -30, Math.PI, 0);
+  await step(page, 60, false);
+  const aimShot = async (name: string) => {
+    await page.evaluate(() => window.game!.hold('Mouse2', true));
+    await step(page, 40);
+    await page.screenshot({ path: `${EVIDENCE}/ads-${name}.png` });
+    await page.evaluate(() => window.game!.hold('Mouse2', false));
+    await step(page, 30, false);
+  };
+  expect((await state(page)).weapon).toBe('rifle');
+  await aimShot('rifle');
+  await page.evaluate(() => window.game!.press('KeyB'));
+  await step(page, 80, false);
+  expect((await state(page)).weapon).toBe('smg');
+  await aimShot('smg');
+  await page.evaluate(() => window.game!.press('Digit2'));
+  await step(page, 60, false);
+  expect((await state(page)).weapon).toBe('pistol');
+  await aimShot('pistol');
+  expect(errors).toEqual([]);
+});

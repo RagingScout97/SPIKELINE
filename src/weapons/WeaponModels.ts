@@ -130,16 +130,46 @@ class Builder {
     return this.add(geo, m, x, y, z, 0, 0);
   }
 
-  finish(kind: WeaponModelKind, muzzle: [number, number, number], foregrip: [number, number, number] | null): THREE.Group {
+  /**
+   * @param aim  sight line point: the viewmodel puts this exactly on the
+   *             crosshair when aiming down sights (null = no sights)
+   */
+  finish(kind: WeaponModelKind, muzzle: [number, number, number], foregrip: [number, number, number] | null,
+    aim: [number, number, number] | null = null): THREE.Group {
     const mz = new THREE.Object3D();
     mz.name = 'muzzle';
     mz.position.set(muzzle[0], muzzle[1], muzzle[2]);
     this.group.add(mz);
+    if (aim) {
+      const am = new THREE.Object3D();
+      am.name = 'aim';
+      am.position.set(aim[0], aim[1], aim[2]);
+      this.group.add(am);
+    }
     this.group.name = `weapon:${kind}`;
     this.group.userData.kind = kind;
     this.group.userData.foregrip = foregrip ? new THREE.Vector3(foregrip[0], foregrip[1], foregrip[2]) : null;
     return this.group;
   }
+}
+
+/**
+ * Open "holo" sight: a hollow rectangular frame on a base with a glowing dot in
+ * the middle. Aiming looks straight through the frame, so the dot sits on the
+ * crosshair and the world stays visible. Returns the frame centre (aim point).
+ */
+function holoSight(b: Builder, baseY: number, z: number, w: number, h: number, frame: THREE.Material,
+  dotColor: string): [number, number, number] {
+  const t = 0.005, d = 0.014, baseH = 0.014;
+  b.box(w * 0.45, baseH, 0.05, 0, baseY + baseH / 2, z, frame); // mount
+  const y0 = baseY + baseH; // bottom of frame
+  const cy = y0 + h / 2;
+  b.box(w, t, d, 0, y0 + t / 2, z, frame); // bottom bar
+  b.box(w, t, d, 0, y0 + h - t / 2, z, frame); // top bar
+  b.box(t, h, d, -w / 2 + t / 2, cy, z, frame); // left
+  b.box(t, h, d, w / 2 - t / 2, cy, z, frame); // right
+  b.box(0.0035, 0.0035, 0.002, 0, cy, z, mat(dotColor, 1)); // reticle dot
+  return [0, cy, z];
 }
 
 /** Angled pistol grip at the origin (bottom swept back). */
@@ -165,10 +195,9 @@ function rifle(b: Builder): THREE.Group {
   b.box(0.012, 0.03, 0.035, 0, 0.015, -0.055, dk); // trigger guard
   b.box(0.05, 0.085, 0.16, 0, 0.045, 0.18, gm); // stock
   b.box(0.056, 0.11, 0.03, 0, 0.035, 0.27, dk); // butt pad
-  b.box(0.03, 0.035, 0.03, 0, 0.152, 0.02, dk); // rear sight
   b.box(0.016, 0.05, 0.016, 0, 0.115, -0.47, dk); // front post
-  b.box(0.014, 0.014, 0.014, 0, 0.17, 0.02, ac); // sight dot
-  return b.finish('rifle', [0, 0.06, -0.61], [0, -0.03, -0.33]);
+  const aim = holoSight(b, 0.1345, 0.0, 0.075, 0.065, dk, '#ff3040');
+  return b.finish('rifle', [0, 0.06, -0.61], [0, -0.03, -0.33], aim);
 }
 
 function smg(b: Builder): THREE.Group {
@@ -184,8 +213,8 @@ function smg(b: Builder): THREE.Group {
   b.box(0.02, 0.02, 0.17, 0, 0.09, 0.17, dk); // stock bars
   b.box(0.02, 0.02, 0.17, 0, 0.03, 0.17, dk);
   b.box(0.045, 0.095, 0.022, 0, 0.06, 0.26, gm); // butt plate
-  b.box(0.032, 0.04, 0.06, 0, 0.135, -0.05, ac); // top sight
-  return b.finish('smg', [0, 0.065, -0.41], [0, -0.05, -0.235]);
+  const aim = holoSight(b, 0.115, -0.05, 0.066, 0.056, dk, '#7ed957');
+  return b.finish('smg', [0, 0.065, -0.41], [0, -0.05, -0.235], aim);
 }
 
 function sniper(b: Builder): THREE.Group {
@@ -224,7 +253,7 @@ function shotgun(b: Builder): THREE.Group {
   b.box(0.066, 0.1, 0.26, 0, 0.035, 0.2, wd); // stock
   b.box(0.07, 0.12, 0.03, 0, 0.03, 0.345, dk); // butt pad
   for (let i = 0; i < 3; i++) b.box(0.012, 0.032, 0.014, 0.045, 0.06, -0.02 - i * 0.03, ac); // side shells
-  return b.finish('shotgun', [0, 0.1, -0.72], [0, -0.01, -0.42]);
+  return b.finish('shotgun', [0, 0.1, -0.72], [0, -0.01, -0.42], [0, 0.138, -0.7]);
 }
 
 function pistol(b: Builder): THREE.Group {
@@ -236,8 +265,10 @@ function pistol(b: Builder): THREE.Group {
   grip(b, dk, 0.036, 0.11, 0.05, -0.2);
   b.box(0.01, 0.025, 0.05, 0, -0.005, -0.045, dk); // trigger guard
   b.box(0.012, 0.014, 0.012, 0, 0.088, -0.16, dk); // front sight
-  b.box(0.03, 0.014, 0.012, 0, 0.088, 0.02, dk); // rear sight
-  return b.finish('pistol', [0, 0.058, -0.19], [-0.035, -0.045, 0.01]);
+  // Rear notch: two posts with a gap the front sight shows through.
+  b.box(0.011, 0.014, 0.012, -0.0095, 0.088, 0.02, dk);
+  b.box(0.011, 0.014, 0.012, 0.0095, 0.088, 0.02, dk);
+  return b.finish('pistol', [0, 0.058, -0.19], [-0.035, -0.045, 0.01], [0, 0.095, -0.16]);
 }
 
 function knife(b: Builder): THREE.Group {
