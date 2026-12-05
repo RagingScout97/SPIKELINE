@@ -11,7 +11,8 @@ export interface GameEvents {
   /** A tracer from muzzle to end point (one per pellet). */
   tracer: { shooterId: number; from: V3; to: V3 };
   /** Bullet hit world geometry. */
-  impact: { point: V3; normal: V3 };
+  /** Bullet/knife hit world geometry. `owner` is the collider's owner (ability walls), `damage` the shot's damage. */
+  impact: { point: V3; normal: V3; owner?: unknown; damage?: number; shooterId?: number };
   /** Bullet hit a combatant. */
   hit: { attackerId: number; victimId: number; zone: HitZone; damage: number; point: V3; killed: boolean };
   /** A combatant died. */

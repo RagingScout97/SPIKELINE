@@ -33,8 +33,6 @@ export class PlayerController {
   moveLocked = false;
   /** Outside the live round weapons cannot fire. */
   fireLocked = false;
-  /** Multiplier from status effects (slow/haste), set by the ability system later. */
-  statusSpeedMult = 1;
   private recoilPitch = 0;
   private recoilYaw = 0;
   private stepDist = 0;
@@ -88,7 +86,7 @@ export class PlayerController {
     i.walk = active && this.input.isDown('walk');
     i.crouch = active && this.input.isDown('crouch');
     i.yaw = c.yaw;
-    let speedMult = (w?.def.moveSpeedMult ?? 1) * this.statusSpeedMult;
+    let speedMult = (w?.def.moveSpeedMult ?? 1) * c.status.speedMult();
     if (c.ads) speedMult *= w!.def.ads.moveSpeedMult;
     const m = c.mover;
     stepMover(m, i, this.world, dt, speedMult);

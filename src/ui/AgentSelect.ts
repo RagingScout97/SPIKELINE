@@ -1,0 +1,62 @@
+/**
+ * Agent select screen (Stage 3b): eight agent cards with role and colour;
+ * selecting one shows its four abilities; LOCK IN starts the match.
+ */
+import { AGENTS, agentById } from '../data/agents';
+
+const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+const KEYS: Record<string, string> = { ability1: 'Z', ability2: 'Q', signature: 'E', ultimate: 'X' };
+
+export class AgentSelect {
+  readonly el: HTMLElement;
+  private selected: string;
+
+  constructor(root: HTMLElement, private onLockIn: (agentId: string) => void, private onBack: () => void, initial = AGENTS[0].id) {
+    this.selected = initial;
+    this.el = document.createElement('div');
+    this.el.id = 'agent-select';
+    this.el.className = 'hidden';
+    root.appendChild(this.el);
+    this.el.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      const card = t.closest<HTMLElement>('[data-agent]');
+      if (card) { this.selected = card.dataset.agent!; this.render(); return; }
+      if (t.closest('[data-lock]')) { this.show(false); this.onLockIn(this.selected); }
+      if (t.closest('[data-back]')) { this.show(false); this.onBack(); }
+    });
+    this.render();
+  }
+
+  get isOpen(): boolean { return !this.el.classList.contains('hidden'); }
+
+  show(on: boolean): void { this.el.classList.toggle('hidden', !on); if (on) this.render(); }
+
+  private render(): void {
+    const a = agentById(this.selected) ?? AGENTS[0];
+    this.el.innerHTML = `
+      <div class="as-panel">
+        <div class="as-title">CHOOSE YOUR AGENT</div>
+        <div class="as-grid">
+          ${AGENTS.map(g => `
+            <div class="as-card${g.id === a.id ? ' sel' : ''}" data-agent="${g.id}" style="--ag:${g.color}">
+              <div class="as-face"><span></span></div>
+              <div class="as-nm">${esc(g.name)}</div>
+              <div class="as-role">${g.role}</div>
+            </div>`).join('')}
+        </div>
+        <div class="as-detail" style="--ag:${a.color}">
+          <div class="as-head"><span class="as-big">${esc(a.name.toUpperCase())}</span><span class="as-role2">${a.role}</span></div>
+          <div class="as-bio">${esc(a.bio)}</div>
+          <div class="as-abs">
+            ${a.abilities.map(ab => `
+              <div class="as-ab" style="--ab:${ab.color}">
+                <div class="as-key">${KEYS[ab.slot]}</div>
+                <div><div class="as-abn">${esc(ab.name)}${ab.slot === 'ultimate' ? ` <small>ULT · ${ab.ultPoints} pts</small>` : ab.slot === 'signature' ? ' <small>SIGNATURE · free</small>' : ` <small>¤${ab.price} · max ${ab.maxCharges}</small>`}</div>
+                <div class="as-abd">${esc(ab.description)}</div></div>
+              </div>`).join('')}
+          </div>
+        </div>
+        <div class="as-actions"><button class="btn" data-back>Back</button><button class="btn primary" data-lock>LOCK IN</button></div>
+      </div>`;
+  }
+}

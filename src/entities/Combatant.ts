@@ -2,6 +2,7 @@
  * Logical state of anyone who can fight (human or bot). Rendering lives in
  * CharacterModel; this is the data the rules, hit detection and AI read.
  */
+import { StatusEffects } from '../gameplay/StatusEffects';
 import type { TeamId } from '../data/teams';
 import { HITBOXES, MOVEMENT } from '../data/movement';
 import { Health } from '../gameplay/Health';
@@ -15,6 +16,8 @@ import type { WeaponSlot } from '../data/weapons';
 export class Combatant {
   readonly mover: MoverState;
   readonly health: Health;
+  /** Ability status effects (blind, slow, haste, reveal, …). */
+  readonly status = new StatusEffects();
   /** View yaw (radians, 0 = -Z) and pitch (+ up). */
   yaw = 0;
   pitch = 0;

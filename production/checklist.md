@@ -96,33 +96,34 @@ Simplified-but-functional items are marked `[~]` with a note — never silently 
 
 ## Stage 3b — Agents & abilities
 ### Framework
-- [ ] Agent, AgentManager, Ability, AbilityManager, AbilityCooldown, AbilityProjectile,
-      AbilityEffect, AreaOfEffect, StatusEffect — data-driven definitions
-- [ ] Keys Z / Q / E / X, rebindable via config (C is crouch)
-- [ ] Charges, cooldowns, purchasable charges in buy phase, signature recharge, ultimate points
-- [ ] Ult points: kills, deaths, plant, defuse, ult orbs on map
-- [ ] Status effects: blind, slow, reveal, concuss, damage reduction, haste, pull
-- [ ] Smoke blocks bot vision and player view (raycast occlusion)
-- [ ] Audio hooks (event names) for all ability events
-- [ ] Ability HUD: 4 slots, icon, name, key, cooldown, charges, ult progress
-- [ ] Agent select screen: 8 agents, role, ability text, lock-in; per-agent colours
-### Priority 4 (implement + test first)
-- [ ] Smoke Orb (Mist C)
-- [ ] Flash Burst (Phantom C)
-- [ ] Scanner Pulse / Recon (Echo Q)
-- [ ] Dash (Phantom Q)
+- [x] AgentDef / AbilityDef data (`src/data/agents/*.ts`), behaviour registry (`src/abilities/registry.ts`), AbilitySystem (charges, recharge, ult, entities, projectiles, areas, walls, vision), StatusEffects
+- [x] Keys Z / Q / E / X (`ability1/ability2/signature/ultimate` in data/controls.ts; C is crouch)
+- [x] Charges, purchasable charges in the buy menu (with sell-back), signature refill + recharge, ultimate points
+- [x] Ult points: kills, deaths, plant, defuse, 2 ult orbs in mid
+- [x] Status effects: blind, nearsight, slow, haste, concuss, reveal, damage reduction, fire-rate, velocity override (dash/pull/knockback)
+- [x] Smoke blocks bot vision (AbilitySystem.canSee) and player view (rendered spheres)
+- [x] Audio hooks: `ability` bus event with phases cast/deny/bounce/impact/activate/trigger/hit/expire/destroyed/ultReady/orb
+- [x] Ability HUD: 4 slots, key, name, charges, recharge bar, ult pips; blind/nearsight overlays, concuss view sway, revealed enemies highlighted + on minimap
+- [x] Agent select screen: 8 agents (2 per role), abilities, lock-in; per-agent colours; agent column on scoreboard
+- [x] Solid ability colliders eject overlapping players (no trapping)
+### Priority 4
+- [x] Smoke Orb (Mist Z) · Flash Burst (Phantom Z) · Scanner Pulse (Echo Q) · Dash (Phantom Q)
 ### Remaining 28
-- [ ] Phantom: Combat Stim, Overdrive
-- [ ] Vortex: Shockwave, Gravity Pull, Phase Step, Cataclysm
-- [ ] Echo: Recon Drone, Tracking Dart, Surveillance Grid
-- [ ] Rift: Breach Wave, Seeker, Concussive Charge, Earthbreaker
-- [ ] Mist: Smoke Wall, Toxic Zone, Blackout
-- [ ] Tempest: Flame Zone, Ice Wall (destructible), Slow Field, Storm Field
-- [ ] Aegis: Barrier Wall, Healing Pulse, Defensive Sensor, Fortress
-- [ ] Trapper: Tripwire, Proximity Mine, Recon Camera, Lockdown Trap
+- [x] Phantom: Combat Stim, Overdrive
+- [x] Vortex: Shockwave, Gravity Pull, Phase Step, Cataclysm
+- [x] Echo: Recon Drone, Tracking Dart, Surveillance Grid
+- [x] Rift: Breach Wave, Seeker, Concussive Charge, Earthbreaker
+- [x] Mist: Smoke Wall, Toxic Zone, Blackout
+- [x] Tempest: Flame Zone, Ice Wall (destructible), Slow Field, Storm Field
+- [x] Aegis: Barrier Wall, Healing Pulse, Defensive Sensor, Fortress
+- [x] Trapper: Tripwire, Proximity Mine, Recon Camera, Lockdown Trap
 ### Bot ability usage
-- [ ] Controllers smoke entrances before pushes; Initiators scan before entering;
-      Sentinels trap entrances on defence; Duelists dash/flash on entry; ults on value
+- [x] Per-ability `botUse` policies (smoke/scan/flash before entries, traps & sensors on defence, heals when hurt, ults on executes/retakes); bots buy charges with spare credits; revealed enemies reported to bot directors
+### Verification
+- [x] Unit: 61 ability tests (priority 13, phantom/vortex/rift 13, echo/mist/tempest 14, aegis/trapper 19, match-level 2 — all kinds registered, bots cast ≥4 kinds over 3 rounds, entities/colliders cleaned each round); total 134
+- [x] Playwright: agent select → Mist → smoke + HUD + blind overlay; ability gallery screenshots `stage3b-*.png`; total 11
+### Known follow-ups (Stage 4)
+- Fractional damage accumulator (DoT kinds currently tick every 0.25 s), `world.moveBox`, pitched beam shapes, `BotSituation` enemy count / spike-dropped flag
 
 ## Stage 4 — Polish
 - [ ] HUD polish, minimap

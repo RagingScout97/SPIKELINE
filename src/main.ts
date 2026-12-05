@@ -29,14 +29,14 @@ install({
 // Extra test helpers: start without a pointer-lock gesture, and turn the view.
 Object.assign(window, {
   gameDebug: {
-    play: (mode: 'match' | 'training' = 'match') => game.play(mode),
+    play: (mode: 'match' | 'training' = 'match', agent?: string) => game.play(mode, agent),
     look: (dx: number, dy: number) => game.input.addMouse(dx, dy),
     game,
   },
 });
 const startScene = params.get('scene');
 if (startScene === 'training' || startScene === 'play') game.play('training');
-else if (startScene === 'match') game.play('match');
+else if (startScene === 'match') game.play('match', params.get('agent') ?? undefined);
 
 if (!manual) {
   let last = performance.now();

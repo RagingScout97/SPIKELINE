@@ -26,6 +26,10 @@ export interface BurstDef {
 }
 
 export const BOTS = {
+  /** Vision range (m) while nearsighted (Stage 3b status). */
+  nearsightRange: 6,
+  /** Aim-error multiplier floor while concussed (1 = initial error never shrinks). */
+  concussErrorFloor: 1,
   /** Log state transitions (console.debug). Can also be set per bot. */
   debug: false,
 

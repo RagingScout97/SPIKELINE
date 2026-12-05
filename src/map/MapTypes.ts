@@ -84,6 +84,8 @@ export interface MapDef {
   callouts: MapCalloutDef[];
   /** Practice dummy positions (Stage 1 target practice). */
   dummies: Vec3T[];
+  /** Ultimate orb pickup spots (Stage 3b). */
+  ultOrbs?: Vec3T[];
   nav: NavNodeDef[];
 }
 

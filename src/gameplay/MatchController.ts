@@ -16,6 +16,10 @@ import { WEAPONS } from '../data/weapons';
 import { Economy, type BuyResult } from './Economy';
 import type { ShopItemId } from '../data/economy';
 import { planBotBuys } from '../ai/BotBuyer';
+import { AbilitySystem } from '../abilities/AbilitySystem';
+import type { BotSituation } from '../abilities/types';
+import { AGENTS } from '../data/agents';
+import { ABILITY_TUNING } from '../data/abilities';
 import { RULES } from '../data/rules';
 import { GAME } from '../data/game';
 import type { TeamId } from '../data/teams';
@@ -42,6 +46,14 @@ export class MatchController {
   readonly rounds: RoundManager;
   readonly spike: SpikeSystem;
   readonly economy = new Economy();
+  readonly abilities: AbilitySystem;
+  /** Per-bot countdown to its next ability decision. */
+  private abilityThink = new Map<number, number>();
+  private situation: BotSituation = {
+    side: 'attackers', live: false, enemy: null, enemyDist: Infinity, lastEnemyPos: null, executing: false,
+    sitePos: null, spikePlanted: false, spikePos: { x: 0, y: 0, z: 0 }, hp: 100, timeLeft: 0,
+  };
+  private siteCentres: Record<'A' | 'B', V3>;
   /** Spike was planted at some point this round (attackers' plant bonus). */
   private plantedThisRound = false;
   readonly players: Combatant[] = [];
@@ -68,7 +80,12 @@ export class MatchController {
     for (const n of ENEMY_NAMES) { const c = hooks.createCombatant(n, 'defenders', false); c.squad = 1; this.players.push(c); }
     for (const c of this.players) this.stats.set(c.id, { kills: 0, deaths: 0, assists: 0, damage: 0, plants: 0, defuses: 0 });
 
-    const vision = canSee ?? ((a: V3, b: V3) => this.world.lineClear(a, b, MASK.VISION));
+    this.abilities = new AbilitySystem(world, bus, rng, shooting, () => this.players,
+      (map.ultOrbs ?? []).map(p => ({ x: p[0], y: p[1], z: p[2] })));
+    const sc = (id: 'A' | 'B') => { const d = map.sites.find(x => x.id === id)!; return { x: (d.min[0] + d.max[0]) / 2, y: d.y, z: (d.min[1] + d.max[1]) / 2 }; };
+    this.siteCentres = { A: sc('A'), B: sc('B') };
+    // Bots see through neither walls nor smoke.
+    const vision = canSee ?? ((a: V3, b: V3) => this.abilities.canSee(a, b));
     this.ctx = {
       world, map, shooting, bus, rng,
       combatants: () => this.players,
@@ -118,8 +135,12 @@ export class MatchController {
     }));
   }
 
-  /** Starts a fresh match (scores reset, round 1 buy phase). */
-  start(): void {
+  /**
+   * Starts a fresh match (scores reset, round 1 buy phase). The human plays
+   * `humanAgent`; bots get distinct agents within each squad.
+   */
+  start(humanAgent: string = AGENTS[0].id): void {
+    this.assignAgents(humanAgent);
     for (const s of this.stats.values()) Object.assign(s, { kills: 0, deaths: 0, assists: 0, damage: 0, plants: 0, defuses: 0 });
     for (const c of this.players) { c.kills = 0; c.deaths = 0; for (const k of ['primary', 'secondary', 'melee', 'spike'] as const) c.loadout[k] = null; }
     this.rounds.startMatch(); // emits buyStart → setupRound
@@ -139,6 +160,18 @@ export class MatchController {
     return n;
   }
 
+  private assignAgents(humanAgent: string): void {
+    for (const squad of [0, 1] as const) {
+      const pool = AGENTS.map(a => a.id).filter(id => squad !== this.human.squad || id !== humanAgent);
+      for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+      let k = 0;
+      for (const c of this.players) {
+        if (c.squad !== squad) continue;
+        this.abilities.setAgent(c, c.isPlayer ? humanAgent : pool[k++ % pool.length]);
+      }
+    }
+  }
+
   private byId(id: number): Combatant | undefined { return this.players.find(c => c.id === id); }
 
   /** First round of a half: everyone starts from scratch with starting credits. */
@@ -153,8 +186,10 @@ export class MatchController {
     this.damageThisRound.clear();
     this.plantedThisRound = false;
     const fresh = this.pistolRound;
-    if (fresh) this.economy.resetHalf(this.players.map(c => c.id));
+    if (fresh) { this.economy.resetHalf(this.players.map(c => c.id)); this.abilities.resetHalf(); }
     this.economy.beginRound();
+    this.abilities.beginRound();
+    this.abilityThink.clear();
     const spawnIdx: Record<TeamId, number> = { attackers: 0, defenders: 0 };
     for (const c of this.players) {
       c.team = this.rounds.sideOf[c.squad];
@@ -210,6 +245,12 @@ export class MatchController {
         armor: c.health.armor,
       }, this.rng);
       for (const id of items) this.economy.buy(c, id);
+      // Spend what's left on ability charges (cheapest first), keeping a small reserve.
+      const reserve = this.pistolRound ? 0 : 200;
+      for (const slot of ['ability1', 'ability2'] as const) {
+        const def = this.abilities.defOf(c, slot);
+        while (def && this.economy.get(c.id) - def.price >= reserve && this.abilities.buyCharge(c, slot, this.economy)) { /* buy up to max */ }
+      }
     }
   }
 
@@ -219,11 +260,61 @@ export class MatchController {
     if (phase === 'matchEnd') return;
     this.spike.update(dt, this.players, phase === 'live' || phase === 'planted');
     this.syncSpikeSlot();
+    this.abilities.enabled = this.combatLive;
     this.directors.attackers.update(dt);
     this.directors.defenders.update(dt);
+    this.abilities.preMove();
     for (const b of this.bots) b.update(dt);
+    this.abilities.update(dt);
+    this.botAbilities(dt);
+    this.shareReveals(dt);
     for (const c of this.players) if (!c.alive) c.deadTime += dt;
     this.rounds.update(dt, this.alive('attackers'), this.alive('defenders'), this.spike);
+  }
+
+  /** Bots consider their abilities a few times per second. */
+  private botAbilities(dt: number): void {
+    if (!this.abilities.enabled) return;
+    const s = this.situation;
+    for (const b of this.bots) {
+      const c = b.c;
+      if (!c.alive) continue;
+      const t = (this.abilityThink.get(c.id) ?? this.rng() * ABILITY_TUNING.botThinkInterval) - dt;
+      if (t > 0) { this.abilityThink.set(c.id, t); continue; }
+      this.abilityThink.set(c.id, ABILITY_TUNING.botThinkInterval);
+      const dir = this.directors[c.team];
+      s.side = c.team;
+      s.live = this.rounds.phase === 'live' || this.rounds.phase === 'planted';
+      s.enemy = b.targetInSight ? b.currentTarget : null;
+      s.enemyDist = s.enemy ? Math.hypot(s.enemy.pos.x - c.pos.x, s.enemy.pos.z - c.pos.z) : Infinity;
+      s.lastEnemyPos = b.lastEnemyPos ?? dir.recentSighting(8);
+      s.executing = c.team === 'attackers' && dir.stage === 'execute';
+      const site = c.team === 'attackers' ? dir.targetSite : this.nearestSite(c.pos);
+      s.sitePos = site ? this.siteCentres[site] : null;
+      s.spikePlanted = this.spike.phase === 'planted';
+      s.spikePos = this.spike.pos;
+      s.hp = c.health.hp;
+      s.timeLeft = this.rounds.timeLeft;
+      this.abilities.botThink(c, s);
+    }
+  }
+
+  private nearestSite(p: V3): 'A' | 'B' {
+    const a = this.siteCentres.A, b = this.siteCentres.B;
+    return Math.hypot(p.x - a.x, p.z - a.z) <= Math.hypot(p.x - b.x, p.z - b.z) ? 'A' : 'B';
+  }
+
+  private revealTick = 0;
+  /** Revealed enemies are called out to the revealing side's bots. */
+  private shareReveals(dt: number): void {
+    this.revealTick -= dt;
+    if (this.revealTick > 0) return;
+    this.revealTick = 0.25;
+    for (const c of this.players) {
+      if (!c.alive || c.status.reveal <= 0) continue;
+      const other = c.team === 'attackers' ? 'defenders' : 'attackers';
+      this.directors[other].reportEnemy(c.id, c.pos, false);
+    }
   }
 
   /** The spike appears in slot 4 of whoever carries it. */
@@ -254,5 +345,5 @@ export class MatchController {
     this.directors.defenders.dispose();
   }
 
-  dispose(): void { this.disposeAi(); for (const u of this.unsub) u(); }
+  dispose(): void { this.disposeAi(); this.abilities.dispose(); for (const u of this.unsub) u(); }
 }

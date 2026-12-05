@@ -21,6 +21,8 @@ export class WeaponInstance {
   reserve: number;
   /** Seconds until the next shot is allowed. */
   cooldown = 0;
+  /** Fire-rate multiplier from status effects (combat stim); 1 = normal. */
+  rateMult = 1;
   /** Seconds left on the current reload (0 = not reloading). */
   reloadLeft = 0;
   /** Seconds left on equip (cannot fire while > 0). */
@@ -81,8 +83,8 @@ export class WeaponInstance {
     if (this.cooldown > 0 || this.equipLeft > 0 || this.reloading) return false;
     if (this.ammo <= 0) { this.startReload(); return false; }
     if (Number.isFinite(this.ammo)) this.ammo -= 1;
-    this.cooldown += 1 / this.def.fireRate;
-    if (this.cooldown < 0) this.cooldown = 1 / this.def.fireRate;
+    this.cooldown += 1 / (this.def.fireRate * this.rateMult);
+    if (this.cooldown < 0) this.cooldown = 1 / (this.def.fireRate * this.rateMult);
     this.triggerLatched = true;
     this.bloom = Math.min(this.def.spread.maxBloom, this.bloom + this.def.spread.perShot);
     this.sprayCount++;

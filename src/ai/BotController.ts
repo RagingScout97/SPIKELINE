@@ -151,6 +151,10 @@ export class BotController {
   get state(): BotState { return this._state; }
   /** Current target (debug overlays). */
   get currentTarget(): Combatant | null { return this.target; }
+  /** True while the current target is in sight (ability AI reads this). */
+  get targetInSight(): boolean { return this.targetVisible && !!this.target?.alive; }
+  /** Last position an enemy was seen at, or null if none this round. */
+  get lastEnemyPos(): V3 | null { return this.target ? this.lastSeenPos : null; }
   /** Remaining path points (debug overlays; do not mutate). */
   get debugPath(): readonly V3[] { return this.path.slice(this.pathIdx); }
 
@@ -229,12 +233,14 @@ export class BotController {
     if (this.perceiveLeft < 0) this.perceiveLeft = BOTS.perceptionInterval;
     const c = this.c;
     c.eye(tmpEye);
+    // Blind bots see nothing; nearsighted bots only see close range.
+    const visionRange = c.status.visionRange(BOTS.visionRange, BOTS.nearsightRange);
     let best: Combatant | null = null, bestScore = Infinity, bestHeadOnly = false;
     for (const e of this.ctx.combatants()) {
       if (!e.alive || e.team === c.team) continue;
       const dx = e.pos.x - c.pos.x, dz = e.pos.z - c.pos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > BOTS.visionRange) continue;
+      if (dist > visionRange) continue;
       const ang = Math.abs(wrapAngle(Math.atan2(-dx, -dz) - c.yaw));
       if (ang > BOTS.visionHalfFov && dist > BOTS.peripheralRange) continue;
       const k = e.mover.body.height / MOVEMENT.standHeight;
@@ -457,6 +463,8 @@ export class BotController {
       this.reactionLeft -= dt;
       if (this.reactionLeft <= 0) this.settleLeft -= dt;
       this.errMult = Math.max(this.errFloor, this.errMult * Math.exp(-BOTS.aimErrorShrink * dt));
+      // Concussed: aim stops tightening (keeps the full initial error).
+      if (c.status.concuss > 0) this.errMult = Math.max(this.errMult, BOTS.concussErrorFloor);
       this.jitterLeft -= dt;
       if (this.jitterLeft <= 0) {
         this.jitterLeft = BOTS.aimJitterPeriod;
@@ -774,6 +782,7 @@ export class BotController {
     const w = c.weapon;
     let mult = w?.def.moveSpeedMult ?? 1;
     if (c.ads && w) mult *= w.def.ads.moveSpeedMult;
+    mult *= c.status.speedMult();
     const m = c.mover;
     stepMover(m, i, this.ctx.world, dt, mult);
     if (m.justJumped) this.ctx.bus.emit('jump', { id: c.id });

@@ -178,3 +178,52 @@
 #credits { position: fixed; left: 24px; bottom: 112px; font-size: 18px; font-weight: 800; color: #ffd166; text-shadow: 0 1px 3px rgba(0,0,0,0.6); letter-spacing: 1px; }
 #credits small { color: var(--text); opacity: 0.7; font-weight: 600; font-size: 12px; margin-left: 8px; letter-spacing: 1px; }
 #minimap { position: fixed; left: 18px; top: 30px; width: 190px; height: 190px; border-radius: 6px; border: 1px solid var(--line); background: rgba(10, 14, 20, 0.6); }
+
+/* ---------------- Stage 3b: abilities ---------------- */
+#abilities { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 8px; align-items: flex-end; }
+#abilities .agent-name { font-weight: 900; letter-spacing: 3px; font-size: 13px; margin-right: 6px; align-self: center; text-shadow: 0 1px 3px #000; }
+#abilities .ab { position: relative; width: 92px; padding: 6px 8px 7px; background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--ab); border-radius: 4px; }
+#abilities .ab.empty { opacity: 0.45; }
+#abilities .ab .key { position: absolute; top: -11px; left: 6px; font-size: 11px; font-weight: 800; background: var(--ab); color: #0b0e14; padding: 0 5px; border-radius: 2px; }
+#abilities .ab .nm { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+#abilities .ab .pips { display: flex; gap: 3px; margin-top: 5px; height: 6px; }
+#abilities .ab .pips i { flex: 1; max-width: 16px; background: rgba(255,255,255,0.15); border-radius: 1px; }
+#abilities .ab .pips i.on { background: var(--ab); }
+#abilities .ab.ultimate .pips i { max-width: 9px; }
+#abilities .ab.ultimate.ready { box-shadow: 0 0 14px var(--ab); }
+#abilities .ab .cd { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,0.1); }
+#abilities .ab .cd > div { height: 100%; background: var(--ab); }
+#blind-overlay { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 20; }
+#nearsight-overlay { position: fixed; inset: 0; opacity: 0; pointer-events: none; z-index: 19;
+  background: radial-gradient(circle at 50% 50%, rgba(5,8,14,0.55) 0%, rgba(5,8,14,0.96) 22%, #05080e 45%); }
+
+/* agent select */
+#agent-select { position: fixed; inset: 0; pointer-events: auto; background: radial-gradient(circle at 50% 30%, rgba(20,26,38,0.92), rgba(6,8,12,0.97)); display: flex; align-items: center; justify-content: center; z-index: 40; }
+#agent-select.hidden { display: none; }
+#agent-select .as-panel { width: min(1100px, 95vw); }
+#agent-select .as-title { font-size: 26px; font-weight: 900; letter-spacing: 6px; margin-bottom: 18px; }
+#agent-select .as-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; }
+#agent-select .as-card { cursor: pointer; border: 1px solid var(--line); border-radius: 5px; padding: 10px 8px; text-align: center; background: rgba(255,255,255,0.03); transition: transform 0.08s, border-color 0.08s; }
+#agent-select .as-card:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.4); }
+#agent-select .as-card.sel { border-color: var(--ag); box-shadow: 0 0 18px color-mix(in srgb, var(--ag) 45%, transparent); background: color-mix(in srgb, var(--ag) 14%, transparent); }
+#agent-select .as-face { height: 64px; display: flex; align-items: center; justify-content: center; }
+#agent-select .as-face span { width: 40px; height: 40px; background: var(--ag); border-radius: 3px; box-shadow: inset -8px -8px 0 rgba(0,0,0,0.25), 0 26px 0 -10px color-mix(in srgb, var(--ag) 70%, #000); }
+#agent-select .as-nm { font-weight: 800; letter-spacing: 1px; margin-top: 8px; }
+#agent-select .as-role { font-size: 11px; opacity: 0.6; letter-spacing: 2px; text-transform: uppercase; }
+#agent-select .as-detail { margin-top: 18px; border: 1px solid var(--line); border-left: 4px solid var(--ag); border-radius: 5px; padding: 14px 18px; background: rgba(255,255,255,0.03); }
+#agent-select .as-head { display: flex; align-items: baseline; gap: 14px; }
+#agent-select .as-big { font-size: 30px; font-weight: 900; letter-spacing: 4px; color: var(--ag); }
+#agent-select .as-role2 { letter-spacing: 3px; opacity: 0.7; text-transform: uppercase; font-size: 13px; }
+#agent-select .as-bio { opacity: 0.75; margin: 4px 0 12px; }
+#agent-select .as-abs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; }
+#agent-select .as-ab { display: flex; gap: 10px; align-items: flex-start; }
+#agent-select .as-key { flex: none; width: 26px; height: 26px; border-radius: 3px; background: var(--ab); color: #0b0e14; font-weight: 900; display: flex; align-items: center; justify-content: center; }
+#agent-select .as-abn { font-weight: 800; }
+#agent-select .as-abn small { font-weight: 600; opacity: 0.6; margin-left: 6px; font-size: 11px; letter-spacing: 1px; }
+#agent-select .as-abd { font-size: 13px; opacity: 0.75; }
+#agent-select .as-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+#agent-select .as-actions .btn { width: auto; display: inline-block; padding-left: 22px; padding-right: 22px; }
+#buy .buy-abilities { display: flex; gap: 12px; margin-top: 4px; }
+#buy .buy-abilities h4 { margin: 0 0 8px; font-size: 12px; letter-spacing: 3px; opacity: 0.65; }
+#buy .buy-abilities .buy-item { width: 230px; }
+#buy .buy-abilities .chg { font-size: 11px; opacity: 0.8; margin-top: 4px; }

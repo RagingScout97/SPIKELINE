@@ -18,7 +18,12 @@ export interface BuyMenuSnapshot {
   credits: number;
   timeLeft: number;
   state: (id: ShopItemId) => ItemState;
+  /** Purchasable ability charges (slot → state and charge count). */
+  abilityState: (slot: string) => { state: ItemState; charges: number; max: number };
 }
+
+/** A purchasable ability shown in the buy menu. */
+export interface BuyAbility { slot: string; key: string; name: string; price: number; description: string; color: string }
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
@@ -41,8 +46,10 @@ export class BuyMenu {
   private hovered: HTMLElement | null = null;
   private lastSig = '';
 
+  private abilitySlots: string[] = [];
+
   constructor(root: HTMLElement, private onBuy: (id: ShopItemId) => void, private onSell: (id: ShopItemId) => void,
-    private onClose: () => void) {
+    private onClose: () => void, private onBuyAbility: (slot: string) => void = () => {}, private onSellAbility: (slot: string) => void = () => {}) {
     this.el = document.createElement('div');
     this.el.id = 'buy';
     this.el.className = 'hidden';
@@ -67,6 +74,7 @@ export class BuyMenu {
                 </div>`).join('')}
             </div>`).join('')}
         </div>
+        <div class="buy-abilities"></div>
         <div class="buy-foot">Left-click to buy · right-click to sell back anything bought this round · Sidearm and knife are free</div>
       </div>
       <div class="buy-cursor"></div>`;
@@ -124,9 +132,27 @@ export class BuyMenu {
   private activate(target: HTMLElement | null, button: 0 | 2): void {
     if (!target) return;
     if (target.closest('[data-close]')) { this.onClose(); return; }
+    const ab = target.closest<HTMLElement>('[data-ability]')?.dataset.ability;
+    if (ab) { if (button === 0) this.onBuyAbility(ab); else this.onSellAbility(ab); return; }
     const id = target.closest<HTMLElement>('[data-item]')?.dataset.item as ShopItemId | undefined;
     if (!id) return;
     if (button === 0) this.onBuy(id); else this.onSell(id);
+  }
+
+  /** Sets the agent's purchasable abilities (rebuilds that row). */
+  setAbilities(list: readonly BuyAbility[], agentName: string): void {
+    this.abilitySlots = list.map(a => a.slot);
+    (this.el.querySelector('.buy-abilities') as HTMLElement).innerHTML = list.length ? `
+      <div><h4>${agentName.toUpperCase()} ABILITIES</h4><div style="display:flex;gap:12px">
+      ${list.map(a => `
+        <div class="buy-item" data-ability="${a.slot}" style="border-top:2px solid ${a.color}">
+          <div class="nm">${a.key} · ${a.name}</div>
+          <div class="st">${a.description}</div>
+          <div class="pr">¤ ${fmt(a.price)}</div>
+          <div class="chg"></div>
+          <div class="tag"></div>
+        </div>`).join('')}</div></div>` : '';
+    this.lastSig = '';
   }
 
   /** Refreshes credits, timer and per-item states (cheap: only touches the DOM on change). */
@@ -134,12 +160,22 @@ export class BuyMenu {
     if (!this.open) return;
     const time = `Buy phase · ${Math.max(0, Math.ceil(s.timeLeft))}s`;
     const states = SHOP.flatMap(c => c.items.map(id => s.state(id)));
-    const sig = `${s.credits}|${time}|${states.join(',')}`;
+    const abs = this.abilitySlots.map(sl => s.abilityState(sl));
+    const sig = `${s.credits}|${time}|${states.join(',')}|${abs.map(a => `${a.state}${a.charges}`).join(',')}`;
     if (sig === this.lastSig) return;
     this.lastSig = sig;
     (this.el.querySelector('#buy-credits') as HTMLElement).textContent = fmt(s.credits);
     (this.el.querySelector('#buy-time') as HTMLElement).textContent = time;
-    for (const item of this.el.querySelectorAll<HTMLElement>('.buy-item')) {
+    this.abilitySlots.forEach((sl, i) => {
+      const item = this.el.querySelector<HTMLElement>(`[data-ability="${sl}"]`);
+      if (!item) return;
+      const a = abs[i];
+      item.className = `buy-item ${a.state}${item === this.hovered ? ' hover' : ''}`;
+      (item.querySelector('.chg') as HTMLElement).textContent = `Charges ${a.charges} / ${a.max}`;
+      (item.querySelector('.tag') as HTMLElement).textContent =
+        a.state === 'owned' ? 'FULL' : a.state === 'sell' ? 'BOUGHT · right-click to sell' : a.state === 'poor' ? 'NOT ENOUGH CREDITS' : '';
+    });
+    for (const item of this.el.querySelectorAll<HTMLElement>('.buy-item[data-item]')) {
       const st = s.state(item.dataset.item as ShopItemId);
       item.className = `buy-item ${st}${item === this.hovered ? ' hover' : ''}`;
       (item.querySelector('.tag') as HTMLElement).textContent =

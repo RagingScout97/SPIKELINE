@@ -28,6 +28,11 @@ import { MatchHUD, type BoardRow, type MatchSnapshot } from '../ui/MatchHUD';
 import { MainMenu } from '../ui/MainMenu';
 import { BuyMenu, type ItemState } from '../ui/BuyMenu';
 import { Minimap, type MinimapMarker } from '../ui/Minimap';
+import { AbilityBar, type AbilitySlotView } from '../ui/AbilityBar';
+import { AgentSelect } from '../ui/AgentSelect';
+import { AbilityView } from '../effects/AbilityView';
+import { ABILITY_SLOTS, type AbilitySlot } from '../abilities/types';
+import { AGENTS } from '../data/agents';
 import type { ShopItemId } from '../data/economy';
 import type { Settings } from '../ui/Settings';
 import { TrainingRange, type DummyKind } from '../gameplay/TrainingRange';
@@ -51,6 +56,9 @@ const SPECTATE_DELAY = 2;
 const SPOT_INTERVAL = 0.2;
 /** Minimap: enemies further than this from every ally are never spotted. */
 const SPOT_RANGE = 60;
+const SLOT_KEYS: Record<AbilitySlot, string> = { ability1: 'Z', ability2: 'Q', signature: 'E', ultimate: 'X' };
+/** Highlight colour for enemies revealed by recon abilities. */
+const REVEAL_COLOR = '#ff3040';
 
 export class Game {
   readonly bus = new EventBus<GameEvents>();
@@ -78,6 +86,13 @@ export class Game {
   private matchHud: MatchHUD;
   private menu: MainMenu;
   private buyMenu: BuyMenu;
+  private abilityBar: AbilityBar;
+  private agentSelect: AgentSelect;
+  private abilityView: AbilityView;
+  /** Agent the human plays (kept for "Play again"). */
+  agentId: string = AGENTS[0].id;
+  private slotViews: AbilitySlotView[] = [];
+  private highlighted = new Set<number>();
   private minimap: Minimap;
   private markers: MinimapMarker[] = Array.from({ length: 16 }, () => ({ x: 0, z: 0, kind: 'ally' as const, color: '#fff' }));
   private spotted = new Set<number>();
@@ -117,13 +132,18 @@ export class Game {
     this.matchHud = new MatchHUD(uiRoot, () => this.startMatch(), () => this.quitToMenu());
     this.matchHud.setVisible(false);
     this.menu = new MainMenu(uiRoot, {
-      onPlay: () => this.play('match'),
+      onPlay: () => { this.menu.show('none'); this.agentSelect.show(true); },
       onTraining: () => this.play('training'),
       onResume: () => this.resume(),
       onQuitToMenu: () => this.quitToMenu(),
       onSettingsChanged: (s) => this.applySettings(s),
     });
-    this.buyMenu = new BuyMenu(uiRoot, (id) => this.buyItem(id), (id) => this.sellItem(id), () => this.buyMenu.show(false));
+    this.buyMenu = new BuyMenu(uiRoot, (id) => this.buyItem(id), (id) => this.sellItem(id), () => this.buyMenu.show(false),
+      (slot) => this.buyAbility(slot as AbilitySlot, true), (slot) => this.buyAbility(slot as AbilitySlot, false));
+    this.abilityBar = new AbilityBar(uiRoot);
+    this.abilityBar.setVisible(false);
+    this.agentSelect = new AgentSelect(uiRoot, (id) => { this.agentId = id; this.play('match', id); }, () => this.menu.show('main'));
+    this.abilityView = new AbilityView(this.sm.scene);
     this.minimap = new Minimap(uiRoot, this.mapDef);
     this.minimap.setVisible(false);
     this.input.onUnlock = () => {
@@ -228,12 +248,15 @@ export class Game {
     }
   }
 
-  private startMatch(): void {
+  private startMatch(agentId: string = this.agentId): void {
+    this.agentId = agentId;
     if (this.mode !== 'match' || !this.match) this.setupMatch();
+    this.abilityView.clear();
     this.matchHud.hideResults();
     this.matchHud.setVisible(true);
     this.minimap.setVisible(true);
-    this.match!.start();
+    this.match!.start(agentId);
+    this.setupAbilityHud();
     this.refreshPlayerVisuals();
     this.state = 'playing';
     this.menu.show('none');
@@ -271,14 +294,18 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- state changes
-  play(mode: GameMode): void {
+  /** Starts a mode. Match: with the given agent (defaults to the last one picked). */
+  play(mode: GameMode, agentId?: string): void {
+    this.agentSelect.show(false);
     if (mode === 'match') {
-      this.startMatch();
+      this.startMatch(agentId ?? this.agentId);
     } else {
       this.setupTraining();
       this.matchHud.setVisible(false);
       this.minimap.setVisible(false);
       this.buyMenu.show(false);
+      this.abilityBar.setVisible(false);
+      this.abilityView.clear();
       this.state = 'playing';
       this.menu.show('none');
       this.input.lock();
@@ -307,6 +334,9 @@ export class Game {
     this.matchHud.setVisible(false);
     this.minimap.setVisible(false);
     this.buyMenu.show(false);
+    this.abilityBar.setVisible(false);
+    this.abilityBar.setStatus(0, 0);
+    this.abilityView.clear();
     this.menu.show('main');
     this.setupMatch();
   }
@@ -326,7 +356,10 @@ export class Game {
     if (this.state === 'playing') this.tick(dt);
     else this.menuCamera(dt);
     this.effects.update(dt);
-    if (this.match) this.spikeView.update(dt, this.match.spike);
+    if (this.match) {
+      this.spikeView.update(dt, this.match.spike);
+      this.abilityView.update(dt, this.match.abilities.entities, this.player.squad);
+    }
     for (const v of this.views) v.update(dt);
     if (draw) this.sm.render(this.state === 'playing' && this.player.alive && !this.snapshot.scoped);
     this.input.endFrame();
@@ -357,6 +390,10 @@ export class Game {
       p.activeSlot = 'primary';
       p.loadout.primary.equip();
       this.bus.emit('weaponSwitch', { id: p.id, weaponId: p.loadout.primary.def.id });
+    }
+
+    if (m && this.controller.enabled && p.alive) {
+      for (const slot of ABILITY_SLOTS) if (this.input.pressed(slot)) m.abilities.activate(p, slot);
     }
 
     this.updateCamera();
@@ -417,7 +454,9 @@ export class Game {
       cam.rotation.set(spec.pitch, spec.yaw, 0);
     } else if (p.alive) {
       cam.position.set(p.pos.x, p.pos.y + eyeHeight(p.mover), p.pos.z);
-      cam.rotation.set(p.pitch, p.yaw, 0);
+      // Concussed: the view sways.
+      const cc = Math.min(1, p.status.concuss);
+      cam.rotation.set(p.pitch + Math.sin(this.time * 5.3) * 0.03 * cc, p.yaw + Math.sin(this.time * 3.1) * 0.05 * cc, Math.sin(this.time * 4.2) * 0.06 * cc);
     } else {
       // Death cam: sink to the floor and tilt.
       const k = Math.min(1, p.deadTime / 0.6);
@@ -483,8 +522,9 @@ export class Game {
       const ms = this.matchSnap;
       ms.credits = m.economy.get(p.id);
       ms.income = r.phase === 'buy' ? (m.economy.lastIncome.get(p.id) ?? null) : null;
-      this.buyMenu.update({ credits: ms.credits, timeLeft: r.timeLeft, state: this.itemState });
+      this.buyMenu.update({ credits: ms.credits, timeLeft: r.timeLeft, state: this.itemState, abilityState: this.abilityItemState });
       this.drawMinimap(dt);
+      this.updateAbilityHud();
       ms.mySide = mySide;
       ms.aliveAtk = m.alive('attackers'); ms.aliveDef = m.alive('defenders');
       if (sp.phase === 'planted') { ms.spikeText = `SPIKE PLANTED · ${sp.site} · ${Math.ceil(sp.timer)}s`; ms.spikeClass = 'planted'; }
@@ -518,6 +558,7 @@ export class Game {
         weapon: c.loadout.primary?.def.name ?? c.loadout.secondary?.def.name ?? '-',
         credits: c.squad === this.player.squad ? m.economy.get(c.id) : null,
         armor: c.alive ? c.health.armor : 0,
+        agent: m.abilities.stateOf(c)?.agent.name ?? '',
       };
     });
   }
@@ -530,6 +571,59 @@ export class Game {
     if (eco.owns(p, id)) return 'owned';
     return eco.check(p, id) === 'credits' ? 'poor' : 'buy';
   };
+
+  private abilityItemState = (slot: string): { state: ItemState; charges: number; max: number } => {
+    const m = this.match!, st = m.abilities.stateOf(this.player), def = m.abilities.defOf(this.player, slot as AbilitySlot);
+    if (!st || !def) return { state: 'poor', charges: 0, max: 0 };
+    const i = ABILITY_SLOTS.indexOf(slot as AbilitySlot), charges = st.charges[i];
+    const state: ItemState = st.bought[i] > 0 ? 'sell' : charges >= def.maxCharges ? 'owned' : m.economy.get(this.player.id) < def.price ? 'poor' : 'buy';
+    return { state, charges, max: def.maxCharges };
+  };
+
+  private buyAbility(slot: AbilitySlot, buy: boolean): void {
+    const m = this.match;
+    if (!m) return;
+    if (buy) m.abilities.buyCharge(this.player, slot, m.economy);
+    else m.abilities.sellCharge(this.player, slot, m.economy);
+  }
+
+  /** Ability bar + buy-menu ability row for the human's agent. */
+  private setupAbilityHud(): void {
+    const st = this.match!.abilities.stateOf(this.player);
+    if (!st) return;
+    this.abilityBar.setAgent(st.agent);
+    this.abilityBar.setVisible(true);
+    this.slotViews = st.agent.abilities.map(def => ({ def, key: SLOT_KEYS[def.slot], charges: 0, recharge: 0, usable: false }));
+    this.buyMenu.setAbilities(st.agent.abilities.filter(a => a.price > 0).map(a => ({
+      slot: a.slot, key: SLOT_KEYS[a.slot], name: a.name, price: a.price, description: a.description, color: a.color,
+    })), st.agent.name);
+  }
+
+  private updateAbilityHud(): void {
+    const m = this.match!, p = this.player, ab = m.abilities, st = ab.stateOf(p);
+    if (st) {
+      for (let i = 0; i < 4; i++) {
+        const v = this.slotViews[i];
+        if (!v) continue;
+        v.charges = st.charges[i];
+        v.recharge = i === 2 && st.recharge > 0 && v.def.recharge > 0 ? 1 - st.recharge / v.def.recharge : 0;
+        if (i === 3) v.ult = { points: st.ult, cost: v.def.ultPoints ?? 7 };
+        v.usable = ab.check(p, v.def.slot) === 'ok' || (!ab.enabled && (i === 3 ? st.ult >= (v.def.ultPoints ?? 7) : st.charges[i] > 0));
+      }
+      this.abilityBar.update(this.slotViews);
+    }
+    const alive = p.alive;
+    this.abilityBar.setStatus(alive ? p.status.blindAlpha() : 0, alive ? Math.min(1, p.status.nearsight / 0.4) : 0);
+    // Enemies revealed by recon glow through the scene for the human.
+    for (const v of this.views) {
+      const c = v.combatant;
+      const want = c.alive && c.squad !== p.squad && c.status.reveal > 0;
+      if (want !== this.highlighted.has(c.id)) {
+        v.model.setHighlight(want ? REVEAL_COLOR : null);
+        if (want) this.highlighted.add(c.id); else this.highlighted.delete(c.id);
+      }
+    }
+  }
 
   private buyItem(id: ShopItemId): void {
     if (!this.match || this.match.buy(this.player, id) !== 'ok') return;
@@ -555,7 +649,7 @@ export class Game {
           if (!a.alive || a.squad !== p.squad) continue;
           const dx = a.pos.x - e.pos.x, dz = a.pos.z - e.pos.z;
           if (dx * dx + dz * dz > SPOT_RANGE * SPOT_RANGE) continue;
-          if (this.world.lineClear(a.eye(this.eyeA), this.eyeB, MASK.VISION)) { this.spotted.add(e.id); break; }
+          if (m.abilities.canSee(a.eye(this.eyeA), this.eyeB)) { this.spotted.add(e.id); break; }
         }
       }
     }
@@ -570,7 +664,7 @@ export class Game {
     for (const c of this.combatants) {
       if (!c.alive || c === p) continue;
       if (c.squad === p.squad) put(c.pos.x, c.pos.z, sp.phase === 'carried' && sp.carrierId === c.id ? 'carrier' : 'ally', TEAMS[c.team].ui);
-      else if (this.spotted.has(c.id)) put(c.pos.x, c.pos.z, 'enemy', TEAMS[c.team].ui);
+      else if (this.spotted.has(c.id) || c.status.reveal > 0) put(c.pos.x, c.pos.z, 'enemy', TEAMS[c.team].ui);
     }
     if (p.alive) put(p.pos.x, p.pos.z, 'self', '#ffffff', p.yaw);
     this.minimap.draw(dt, p.team === 'attackers', this.markers, n);
@@ -596,6 +690,11 @@ export class Game {
       base.round = { phase: m.phase, round: m.rounds.round, timeLeft: m.rounds.timeLeft, score: [...m.rounds.score], history: m.rounds.history.map(h => `${h.winnerSide}:${h.reason}`) };
       base.spike = { phase: m.spike.phase, site: m.spike.site, carrierId: m.spike.carrierId, timer: m.spike.timer };
       base.credits = m.economy.get(p.id);
+      const ast = m.abilities.stateOf(p);
+      base.agent = p.agentId;
+      base.abilities = ast ? { charges: [...ast.charges], ult: ast.ult, recharge: ast.recharge } : null;
+      base.status = { blind: p.status.blind, nearsight: p.status.nearsight, reveal: p.status.reveal, concuss: p.status.concuss, move: p.status.move };
+      base.entities = m.abilities.entities.map(e => ({ kind: e.kind, state: e.state, pos: { ...e.pos }, blocksSight: e.blocksSight, owner: e.ownerId }));
       base.buyOpen = this.buyMenu.open;
       base.loadout = { primary: p.loadout.primary?.def.id ?? null, secondary: p.loadout.secondary?.def.id ?? null };
       base.aliveCounts = { attackers: m.alive('attackers'), defenders: m.alive('defenders') };

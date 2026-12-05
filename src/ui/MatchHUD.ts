@@ -12,6 +12,8 @@ export interface BoardRow {
   /** Banked credits (null = hidden: enemy squad). */
   credits: number | null;
   armor: number;
+  /** Agent name. */
+  agent: string;
 }
 
 export interface MatchSnapshot {
@@ -103,8 +105,8 @@ export class MatchHUD {
       if (!rs.length) return '';
       const team = rs[0].team;
       return `<h3 style="color:${TEAMS[team].ui}">${squad === 0 ? 'Your squad' : 'Enemy squad'} · ${TEAMS[team].name}</h3>
-        <table><tr><th>Player</th><th>Weapon</th><th>Armor</th><th>Credits</th><th>K</th><th>D</th><th>A</th><th>DMG</th></tr>
-        ${rs.map(r => `<tr class="${r.me ? 'me' : ''}${r.alive ? '' : ' dead'}"><td>${r.alive ? '' : '✖ '}${esc(r.name)}</td><td>${esc(r.weapon)}</td><td>${r.armor ? (r.armor > 25 ? 'Heavy' : 'Light') : '–'}</td><td>${r.credits === null ? '–' : '¤ ' + r.credits.toLocaleString('en-US')}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.assists}</td><td>${r.damage}</td></tr>`).join('')}
+        <table><tr><th>Player</th><th>Agent</th><th>Weapon</th><th>Armor</th><th>Credits</th><th>K</th><th>D</th><th>A</th><th>DMG</th></tr>
+        ${rs.map(r => `<tr class="${r.me ? 'me' : ''}${r.alive ? '' : ' dead'}"><td>${r.alive ? '' : '✖ '}${esc(r.name)}</td><td>${esc(r.agent)}</td><td>${esc(r.weapon)}</td><td>${r.armor ? (r.armor > 25 ? 'Heavy' : 'Light') : '–'}</td><td>${r.credits === null ? '–' : '¤ ' + r.credits.toLocaleString('en-US')}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.assists}</td><td>${r.damage}</td></tr>`).join('')}
         </table>`;
     };
     return table(0) + table(1);

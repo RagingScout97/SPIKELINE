@@ -81,7 +81,7 @@ export class ShootingSystem {
         damageByVictim.set(victim, { zone: prev && rank(prev.zone) > rank(zone) ? prev.zone : zone, damage: (prev?.damage ?? 0) + dmg });
         this.lastHitPoint = end;
       } else if (wallHit) {
-        this.bus.emit('impact', { point: wallHit.point, normal: wallHit.normal });
+        this.bus.emit('impact', { point: wallHit.point, normal: wallHit.normal, owner: wallHit.box?.owner, damage: def.damage, shooterId: shooter.id });
       }
     }
     for (const [victim, { zone, damage }] of damageByVictim) {
@@ -104,7 +104,7 @@ export class ShootingSystem {
       const h = rayCombatant(c, tmpEye, tmpDir, dist);
       if (h && h.distance < dist) { victim = c; zone = h.zone; dist = h.distance; }
     }
-    if (!victim) { if (wall) this.bus.emit('impact', { point: wall.point, normal: wall.normal }); return; }
+    if (!victim) { if (wall) this.bus.emit('impact', { point: wall.point, normal: wall.normal, owner: wall.box?.owner, damage: def.damage, shooterId: shooter.id }); return; }
     // Backstab: attacker roughly behind the victim (facing the same way).
     const facing = Math.cos(victim.yaw - shooter.yaw);
     const damage = facing > 0.5 && def.backstabDamage ? def.backstabDamage : def.damage;

@@ -47,8 +47,10 @@ describe('match economy', () => {
     for (const c of m.players) {
       expect(c.loadout.primary).toBeNull();
       expect(c.loadout.secondary?.def.id).toBe('pistol');
-      // Bots may have bought light armour with their 800.
-      expect(m.economy.get(c.id)).toBeGreaterThanOrEqual(ECONOMY.startCredits - 400);
+      // Bots may have spent their 800 on light armour and ability charges; the human has not.
+      expect(m.economy.get(c.id)).toBeGreaterThanOrEqual(0);
+      expect(m.economy.get(c.id)).toBeLessThanOrEqual(ECONOMY.startCredits);
+      if (c.isPlayer) expect(m.economy.get(c.id)).toBe(ECONOMY.startCredits);
     }
   });
 
