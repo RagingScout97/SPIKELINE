@@ -15,6 +15,7 @@ import { InputManager } from '../utils/InputManager';
 import { CollisionWorld } from '../physics/CollisionWorld';
 import { buildMap, type BuiltMap } from '../map/MapBuilder';
 import { FOUNDRY } from '../map/maps/foundry';
+import { matchMap } from '../map/maps';
 import { ARENA } from '../map/maps/arena';
 import { AbilitySystem } from '../abilities/AbilitySystem';
 import { DuelController, type DuelEvent } from '../gameplay/DuelController';
@@ -306,9 +307,14 @@ export class Game {
     return c;
   }
 
+  /** The 5v5 map to play: ?map=<id> (tests) overrides the menu choice; unknown ids mean Foundry. */
+  private selectedMatchMap(): MapDef {
+    return matchMap(params.get('map') ?? this.menu.settings.map).def;
+  }
+
   private setupMatch(): void {
     this.clearRoster();
-    this.loadMap(FOUNDRY);
+    this.loadMap(this.selectedMatchMap());
     this.mode = 'match';
     this.match = new MatchController(this.bus, this.world, this.shooting, this.mapDef, this.rng,
       { createCombatant: (n, t, p) => this.createCombatant(n, t, p) });
@@ -489,6 +495,8 @@ export class Game {
     this.snapshot.fovDeg = s.fov;
     this.synth.setVolume(s.volume);
     (this.hud.el.querySelector('#fps') as HTMLElement).style.display = s.showFps ? '' : 'none';
+    // A new 5v5 map picked on the main menu: rebuild the backdrop match on it.
+    if (this.state === 'menu' && this.match && this.mapDef !== this.selectedMatchMap()) this.setupMatch();
   }
 
   // ---------------------------------------------------------------- frame
@@ -641,8 +649,11 @@ export class Game {
   private menuCamera(dt: number): void {
     this.menuCamAngle += dt * 0.05;
     const cam = this.sm.camera;
-    cam.position.set(Math.sin(this.menuCamAngle) * 70, 45, Math.cos(this.menuCamAngle) * 70);
-    cam.lookAt(0, 0, 0);
+    const { min, max } = this.mapDef.bounds;
+    const cx = (min[0] + max[0]) / 2, cz = (min[1] + max[1]) / 2;
+    const r = Math.max(max[0] - min[0], max[1] - min[1]) * 0.54;
+    cam.position.set(cx + Math.sin(this.menuCamAngle) * r, 45, cz + Math.cos(this.menuCamAngle) * r);
+    cam.lookAt(cx, 0, cz);
     this.sm.setZoom(1);
   }
 
