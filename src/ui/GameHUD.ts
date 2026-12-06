@@ -45,6 +45,8 @@ export class GameHUD {
   private killNoticeTimer = 0;
   /** Seconds until the announcement hides (0 = stays until replaced). */
   private announceTimer = 0;
+  /** Last parsed top-bar clock in seconds (-1 = not a clock), to tell countdowns from count-ups. */
+  private timerSecs = -1;
   private fpsAcc = 0; private fpsFrames = 0;
   private dirs: { el: HTMLElement; x: number; z: number; t: number }[] = [];
   private unsub: (() => void)[] = [];
@@ -53,6 +55,7 @@ export class GameHUD {
     this.el = document.createElement('div');
     this.el.id = 'hud';
     this.el.innerHTML = `
+      <div id="lowhp-vignette"></div>
       <div id="damage-vignette"></div>
       <div id="scope" class="hidden"></div>
       <div id="crosshair">
@@ -72,9 +75,9 @@ export class GameHUD {
       <div id="announce" class="hidden"><div class="big"></div><div class="small"></div></div>
       <div id="killnotice"></div>
       <div id="hint" class="hidden"></div>
-      <div id="vitals">
-        <div class="vital hud-panel" id="hp-box"><div class="label">Health</div><div class="value" id="hp">100</div><div class="bar"><div id="hp-bar"></div></div></div>
-        <div class="vital hud-panel" id="armor-box"><div class="label">Armor</div><div class="value" id="armor">0</div><div class="bar"><div id="armor-bar"></div></div></div>
+      <div id="vitals" class="hud-panel">
+        <div class="vital" id="hp-box"><div class="label">Health</div><div class="value" id="hp">100</div><div class="bar"><div id="hp-bar"></div></div></div>
+        <div class="vital" id="armor-box"><div class="label">Armor</div><div class="value" id="armor">0</div><div class="bar"><div id="armor-bar"></div></div></div>
       </div>
       <div id="weapon-box" class="hud-panel">
         <div id="weapon-name"></div>
@@ -119,6 +122,14 @@ export class GameHUD {
     if (this.last.get('lc') !== leftColor) { this.last.set('lc', leftColor); this.q('#score-atk').style.color = leftColor; }
     if (this.last.get('rc') !== rightColor) { this.last.set('rc', rightColor); this.q('#score-def').style.color = rightColor; }
     this.set('rt', this.q('#round-timer'), timer);
+    // The last ten seconds of a countdown ("m:ss" going down) turn the timer red.
+    if (this.last.get('rtp') !== timer) {
+      const mm = /^(\d+):(\d\d)$/.exec(timer), secs = mm ? +mm[1] * 60 + +mm[2] : -1;
+      const prev = this.timerSecs;
+      this.timerSecs = secs;
+      this.last.set('rtp', timer);
+      this.toggle('urgent', this.q('#round-timer'), 'urgent', secs >= 0 && secs <= 10 && prev >= 0 && secs < prev);
+    }
     this.set('ml', this.q('#mode-label'), label);
   }
 
@@ -138,7 +149,10 @@ export class GameHUD {
     // Vitals
     this.set('hp', this.q('#hp'), String(Math.ceil(s.hp)));
     this.set('hpb', this.q('#hp-bar'), `${(100 * s.hp) / s.maxHp}%`, 'width');
-    this.toggle('hplow', this.q('#hp-box'), 'low', s.hp <= 30);
+    const lowHp = s.alive && s.hp <= 30;
+    this.toggle('hplow', this.q('#hp-box'), 'low', lowHp);
+    this.toggle('hudlow', this.el, 'low-hp', lowHp);
+    this.toggle('noarmor', this.q('#armor-box'), 'none', s.armor <= 0);
     this.set('ar', this.q('#armor'), String(Math.ceil(s.armor)));
     this.set('arb', this.q('#armor-bar'), `${(100 * s.armor) / 50}%`, 'width');
 
@@ -147,11 +161,15 @@ export class GameHUD {
     const inf = !Number.isFinite(s.ammo);
     this.set('am', this.q('#ammo .mag'), inf ? '—' : String(s.ammo));
     this.set('rs', this.q('#ammo .reserve'), inf ? '' : `/ ${s.reserve}`);
-    this.toggle('empty', this.q('#ammo'), 'empty', !inf && s.ammo <= Math.ceil(s.magSize * 0.2));
+    const lowAmmo = !inf && s.ammo > 0 && s.ammo <= Math.ceil(s.magSize * 0.2);
+    const noMag = !inf && s.ammo === 0;
+    this.toggle('lowam', this.q('#weapon-box'), 'low', lowAmmo);
+    this.toggle('empty', this.q('#weapon-box'), 'empty', noMag);
     this.set('rl', this.q('#reload > div'), s.reload >= 0 ? `${s.reload * 100}%` : '0%', 'width');
-    const hintText = s.reload >= 0 ? 'RELOADING' : !inf && s.ammo === 0 && s.reserve === 0 ? 'NO AMMO' : !inf && s.ammo <= Math.ceil(s.magSize * 0.2) ? 'PRESS R TO RELOAD' : '';
+    this.toggle('rlg', this.q('#weapon-box'), 'reloading', s.reload >= 0);
+    const hintText = s.reload >= 0 ? 'RELOADING' : noMag && s.reserve === 0 ? 'NO AMMO' : noMag ? 'RELOAD' : lowAmmo ? 'LOW AMMO' : '';
     this.set('rh', this.q('#reload-hint'), hintText);
-    const slotsHtml = s.slots.map(sl => `<div class="slot${sl.slot === s.activeSlot ? ' active' : ''}${sl.filled ? '' : ' empty'}">${sl.key} ${sl.label}</div>`).join('');
+    const slotsHtml = s.slots.map(sl => `<div class="slot${sl.slot === s.activeSlot ? ' active' : ''}${sl.filled ? '' : ' empty'}"><b>${sl.key}</b>${sl.label}</div>`).join('');
     this.set('slots', this.q('#slots'), slotsHtml, 'html');
 
     // Crosshair gap from spread → pixels at the current FOV.
@@ -227,10 +245,10 @@ export class GameHUD {
     if (!v) return;
     const feed = this.q('#killfeed');
     const row = document.createElement('div');
-    row.className = 'kf' + (killerId === this.localId() || victimId === this.localId() ? ' me' : '');
+    row.className = `kf ${k ? (k.team === 'attackers' ? 'k-atk' : 'k-def') : ''}` + (killerId === this.localId() || victimId === this.localId() ? ' me' : '');
     const cls = (t: TeamId) => (t === 'attackers' ? 'atk' : 'def');
     const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
-    row.innerHTML = `${k ? `<span class="${cls(k.team)}">${esc(k.name)}</span>` : ''}<span class="wpn">[${esc(weaponId.toUpperCase())}${headshot ? ' ◆' : ''}]</span><span class="${cls(v.team)}">${esc(v.name)}</span>`;
+    row.innerHTML = `${k ? `<span class="${cls(k.team)}">${esc(k.name)}</span>` : ''}<span class="wpn">${esc(weaponId.toUpperCase())}${headshot ? '<i class="hs">◆</i>' : ''}</span><span class="${cls(v.team)}">${esc(v.name)}</span>`;
     feed.prepend(row);
     while (feed.children.length > 6) feed.lastElementChild!.remove();
     setTimeout(() => row.remove(), 6000);

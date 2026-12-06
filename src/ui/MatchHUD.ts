@@ -46,7 +46,7 @@ export class MatchHUD {
     this.el = document.createElement('div');
     this.el.id = 'match-hud';
     this.el.innerHTML = `
-      <div id="pips"><div class="side" id="pips-atk"></div><div class="side" id="pips-def"></div></div>
+      <div id="pips"><div class="side hud-panel" id="pips-mine"></div><div class="side hud-panel" id="pips-enemy"></div></div>
       <div id="spike-status" class="hidden"></div>
       <div id="progress" class="hidden"><div class="lbl"></div><div class="track"><div class="fill"></div></div><div class="mark hidden"></div></div>
       <div id="spectate" class="hidden"></div>
@@ -70,15 +70,17 @@ export class MatchHUD {
   }
 
   update(s: MatchSnapshot): void {
+    // Alive pips sit beside the score bar, your side on the left (like the scores).
     const pipHtml = (n: number, team: TeamId) =>
       Array.from({ length: 5 }, (_, i) => `<div class="pip${i < n ? '' : ' dead'}" style="color:${TEAMS[team].ui}"></div>`).join('');
-    this.put('pa', `${s.aliveAtk}`, () => { this.q('#pips-atk').innerHTML = pipHtml(s.aliveAtk, 'attackers'); });
-    this.put('pd', `${s.aliveDef}`, () => { this.q('#pips-def').innerHTML = pipHtml(s.aliveDef, 'defenders'); });
+    const enemy: TeamId = s.mySide === 'attackers' ? 'defenders' : 'attackers';
+    const nMine = s.mySide === 'attackers' ? s.aliveAtk : s.aliveDef, nEnemy = s.mySide === 'attackers' ? s.aliveDef : s.aliveAtk;
+    this.put('pa', `${s.mySide}|${nMine}`, () => { this.q('#pips-mine').innerHTML = pipHtml(nMine, s.mySide); });
+    this.put('pd', `${enemy}|${nEnemy}`, () => { this.q('#pips-enemy').innerHTML = pipHtml(nEnemy, enemy); });
     this.put('sp', `${s.spikeText}|${s.spikeClass}`, () => {
       const e = this.q('#spike-status');
-      e.classList.toggle('hidden', !s.spikeText);
       e.className = s.spikeText ? s.spikeClass : 'hidden';
-      e.textContent = s.spikeText ?? '';
+      e.innerHTML = s.spikeText ? `<i class="spike-icon"></i>${esc(s.spikeText)}` : '';
     });
     const pr = s.progress;
     this.put('pr', pr ? `${pr.label}|${Math.round(pr.value * 200)}|${pr.checkpoint}` : 'none', () => {
@@ -90,7 +92,7 @@ export class MatchHUD {
       e.querySelector('.mark')!.classList.toggle('hidden', !pr.checkpoint);
     });
     this.put('cr', `${s.credits}|${s.income}`, () => {
-      this.q('#credits').innerHTML = `¤ ${s.credits.toLocaleString('en-US')}${s.income ? `<small>+${s.income.toLocaleString('en-US')} last round</small>` : ''}`;
+      this.q('#credits').innerHTML = `<span class="cur">¤</span>${s.credits.toLocaleString('en-US')}${s.income ? `<small>+${s.income.toLocaleString('en-US')} last round</small>` : ''}`;
     });
     this.put('spec', s.spectating ?? '', () => {
       const e = this.q('#spectate');
