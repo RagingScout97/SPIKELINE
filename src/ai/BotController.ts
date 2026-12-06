@@ -42,9 +42,9 @@
  */
 import type { BotContext } from './BotTypes';
 import type { BotNavigation } from './BotNavigation';
-import type { BotDirector, BotPlan } from './BotDirector';
+import type { BotPlanner, BotPlan } from './BotDirector';
 import { defuseTimeLeft } from './BotDirector';
-import type { Combatant } from '../entities/Combatant';
+import { isHostile, type Combatant } from '../entities/Combatant';
 import { stepMover, horizontalSpeed, type MoveIntent } from '../player/Movement';
 import { BOTS, type BurstDef } from '../data/bots';
 import { MOVEMENT } from '../data/movement';
@@ -157,18 +157,18 @@ export class BotController {
   private readonly unsub: (() => void)[] = [];
 
   constructor(readonly c: Combatant, private readonly ctx: BotContext, private readonly nav: BotNavigation,
-    private readonly director: BotDirector) {
+    private readonly director: BotPlanner) {
     // Stagger perception across bots so raycasts spread over frames.
     this.perceiveLeft = (c.id % 7) / 7 * BOTS.perceptionInterval;
     this.unsub.push(ctx.bus.on('footstep', (e) => {
       if (!e.loud || e.id === c.id) return;
       const src = this.byId(e.id);
-      if (src && src.team !== c.team) this.hear(e.pos, MOVEMENT.standEye, BOTS.hearingFootstep, e.id);
+      if (src && isHostile(src, c)) this.hear(e.pos, MOVEMENT.standEye, BOTS.hearingFootstep, e.id);
     }));
     this.unsub.push(ctx.bus.on('shot', (e) => {
       if (e.shooterId === c.id) return;
       const src = this.byId(e.shooterId);
-      if (src && src.team !== c.team) this.hear(e.origin, 0, BOTS.hearingShot, e.shooterId);
+      if (src && isHostile(src, c)) this.hear(e.origin, 0, BOTS.hearingShot, e.shooterId);
     }));
     this.unsub.push(ctx.bus.on('hit', (e) => {
       if (e.victimId !== c.id || e.attackerId < 0) return;
@@ -274,7 +274,7 @@ export class BotController {
     // out to the team but not fought — no stopping mid-route for 60 m coin flips.
     const transit = this._state === 'MOVE' && !this.plan().aggressive && this.time - this.lastHitTime > BOTS.transitHitMemory;
     for (const e of this.ctx.combatants()) {
-      if (!e.alive || e.team === c.team) continue;
+      if (!e.alive || !isHostile(e, c)) continue;
       const dx = e.pos.x - c.pos.x, dz = e.pos.z - c.pos.z;
       const dist = Math.hypot(dx, dz);
       if (dist > visionRange) continue;
@@ -789,7 +789,7 @@ export class BotController {
     const c = this.c;
     let sx = 0, sz = 0;
     for (const o of this.ctx.combatants()) {
-      if (o === c || !o.alive || o.team !== c.team) continue;
+      if (o === c || !o.alive || isHostile(o, c)) continue;
       const dx = c.pos.x - o.pos.x, dz = c.pos.z - o.pos.z;
       const d = Math.hypot(dx, dz);
       if (d >= BOTS.separationRadius || Math.abs(c.pos.y - o.pos.y) > 1.5) continue;

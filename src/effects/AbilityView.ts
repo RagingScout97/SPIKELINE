@@ -24,7 +24,7 @@ export class AbilityView {
   constructor(private scene: THREE.Scene) {}
 
   /** Syncs meshes with `entities`. `viewerSquad` hides enemy-only-invisible items (traps). */
-  update(dt: number, entities: readonly AbilityEntity[], viewerSquad: 0 | 1): void {
+  update(dt: number, entities: readonly AbilityEntity[], viewerSquad: number): void {
     this.time += dt;
     for (const it of this.items.values()) it.seen = false;
     for (const e of entities) {

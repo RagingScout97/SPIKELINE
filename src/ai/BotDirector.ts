@@ -58,6 +58,17 @@ export interface BotPlan {
   alts: readonly V3[];
 }
 
+/**
+ * What a BotController needs from whoever plans for it: the spike-mode BotDirector,
+ * or the deathmatch hunter (DeathmatchDirector).
+ */
+export interface BotPlanner {
+  planFor(c: Combatant): BotPlan;
+  reportEnemy(enemyId: number, pos: V3, seen: boolean): void;
+  siteAt(p: V3): MapSiteDef | null;
+  recentIntel(maxAge: number): V3 | null;
+}
+
 /** Director stage, for debugging / HUD. */
 export type DirectorStage = 'idle' | 'approach' | 'execute' | 'postPlant' | 'setup' | 'rotate' | 'retake' | 'save';
 
@@ -107,7 +118,7 @@ const tmpE2: V3 = { x: 0, y: 0, z: 0 };
 const tmpE3: V3 = { x: 0, y: 0, z: 0 };
 const NO_ALTS: readonly V3[] = [];
 
-export class BotDirector {
+export class BotDirector implements BotPlanner {
   /** Current tactical stage (debug / HUD). */
   stage: DirectorStage = 'idle';
   /** Attackers: site chosen this round. Defenders: site being rotated to (or null). */

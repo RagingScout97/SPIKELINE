@@ -340,3 +340,7 @@ html.touch, html.touch body { -webkit-user-select: none; user-select: none; -web
     background: #0b0e14; color: #f2f4f8; font: 700 18px 'Segoe UI', system-ui, sans-serif; letter-spacing: 1px; text-align: center; padding: 24px; }
   html.touch #rotate-hint div { font-size: 64px; color: #ff6b3d; }
 }
+
+/* Deathmatch (tdm / ffa) results + scoreboard */
+#dm-results .btn { display: inline-block; width: auto; margin: 14px 10px 0 0; }
+#dm-board table td:nth-child(n+4), #dm-results table td:nth-child(n+4) { font-weight: 700; }

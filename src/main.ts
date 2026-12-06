@@ -5,6 +5,7 @@
 import './ui/ui.css';
 import { Game } from './core/Game';
 import { install, manual, params, seedFrom } from './hook';
+import type { GameMode as MatchMode, MatchConfig } from './core/matchConfig';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
 const ui = document.createElement('div');
@@ -30,14 +31,20 @@ install({
 // Extra test helpers: start without a pointer-lock gesture, and turn the view.
 Object.assign(window, {
   gameDebug: {
-    play: (mode: 'match' | 'training' = 'match', agent?: string) => game.play(mode, agent),
+    play: (mode: 'match' | 'training' | 'tdm' | 'ffa' = 'match', agent?: string) => game.play(mode, agent),
+    startMatch: (config: MatchConfig) => game.startMatch(config),
     look: (dx: number, dy: number) => game.input.addMouse(dx, dy),
     game,
   },
 });
 const startScene = params.get('scene');
+// ?mode=tdm|ffa|spike&map=<id> (tests): start that mode straight away.
+const startMode = params.get('mode') as MatchMode | null;
 if (startScene === 'training' || startScene === 'play') game.play('training');
 else if (startScene === 'match') game.play('match', params.get('agent') ?? undefined);
+else if (startMode === 'tdm' || startMode === 'ffa' || startMode === 'spike') {
+  game.startMatch({ mode: startMode, mapId: params.get('map') ?? '', agentId: params.get('agent') ?? undefined });
+}
 
 if (!manual) {
   let last = performance.now();

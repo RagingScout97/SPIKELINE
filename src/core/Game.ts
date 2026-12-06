@@ -4,8 +4,10 @@
  * Systems talk through the EventBus; Game only wires them together.
  *
  * Modes: 'match' (5v5 spike plant/defuse vs bots, Stage 2), 'training'
- * (dummies + unlimited abilities on the small Crucible arena) and 'duel'
- * (1v1 online against a real player, see gameplay/DuelController).
+ * (dummies + unlimited abilities on the small Crucible arena), 'duel'
+ * (1v1 online against a real player, see gameplay/DuelController) and the
+ * deathmatch modes 'tdm' / 'ffa' vs bots on the small maps (DeathmatchController).
+ * The menu starts any of them through startMatch(config: MatchConfig).
  */
 import * as THREE from 'three';
 import { SceneManager } from './SceneManager';
@@ -15,7 +17,7 @@ import { InputManager } from '../utils/InputManager';
 import { CollisionWorld } from '../physics/CollisionWorld';
 import { buildMap, type BuiltMap } from '../map/MapBuilder';
 import { FOUNDRY } from '../map/maps/foundry';
-import { matchMap } from '../map/maps';
+import { matchMap, mapForMode } from '../map/maps';
 import { ARENA } from '../map/maps/arena';
 import { AbilitySystem } from '../abilities/AbilitySystem';
 import { DuelController, type DuelEvent } from '../gameplay/DuelController';
@@ -51,6 +53,10 @@ import { TrainingRange, type DummyKind } from '../gameplay/TrainingRange';
 import { TouchControls } from '../ui/TouchControls';
 import { isTouchDevice } from '../utils/device';
 import { MatchController } from '../gameplay/MatchController';
+import { DeathmatchController, type DmMode } from '../gameplay/DeathmatchController';
+import { DeathmatchHUD, type DmRowInfo } from '../ui/DeathmatchHUD';
+import { isHostile } from '../entities/Combatant';
+import type { MatchConfig } from './matchConfig';
 import { WEAPONS, ARMOR, type WeaponSlot } from '../data/weapons';
 import { TEAMS, SKIN_TONES, type TeamId } from '../data/teams';
 import { GAME } from '../data/game';
@@ -63,7 +69,7 @@ import { Synth } from '../audio/Synth';
 import { audioContext, params } from '../hook';
 
 export type GameState = 'menu' | 'playing' | 'paused';
-export type GameMode = 'match' | 'training' | 'duel';
+export type GameMode = 'match' | 'training' | 'duel' | 'tdm' | 'ffa';
 /** What the agent select screen leads to. */
 type AgentPurpose = 'match' | 'training' | 'duel';
 
@@ -93,6 +99,11 @@ export class Game {
   match: MatchController | null = null;
   /** Online 1v1 (mode 'duel'). */
   duel: DuelController | null = null;
+  /** Team Deathmatch / Free for All vs bots (modes 'tdm' / 'ffa'). */
+  dm: DeathmatchController | null = null;
+  /** Map id requested through startMatch (wins over ?map= and the menu setting). */
+  private requestedMap: string | null = null;
+  private dmHud: DeathmatchHUD;
 
   private mapDef: MapDef = FOUNDRY;
   private map: BuiltMap;
@@ -163,7 +174,8 @@ export class Game {
     });
     this.hud.positionOf = (id) => { const c = this.combatants.find(x => x.id === id); return c ? { x: c.pos.x, z: c.pos.z } : null; };
     this.hud.el.classList.add('hidden');
-    this.matchHud = new MatchHUD(uiRoot, () => this.startMatch(), () => this.quitToMenu());
+    this.matchHud = new MatchHUD(uiRoot, () => this.startSpikeMatch(), () => this.quitToMenu());
+    this.dmHud = new DeathmatchHUD(uiRoot, () => { if (this.dm) this.startDeathmatch(this.dm.mode, null); }, () => this.quitToMenu());
     this.matchHud.setVisible(false);
     this.menu = new MainMenu(uiRoot, {
       onPlay: () => this.openAgentSelect('match'),
@@ -232,6 +244,8 @@ export class Game {
       if (e.id === this.player?.id) { this.viewmodel.setWeapon(WEAPONS[e.weaponId].category); this.controller.resetRecoil(); }
     });
     this.bus.on('round', (e) => this.onRoundEvent(e));
+    this.bus.on('dmRespawn', (e) => { if (e.id === this.player?.id) this.refreshPlayerVisuals(); });
+    this.bus.on('dmMatchEnd', () => queueMicrotask(() => this.onDeathmatchEnd()));
     this.bus.on('spike', (e) => {
       if (this.mode !== 'match') return;
       if (e.kind === 'planted') this.hud.announce('SPIKE PLANTED', `Site ${e.site}`, '#ff4d5e', 2.5);
@@ -259,6 +273,8 @@ export class Game {
     this.training = null;
     this.duel?.dispose();
     this.duel = null;
+    this.dm?.dispose();
+    this.dm = null;
     this.sandboxAbilities?.dispose();
     this.sandboxAbilities = null;
     this.highlighted.clear();
@@ -280,7 +296,7 @@ export class Game {
   }
 
   /** The ability system in play (match, training sandbox or duel), if any. */
-  get abilities(): AbilitySystem | null { return this.match?.abilities ?? this.sandboxAbilities; }
+  get abilities(): AbilitySystem | null { return this.match?.abilities ?? this.dm?.abilities ?? this.sandboxAbilities; }
 
   private openAgentSelect(purpose: AgentPurpose): void {
     this.agentPurpose = purpose;
@@ -309,7 +325,7 @@ export class Game {
 
   /** The 5v5 map to play: ?map=<id> (tests) overrides the menu choice; unknown ids mean Foundry. */
   private selectedMatchMap(): MapDef {
-    return matchMap(params.get('map') ?? this.menu.settings.map).def;
+    return matchMap(this.requestedMap ?? params.get('map') ?? this.menu.settings.map).def;
   }
 
   private setupMatch(): void {
@@ -363,11 +379,82 @@ export class Game {
     this.controller.resetRecoil();
     for (const v of this.views) {
       const c = v.combatant;
-      v.setTag(this.mode === 'match' && c.squad === this.player.squad ? c.name : null, TEAMS[c.team].accent);
+      v.setTag((this.mode === 'match' || this.mode === 'tdm') && c.squad === this.player.squad ? c.name : null, TEAMS[c.team].accent);
     }
   }
 
-  private startMatch(agentId: string = this.agentId): void {
+  /**
+   * Starts a match from the menu's MatchConfig: 'spike' → the 5v5 round match,
+   * 'tdm' / 'ffa' → deathmatch vs bots on a small map, 'training' → the range,
+   * 'duel' → the online 1v1 lobby. `online` for spike/tdm/ffa is not wired yet
+   * (src/net owns it); those start offline vs bots.
+   */
+  startMatch(config: MatchConfig): void {
+    if (config.agentId) this.agentId = config.agentId;
+    this.agentSelect.show(false);
+    this.lobby.show('none');
+    switch (config.mode) {
+      case 'spike':
+        this.requestedMap = config.mapId || null;
+        if (this.match && this.mapDef !== this.selectedMatchMap()) this.setupMatch();
+        this.play('match', this.agentId);
+        break;
+      case 'tdm':
+      case 'ffa':
+        this.startDeathmatch(config.mode, config.mapId);
+        break;
+      case 'training':
+        this.play('training', this.agentId);
+        break;
+      case 'duel':
+        this.menu.show('none');
+        this.lobby.openLobby(config.online?.code ?? params.get('join') ?? undefined);
+        break;
+    }
+  }
+
+  /** Team Deathmatch / Free for All vs bots on a small map (`mapId` null = same map again). */
+  private startDeathmatch(mode: DmMode, mapId: string | null): void {
+    const def = mapId === null && this.dm ? this.mapDef : mapForMode(mode, mapId).def;
+    this.clearRoster();
+    this.loadMap(def);
+    this.mode = mode;
+    this.dm = new DeathmatchController(this.bus, this.world, this.shooting, this.mapDef, this.rng,
+      { createCombatant: (n, t, p) => this.createCombatant(n, t, p) }, mode);
+    this.dm.start(this.agentId);
+    this.abilityView.clear();
+    this.matchHud.hideResults();
+    this.matchHud.setVisible(false);
+    this.dmHud.hideResults();
+    this.buyMenu.show(false);
+    this.minimap.setVisible(true);
+    this.setupAbilityHud();
+    this.refreshPlayerVisuals();
+    this.hud.el.classList.remove('hidden');
+    const r = this.dm.rules;
+    this.hud.announce(mode === 'tdm' ? 'TEAM DEATHMATCH' : 'FREE FOR ALL',
+      `${mode === 'tdm' ? `First team to ${r.killLimit} kills` : `First to ${r.killLimit} kills · everyone is an enemy`} · ${this.keyName('buy')}: change weapon`, '#ffd166', 3);
+    this.state = 'playing';
+    this.menu.show('none');
+    this.input.lock();
+  }
+
+  private onDeathmatchEnd(): void {
+    const dm = this.dm;
+    if (!dm) return;
+    this.hud.announce(null);
+    this.dmHud.showBoard(false, null, -1, this.dmRowInfo, '');
+    this.dmHud.showResults(dm.state, this.player.id, dm.humanWon(), this.dmRowInfo);
+    if (this.state === 'paused') { this.state = 'playing'; this.menu.show('none'); }
+    this.input.unlock();
+  }
+
+  private dmRowInfo = (id: number): DmRowInfo => {
+    const c = this.combatants.find(x => x.id === id);
+    return { agent: (c && this.abilities?.stateOf(c)?.agent.name) ?? '', weapon: c?.loadout.primary?.def.name ?? '-', alive: !!c?.alive };
+  };
+
+  private startSpikeMatch(agentId: string = this.agentId): void {
     this.agentId = agentId;
     if (this.mode !== 'match' || !this.match) this.setupMatch();
     this.abilityView.clear();
@@ -416,8 +503,13 @@ export class Game {
   /** Starts a mode. Match: with the given agent (defaults to the last one picked). */
   play(mode: GameMode, agentId?: string): void {
     this.agentSelect.show(false);
+    if (mode === 'tdm' || mode === 'ffa') {
+      if (agentId) this.agentId = agentId;
+      this.startDeathmatch(mode, this.requestedMap ?? params.get('map'));
+      return;
+    }
     if (mode === 'match') {
-      this.startMatch(agentId ?? this.agentId);
+      this.startSpikeMatch(agentId ?? this.agentId);
     } else {
       if (agentId) this.agentId = agentId;
       this.setupTraining();
@@ -437,9 +529,11 @@ export class Game {
 
   pause(): void {
     if (this.mode === 'match' && this.match?.phase === 'matchEnd') return; // results screen has its own buttons
+    if (this.dm?.phase === 'matchEnd') return;
     if (this.lobby.isOpen) return;
     this.state = 'paused';
     this.matchHud.showScoreboard(false, [], null, '');
+    this.dmHud.showBoard(false, null, -1, this.dmRowInfo, '');
     this.menu.show('pause');
   }
 
@@ -459,6 +553,9 @@ export class Game {
     this.matchHud.hideResults();
     this.matchHud.setVisible(false);
     this.matchHud.showScoreboard(false, [], null, '');
+    this.dmHud.hideResults();
+    this.dmHud.showBoard(false, null, -1, this.dmRowInfo, '');
+    this.requestedMap = null;
     this.minimap.setVisible(false);
     this.buyMenu.show(false);
     this.abilityBar.setVisible(false);
@@ -533,11 +630,19 @@ export class Game {
       if (this.input.mousePressed(0)) this.buyMenu.click(0);
       if (this.input.mousePressed(2)) this.buyMenu.click(2);
     }
-    const duel = this.duel;
+    const duel = this.duel, dm = this.dm;
     this.controller.enabled = (this.manual || this.input.locked) && m?.phase !== 'matchEnd' && !this.buyMenu.open && this.state === 'playing'
-      && !this.lobby.isOpen && (!duel || (duel.phase !== 'matchEnd' && duel.phase !== 'disconnected'));
-    this.controller.moveLocked = (!!m && m.movementLocked) || (!!duel && duel.moveLocked);
-    this.controller.fireLocked = (!!m && !m.combatLive) || (!!duel && !duel.combatLive);
+      && !this.lobby.isOpen && (!duel || (duel.phase !== 'matchEnd' && duel.phase !== 'disconnected')) && dm?.phase !== 'matchEnd';
+    this.controller.moveLocked = (!!m && m.movementLocked) || (!!duel && duel.moveLocked) || (!!dm && dm.movementLocked);
+    this.controller.fireLocked = (!!m && !m.combatLive) || (!!duel && !duel.combatLive) || (!!dm && !dm.combatLive);
+
+    // Deathmatch: B cycles the primary (now while spawn-protected, else next life).
+    if (dm && this.controller.enabled && this.input.pressed('buy')) {
+      const id = dm.cyclePrimary(p);
+      if (p.weapon) this.bus.emit('weaponSwitch', { id: p.id, weaponId: p.weapon.def.id });
+      this.hud.announce(null);
+      this.hud.announce(WEAPONS[id].name.toUpperCase(), dm.statOf(p.id)!.protectedFor > 0 || dm.phase === 'countdown' ? 'Equipped' : 'Equipped on your next spawn', '#f2f4f8', 1.5);
+    }
 
     // Duel: B picks the primary during the freeze.
     if (duel && this.controller.enabled && this.input.pressed('buy')) {
@@ -576,6 +681,8 @@ export class Game {
       if (!p.alive && this.input.mousePressed(0)) this.spectateIdx++; // cycle spectate target
     } else if (duel) {
       duel.update(dt);
+    } else if (dm) {
+      dm.update(dt);
     } else if (this.training) {
       if (!p.alive) {
         p.deadTime += dt;
@@ -666,7 +773,7 @@ export class Game {
     const p = this.player, w = p.weapon, s = this.snapshot;
     s.hp = p.health.hp; s.armor = p.health.armor;
     s.alive = p.alive || !!this.spectateTarget();
-    s.respawnIn = this.mode === 'training' ? GAME.playerRespawnSeconds - p.deadTime : 0;
+    s.respawnIn = this.mode === 'training' ? GAME.playerRespawnSeconds - p.deadTime : this.dm ? this.dm.statOf(p.id)?.respawnIn ?? 0 : 0;
     s.weaponName = w?.def.name ?? '';
     s.ammo = w?.ammo ?? 0; s.reserve = w?.reserve ?? 0; s.magSize = w?.def.magSize ?? 1;
     s.reload = w && w.reloading ? 1 - w.reloadLeft / w.def.reloadTime : -1;
@@ -725,6 +832,8 @@ export class Game {
       ms.spectating = spec ? `${spec.name}  (click to switch)` : null;
       this.matchHud.update(ms);
       this.matchHud.showScoreboard(this.input.isDown('scoreboard') && r.phase !== 'matchEnd', this.boardRows(), [mine, theirs], `ROUND ${r.round}`);
+    } else if (this.dm) {
+      this.updateDeathmatchHud(dt);
     } else if (this.duel) {
       const d = this.duel;
       const label = d.phase === 'waiting' ? 'Waiting for opponent…' : d.phase === 'pre' ? `Round ${d.round} · B: change weapon` :
@@ -746,6 +855,61 @@ export class Game {
       this.matchHud.showScoreboard(showBoard, showBoard ? this.simpleBoardRows() : [], null, `TRAINING · ${this.fmtTime(this.time)}`, ['You', 'Targets']);
     }
     this.hud.update(dt, s);
+  }
+
+  /** Deathmatch top bar, hints, minimap and Tab scoreboard. */
+  private updateDeathmatchHud(dt: number): void {
+    const dm = this.dm!, st = dm.state, p = this.player, s = this.snapshot;
+    const me = dm.statOf(p.id);
+    const time = st.phase === 'countdown' ? this.fmtTime(st.countdown) : this.fmtTime(st.timeLeft);
+    if (dm.mode === 'tdm') {
+      const mine = st.teamScore[p.squad as 0 | 1], theirs = st.teamScore[p.squad === 0 ? 1 : 0];
+      const enemy: TeamId = p.team === 'attackers' ? 'defenders' : 'attackers';
+      this.hud.setTopBar(mine, theirs, time, `Team Deathmatch · first to ${st.killLimit}`, TEAMS[p.team].ui, TEAMS[enemy].ui);
+    } else {
+      const lead = dm.leader();
+      const best = Math.max(0, ...st.players.filter(x => x.id !== p.id).map(x => x.kills));
+      this.hud.setTopBar(me?.kills ?? 0, best, time, `Free for All · #${dm.placeOf(p.id)} · first to ${st.killLimit}${lead && lead.id !== p.id ? ` · lead: ${lead.name}` : ''}`, '#ffd166', '#ff4d5e');
+    }
+    if (!s.hint && p.alive && me && me.protectedFor > 0) s.hint = `Spawn protection · ${this.keyName('buy')}: change weapon (${WEAPONS[me.primary].name})`;
+    if (!s.hint && st.phase === 'countdown') s.hint = `Starting in ${Math.ceil(st.countdown)} · ${this.keyName('buy')}: change weapon`;
+    this.drawDeathmatchMinimap(dt);
+    this.updateAbilityHud();
+    const show = this.boardKeyHeld() && st.phase !== 'matchEnd';
+    this.dmHud.showBoard(show, st, p.id, this.dmRowInfo, `${dm.mode === 'tdm' ? 'TEAM DEATHMATCH' : 'FREE FOR ALL'} · ${this.mapDef.name.toUpperCase()} · ${time}`);
+  }
+
+  /** Deathmatch minimap: self, teammates (TDM), and enemies in an ally's sight or revealed. */
+  private drawDeathmatchMinimap(dt: number): void {
+    const p = this.player, ab = this.abilities!;
+    this.spotTimer -= dt;
+    if (this.spotTimer <= 0) {
+      this.spotTimer = SPOT_INTERVAL;
+      this.spotted.clear();
+      for (const e of this.combatants) {
+        if (!e.alive || !isHostile(e, p)) continue;
+        e.eye(this.eyeB);
+        for (const a of this.combatants) {
+          if (!a.alive || (a !== p && isHostile(a, p)) || isHostile(a, e) === false) continue;
+          const dx = a.pos.x - e.pos.x, dz = a.pos.z - e.pos.z;
+          if (dx * dx + dz * dz > SPOT_RANGE * SPOT_RANGE) continue;
+          if (ab.canSee(a.eye(this.eyeA), this.eyeB)) { this.spotted.add(e.id); break; }
+        }
+      }
+    }
+    let n = 0;
+    const put = (x: number, z: number, kind: MinimapMarker['kind'], color: string, yaw = 0) => {
+      if (n >= this.markers.length) return;
+      const mk = this.markers[n++];
+      mk.x = x; mk.z = z; mk.kind = kind; mk.color = color; mk.yaw = yaw;
+    };
+    for (const c of this.combatants) {
+      if (!c.alive || c === p) continue;
+      if (!isHostile(c, p)) put(c.pos.x, c.pos.z, 'ally', TEAMS[c.team].ui);
+      else if (this.spotted.has(c.id) || c.status.reveal > 0) put(c.pos.x, c.pos.z, 'enemy', this.mode === 'ffa' ? '#ff4d5e' : TEAMS[c.team].ui);
+    }
+    if (p.alive) put(p.pos.x, p.pos.z, 'self', '#ffffff', p.yaw);
+    this.minimap.draw(dt, p.team === 'attackers', this.markers, n);
   }
 
   /** Tab held, and no overlay (lobby, results) is on top. */
@@ -1021,12 +1185,12 @@ export class Game {
     const t = this.touch;
     if (!t) return;
     const m = this.match, d = this.duel;
-    const over = (this.mode === 'match' && m?.phase === 'matchEnd') || (!!d && (d.phase === 'matchEnd' || d.phase === 'disconnected'));
+    const over = (this.mode === 'match' && m?.phase === 'matchEnd') || (!!d && (d.phase === 'matchEnd' || d.phase === 'disconnected')) || this.dm?.phase === 'matchEnd';
     t.setVisible(this.state === 'playing' && (this.input.locked || this.manual) && !this.buyMenu.open && !this.lobby.isOpen && !over);
     if (!t.visible) return;
     t.setContext({
       interact: this.mode === 'match',
-      buy: this.mode === 'match' ? m?.phase === 'buy' : d ? d.phase === 'pre' || d.phase === 'waiting' : this.mode === 'training',
+      buy: this.mode === 'match' ? m?.phase === 'buy' : d ? d.phase === 'pre' || d.phase === 'waiting' : this.mode === 'training' || !!this.dm,
       buyLabel: this.mode === 'match' ? 'BUY' : 'WEAPON',
       abilities: !!this.abilities,
     });
@@ -1046,7 +1210,7 @@ export class Game {
 
   /** Re-locks the pointer when the player clicks the canvas while playing. */
   handleCanvasClick(): void {
-    if (this.state === 'playing' && !this.input.locked && this.match?.phase !== 'matchEnd' && !this.lobby.isOpen) this.input.lock();
+    if (this.state === 'playing' && !this.input.locked && this.match?.phase !== 'matchEnd' && this.dm?.phase !== 'matchEnd' && !this.lobby.isOpen) this.input.lock();
   }
 
   /** Read-only summary for the automated test hook. */
@@ -1064,11 +1228,17 @@ export class Game {
         remote: { alive: d.remoteHp > 0 && this.combatants[1]?.alive, pos: { ...this.combatants[1].pos }, hp: d.remoteHp } };
       base.agent = p.agentId;
     }
-    if (this.abilities && !this.match) {
+    if (this.abilities && !this.match && !this.dm) {
       const st = this.abilities.stateOf(p);
       base.abilities = st ? { charges: [...st.charges], ult: st.ult } : null;
       base.entities = this.abilities.entities.map(e => ({ kind: e.kind, owner: e.ownerId }));
       base.agent = p.agentId;
+    }
+    if (this.dm) {
+      base.dm = this.dm.snapshot();
+      base.agent = p.agentId;
+      base.resultsOpen = this.dmHud.resultsOpen;
+      base.boardOpen = this.dmHud.boardOpen;
     }
     base.map = this.mapDef.name;
     base.lobby = this.lobby.isOpen;
