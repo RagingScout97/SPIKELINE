@@ -79,22 +79,31 @@ test('Tab shows the scoreboard in training, and leaving mid-game asks first', as
   expect(errors).toEqual([]);
 });
 
-test('menu leads to agent select and the online lobby', async ({ page }) => {
+test('menu leads to the 1v1 online options, code check and agent select', async ({ page }) => {
   const errors = await open(page, 'manual=1');
   await step(page, 5);
-  await page.click('[data-act=online]');
-  await page.click('[data-agent=phantom]');
-  await page.click('[data-lock]');
-  await expect(page.locator('#online')).toBeVisible();
-  await expect(page.locator('[data-act=quick]')).toBeVisible();
-  await expect(page.locator('[data-act=create]')).toBeVisible();
-  await page.fill('#ol-name', 'Tester');
+  await page.click('[data-act=play]');
+  await page.click('[data-mode=duel]');
+  await page.click('[data-act=next]');
+  await expect(page.locator('[data-play=quick]')).toBeVisible();
+  await expect(page.locator('[data-play=host]')).toBeVisible();
+  await page.fill('#mm-name', 'Tester');
   await step(page, 2);
   await page.screenshot({ path: `${EVIDENCE}/online-lobby.png` });
-  await page.click('[data-act=join]'); // empty code → friendly error, no crash
-  await expect(page.locator('.ol-error')).toBeVisible();
+  await page.click('[data-play=join]');
+  await page.click('[data-act=join-go]'); // empty code → friendly error, no crash
+  await expect(page.locator('.mm-error')).toBeVisible();
+  await page.fill('#mm-code', 'abcde');
+  await page.click('[data-act=join-go]');
+  await page.click('[data-agent=phantom]');
+  await expect(page.locator('#agent-select')).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.click('[data-act=back]');
-  await expect(page.locator('#online')).toBeHidden();
+  await page.click('[data-act=back]');
+  await page.click('[data-act=back]');
+  await page.click('[data-act=back]');
+  await expect(page.locator('#menu [data-act=play]')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('spikeline.name'))).toBe('Tester');
   expect(errors).toEqual([]);
 });
 
@@ -111,12 +120,17 @@ test('two players duel: hits, a kill and the score reach both sides', async ({ b
 
   // Host creates a room, guest joins it (relay mode skips the internet).
   for (const [p, name] of [[host, 'Alpha'], [guest, 'Bravo']] as const) {
-    await p.click('[data-act=online]');
-    await p.click('[data-lock]');
-    await p.fill('#ol-name', name);
+    await p.click('[data-act=play]');
+    await p.click('[data-mode=duel]');
+    await p.click('[data-act=next]');
+    await p.fill('#mm-name', name);
   }
-  await host.click('[data-act=create]');
-  await guest.click('[data-act=join]');
+  await host.click('[data-play=host]');
+  await host.click('[data-lock]');
+  await guest.click('[data-play=join]');
+  await guest.fill('#mm-code', 'ABCDE'); // relay mode ignores the code
+  await guest.click('[data-act=join-go]');
+  await guest.click('[data-lock]');
 
   /** Steps both games and delivers queued messages, `frames` at a time. */
   const pump = async (frames: number, chunk = 4) => {

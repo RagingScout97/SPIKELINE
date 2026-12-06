@@ -3,6 +3,7 @@
  * binding table (data/controls.ts), plus accumulated mouse deltas per frame.
  */
 import { DEFAULT_BINDINGS, type Action, type Bindings } from '../data/controls';
+import { WheelGate } from '../player/WheelSwitch';
 
 /** A single mousemove bigger than this (px) may be a browser glitch... */
 const SPIKE_MIN_PX = 200;
@@ -25,6 +26,9 @@ export class InputManager {
   /** Mouse buttons currently held (0 = left, 2 = right). */
   private buttons = new Set<number>();
   private buttonsPressed = new Set<number>();
+  /** Wheel steps since the last consumeWheel (+ = wheel down), one per notch. */
+  private wheelSteps = 0;
+  private readonly wheelGate = new WheelGate();
   bindings: Bindings = { ...DEFAULT_BINDINGS };
   /** True while the canvas has pointer lock. */
   locked = false;
@@ -47,6 +51,7 @@ export class InputManager {
     addEventListener('mouseup', this.onMouseUp);
     addEventListener('blur', this.onBlur);
     addEventListener('contextmenu', this.onContext);
+    addEventListener('wheel', this.onWheel, { passive: false });
     document.addEventListener('pointerlockchange', this.onLockChange);
     document.addEventListener('fullscreenchange', this.onFullscreenChange);
   }
@@ -140,6 +145,16 @@ export class InputManager {
     return r;
   }
 
+  /** Returns and clears the wheel steps (+1 per notch down, -1 per notch up). */
+  consumeWheel(): number {
+    const w = this.wheelSteps;
+    this.wheelSteps = 0;
+    return w;
+  }
+
+  /** Simulates a wheel event (used by the automated test hook); goes through the same cooldown gate. */
+  addWheel(deltaY: number, nowMs = performance.now()): void { this.wheelSteps += this.wheelGate.feed(deltaY, nowMs); }
+
   /** Simulates a key (used by the automated test hook). */
   setKey(code: string, on: boolean): void {
     if (on) { if (!this.down.has(code)) this.pressedThisFrame.add(code); this.down.add(code); }
@@ -170,6 +185,7 @@ export class InputManager {
     removeEventListener('mouseup', this.onMouseUp);
     removeEventListener('blur', this.onBlur);
     removeEventListener('contextmenu', this.onContext);
+    removeEventListener('wheel', this.onWheel);
     document.removeEventListener('pointerlockchange', this.onLockChange);
     document.removeEventListener('fullscreenchange', this.onFullscreenChange);
   }
@@ -198,6 +214,12 @@ export class InputManager {
   private onMouseUp = (e: MouseEvent): void => { if (!this.touchMode) this.setButton(e.button, false); };
   private onBlur = (): void => { this.down.clear(); this.buttons.clear(); };
   private onContext = (e: Event): void => { if (this.locked) e.preventDefault(); };
+  /** While playing the wheel only switches weapons: never scrolls or zooms the page (Ctrl+wheel while crouching). */
+  private onWheel = (e: WheelEvent): void => {
+    if (!this.locked || this.touchMode) return;
+    e.preventDefault();
+    this.addWheel(e.deltaY, e.timeStamp || performance.now());
+  };
   private onLockChange = (): void => {
     if (this.touchMode) return;
     const was = this.locked;

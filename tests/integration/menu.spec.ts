@@ -1,0 +1,305 @@
+// New menu UI: every path through PLAY (mode → map → play type → team → agent),
+// training, settings, controls, pause, the online lobby shells (LobbyView) and
+// the scroll-wheel weapon switch. Screenshots: production/qa/evidence/menu-*.png
+// at desktop (1280x720) and phone (844x390 landscape, touch) sizes.
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const build = (query: string): string => `${pathToFileURL(resolve('dist-single/index.html')).href}?${query}`;
+const EVIDENCE = 'production/qa/evidence';
+const PHONE = { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+
+type S = { state: string; mode: string; map: string; weapon: string; agent?: string };
+
+async function open(page: Page, query = 'manual=1'): Promise<string[]> {
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(build(query));
+  await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
+  await page.evaluate(() => localStorage.clear());
+  return errors;
+}
+const state = (page: Page) => page.evaluate(() => window.game!.state as S);
+const step = (page: Page, n: number, draw = true) => page.evaluate(([k, d]) => window.game!.step(k as number, d as boolean), [n, draw] as const);
+const shot = async (page: Page, name: string) => { await step(page, 2); await page.waitForTimeout(350); await page.screenshot({ path: `${EVIDENCE}/menu-${name}.png` }); };
+/** Releases pointer lock (a real player presses Esc; locked, clicks would go to the game). */
+const unlock = (page: Page) => page.evaluate(() => { if (document.pointerLockElement) document.exitPointerLock(); });
+/** Runs fn against window.gameDebug.game (private fields are reachable at runtime). */
+const dbg = <T>(page: Page, fn: string) => page.evaluate(`(g => ${fn})(window.gameDebug.game)`) as Promise<T>;
+
+test('main menu: four entries, keyboard navigation, Esc goes back', async ({ page }) => {
+  const errors = await open(page);
+  await step(page, 20);
+  const items = page.locator('#menu .mm-item');
+  await expect(items).toHaveText([/Play/, /Training/, /Settings/, /Controls/]);
+  await shot(page, 'main-desktop');
+  // Keyboard: arrows move focus, Enter opens, Esc returns.
+  await page.locator('#menu [data-act=play]').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('#menu [data-act=training]')).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#menu [data-mode]')).toHaveCount(4);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#menu [data-act=play]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('PLAY → 5v5 Spike → map → vs bots → team → agent starts a match on the picked map', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = await open(page);
+  await page.click('[data-act=play]');
+  const modes = page.locator('#menu [data-mode]');
+  await expect(modes).toHaveCount(4);
+  await expect(modes.locator('.mc-name')).toHaveText(['5v5 Spike', 'Team Deathmatch', 'Free for All', '1v1 Duel']);
+  await expect(page.locator('[data-mode=spike] .mc-players')).toContainText('10 players');
+  await shot(page, 'modes-desktop');
+
+  await page.click('[data-mode=spike]');
+  await expect(page.locator('#menu [data-map]')).toHaveCount(2); // Foundry + Tidewater (big maps only)
+  await expect(page.locator('[data-map].sel .map-name')).toHaveText('Foundry');
+  await page.click('[data-map=tidewater]');
+  await expect(page.locator('[data-map].sel .map-name')).toHaveText('Tidewater');
+  await step(page, 20);
+  expect((await state(page)).map).toBe('Tidewater'); // backdrop follows the pick
+  await shot(page, 'maps-desktop');
+
+  await page.click('[data-act=next]');
+  await expect(page.locator('#menu [data-play]')).toHaveCount(4);
+  await expect(page.locator('#menu .mm-crumbs')).toContainText('Tidewater');
+  await page.fill('#mm-name', 'Ace');
+  await shot(page, 'playtype-desktop');
+
+  await page.click('[data-play=bots]');
+  await expect(page.locator('#menu [data-team]')).toHaveCount(3);
+  await shot(page, 'team-desktop');
+  // Esc on the agent select goes back to the team screen.
+  await page.click('[data-team=defenders]');
+  await expect(page.locator('#agent-select')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#menu [data-team]')).toHaveCount(3);
+  await page.click('[data-team=auto]');
+  await page.click('[data-agent=mist]');
+  await page.click('[data-lock]');
+  await step(page, 5);
+  const s = await state(page);
+  expect(s).toMatchObject({ state: 'playing', mode: 'match', map: 'Tidewater', agent: 'mist' });
+  expect(await page.evaluate(() => localStorage.getItem('spikeline.name'))).toBe('Ace');
+  expect(errors).toEqual([]);
+});
+
+test('small-map modes: TDM / FFA list the small maps and start vs bots; 1v1 is online only', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = await open(page);
+  const quit = async () => { await unlock(page); await page.evaluate(() => (window as unknown as { gameDebug: { game: { quitToMenu(): void } } }).gameDebug.game.quitToMenu()); };
+  for (const mode of ['tdm', 'ffa'] as const) {
+    await page.click('[data-act=play]');
+    await page.click(`[data-mode=${mode}]`);
+    const maps = page.locator('#menu [data-map] .map-name');
+    await expect(maps).toHaveCount(2); // the small maps, never the 5v5 ones
+    await expect(maps).not.toContainText(['Foundry']);
+    await page.click('#menu [data-map]:nth-child(2)');
+    const picked = (await page.locator('[data-map].sel .map-name').textContent())!;
+    if (mode === 'tdm') await shot(page, 'maps-small-desktop');
+    await page.click('[data-act=next]');
+    await page.click('[data-play=bots]');
+    if (mode === 'tdm') await page.click('[data-team=attackers]');
+    else await expect(page.locator('#menu [data-team]')).toHaveCount(0); // no sides in FFA
+    await page.click('[data-lock]');
+    await step(page, 5);
+    const s = await state(page);
+    expect(s).toMatchObject({ state: 'playing', mode });
+    expect(s.map.toLowerCase().replace(/\s/g, '')).toBe(picked.toLowerCase().replace(/\s/g, ''));
+    await quit();
+    await expect(page.locator('#menu [data-act=play]')).toBeVisible();
+  }
+  // 1v1: Crucible only, and no "vs bots" (there is no 1v1 bot).
+  await page.click('[data-act=play]');
+  await page.click('[data-mode=duel]');
+  await expect(page.locator('#menu [data-map] .map-name')).toHaveText(['Crucible']);
+  await page.click('[data-act=next]');
+  await expect(page.locator('#menu [data-play]')).toHaveCount(3);
+  await expect(page.locator('#menu [data-play=bots]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('online shells: host room lobby with team columns, quick-match search, join validation', async ({ page }) => {
+  const errors = await open(page);
+  // Host Room (TDM): room code + team columns; the network layer drives it through LobbyView.
+  await page.click('[data-act=play]');
+  await page.click('[data-mode=tdm]');
+  await page.click('[data-act=next]');
+  await page.fill('#mm-name', 'Host');
+  await page.click('[data-play=host]');
+  await page.click('[data-lock]');
+  const lobby = page.locator('#lobby-view');
+  await expect(lobby).toBeVisible();
+  await expect(lobby.locator('.lv-col')).toHaveCount(2);
+  await expect(lobby.locator('.lv-p.me')).toContainText('Host');
+  await page.evaluate(() => {
+    const lv = (window as unknown as { gameDebug: { game: { menu: { lobbyView: {
+      setCode(c: string): void; setPlayers(p: unknown[]): void; setStatus(t: string): void; setCanStart(b: boolean): void;
+      onTeamChange: ((t: string) => void) | null; onStart: (() => void) | null; } } } } }).gameDebug.game.menu.lobbyView;
+    lv.setCode('K7QPX');
+    lv.setPlayers([
+      { id: 'me', name: 'Host', team: 'attackers', host: true, ready: true, me: true },
+      { id: 'a', name: 'Raven', team: 'attackers', ready: true },
+      { id: 'b', name: 'Nova', team: 'defenders' },
+      { id: 'c', name: 'Bot Kilo', team: 'defenders', bot: true, ready: true },
+    ]);
+    lv.setStatus('3 players in the room');
+    lv.setCanStart(true);
+    (window as unknown as { __lv: string[] }).__lv = [];
+    lv.onTeamChange = (t) => (window as unknown as { __lv: string[] }).__lv.push(`team:${t}`);
+    lv.onStart = () => (window as unknown as { __lv: string[] }).__lv.push('start');
+  });
+  await expect(page.locator('#lv-code')).toHaveText('K7QPX');
+  await expect(lobby.locator('.lv-col.attackers .lv-p:not(.open)')).toHaveCount(2);
+  await shot(page, 'lobby-room-desktop');
+  await page.click('[data-lv-team=defenders]');
+  await expect(lobby.locator('.lv-col.defenders .lv-p.me')).toHaveCount(1);
+  await page.click('[data-lv=start]');
+  expect(await page.evaluate(() => (window as unknown as { __lv: string[] }).__lv)).toEqual(['team:defenders', 'start']);
+  await page.click('[data-lv=cancel]');
+  await expect(lobby).toBeHidden();
+  await expect(page.locator('#menu [data-play]')).toHaveCount(4);
+  // Without a network layer hooked in, the host's Start plays the same match vs bots.
+  await page.click('[data-play=host]');
+  await page.click('[data-lock]');
+  await page.click('[data-lv=start]');
+  await step(page, 3);
+  expect(await state(page)).toMatchObject({ state: 'playing', mode: 'tdm' });
+  await unlock(page);
+  await page.evaluate(() => (window as unknown as { gameDebug: { game: { quitToMenu(): void } } }).gameDebug.game.quitToMenu());
+  await page.click('[data-act=play]');
+  await page.click('[data-mode=tdm]');
+  await page.click('[data-act=next]');
+
+  // Quick Match (FFA): searching screen with timer, player count and Cancel.
+  await page.click('[data-act=back]');
+  await page.click('[data-act=back]');
+  await page.click('[data-mode=ffa]');
+  await page.click('[data-act=next]');
+  await page.click('[data-play=quick]');
+  await page.click('[data-lock]');
+  await expect(lobby.locator('.lv-search')).toBeVisible();
+  await expect(page.locator('#lv-elapsed')).toHaveText('0:00');
+  await expect(page.locator('#lv-count')).toContainText('1 / 8');
+  await page.waitForTimeout(2200);
+  await expect(page.locator('#lv-elapsed')).not.toHaveText('0:00');
+  await shot(page, 'search-desktop');
+  await page.keyboard.press('Escape');
+  await expect(lobby).toBeHidden();
+
+  // Join Room (1v1): a bad code shows an error; a good one moves on to agent select.
+  await page.click('[data-play=join]');
+  await shot(page, 'join-desktop');
+  await page.click('[data-act=join-go]');
+  await expect(page.locator('.mm-error')).toBeVisible();
+  await page.fill('#mm-code', 'k7qpx');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#agent-select')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#mm-code')).toHaveValue('K7QPX');
+  expect(errors).toEqual([]);
+});
+
+test('training, settings, controls and pause screens', async ({ page }) => {
+  const errors = await open(page);
+  await page.click('[data-act=settings]');
+  await expect(page.locator('select[data-key=wheel]')).toBeVisible();
+  await shot(page, 'settings-desktop');
+  await page.click('[data-act=back]');
+  await page.click('[data-act=controls]');
+  await expect(page.locator('.keys')).toContainText('Wheel');
+  await shot(page, 'controls-desktop');
+  await page.keyboard.press('Escape');
+  await page.click('[data-act=training]');
+  await expect(page.locator('#agent-select')).toBeVisible();
+  await page.click('[data-lock]');
+  await step(page, 10);
+  expect((await state(page)).mode).toBe('training');
+  await unlock(page);
+  await page.evaluate(() => (window as unknown as { gameDebug: { game: { pause(): void } } }).gameDebug.game.pause());
+  await expect(page.locator('#menu [data-act=resume]')).toBeVisible();
+  await shot(page, 'pause-desktop');
+  await page.click('[data-act=settings]');
+  await page.keyboard.press('Escape'); // back to pause, not the main menu
+  await expect(page.locator('#menu [data-act=resume]')).toBeVisible();
+  await page.click('[data-act=resume]');
+  expect((await state(page)).state).toBe('playing');
+  expect(errors).toEqual([]);
+});
+
+test('scroll wheel switches weapons: next / previous, wraps, skips empty, setting inverts or disables', async ({ page }) => {
+  const errors = await open(page, 'manual=1&scene=training');
+  await step(page, 10, false);
+  const weapon = async () => (await state(page)).weapon;
+  const wheel = async (dy: number) => {
+    // One notch each; spaced past the cooldown so each counts.
+    await page.evaluate((d) => { const i = (window as unknown as { gameDebug: { game: { input: { addWheel(d: number, t: number): void } } } }).gameDebug.game.input; const w = window as unknown as { __wt?: number }; w.__wt = (w.__wt ?? 1e6) + 1000; i.addWheel(d, w.__wt); }, dy);
+    await step(page, 2, false);
+  };
+  expect(await weapon()).toBe('rifle');
+  await wheel(100); expect(await weapon()).toBe('pistol');
+  await wheel(100); expect(await weapon()).toBe('knife');
+  await wheel(100); expect(await weapon()).toBe('rifle'); // no spike in training: wraps past the empty slot
+  await wheel(-100); expect(await weapon()).toBe('knife');
+  // A burst inside the cooldown is one switch.
+  await page.evaluate(() => { const i = (window as unknown as { gameDebug: { game: { input: { addWheel(d: number, t: number): void } } } }).gameDebug.game.input; const w = window as unknown as { __wt?: number }; w.__wt = (w.__wt ?? 1e6) + 1000; const t = w.__wt; for (let k = 0; k < 6; k++) i.addWheel(40, t + k * 10); w.__wt = t + 60; });
+  await step(page, 2, false);
+  expect(await weapon()).toBe('rifle');
+  // Inverted / off via the settings the menu writes.
+  const setWheel = (m: string) => page.evaluate((mode) => {
+    const g = (window as unknown as { gameDebug: { game: { menu: { settings: { wheel: string } }; applySettings(s: unknown): void } } }).gameDebug.game;
+    g.menu.settings.wheel = mode; g.applySettings(g.menu.settings);
+  }, m);
+  await setWheel('inverted');
+  await wheel(100); expect(await weapon()).toBe('knife');
+  await setWheel('off');
+  await wheel(100); expect(await weapon()).toBe('knife');
+  expect(errors).toEqual([]);
+});
+
+/** Phone landscape: the same flow by touch. */
+async function phone(browser: Browser): Promise<{ page: Page; close(): Promise<void> }> {
+  const ctx = await browser.newContext(PHONE);
+  const page = await ctx.newPage();
+  return { page, close: () => ctx.close() };
+}
+
+test('phone: menu screens fit and work by touch', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { page, close } = await phone(browser);
+  const errors = await open(page);
+  await step(page, 10);
+  await shot(page, 'main-phone');
+  await page.tap('[data-act=play]');
+  await shot(page, 'modes-phone');
+  await page.tap('[data-mode=spike]');
+  await shot(page, 'maps-phone');
+  await page.tap('[data-act=next]');
+  await shot(page, 'playtype-phone');
+  await page.tap('[data-play=bots]');
+  await shot(page, 'team-phone');
+  await page.tap('[data-act=back]');
+  await page.tap('[data-play=host]');
+  await page.tap('[data-lock]');
+  await expect(page.locator('#lobby-view .lv-col')).toHaveCount(2);
+  await shot(page, 'lobby-room-phone');
+  await page.tap('[data-lv=cancel]');
+  await page.tap('[data-act=back]');
+  await page.tap('[data-act=back]');
+  await page.tap('[data-act=back]');
+  await page.tap('[data-act=settings]');
+  await shot(page, 'settings-phone');
+  await page.tap('[data-act=back]');
+  await page.tap('[data-act=training]');
+  await page.tap('[data-lock]');
+  await step(page, 5);
+  expect((await state(page)).mode).toBe('training');
+  expect(errors).toEqual([]);
+  await close();
+});

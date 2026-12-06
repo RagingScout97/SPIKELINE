@@ -41,7 +41,7 @@ import { MainMenu } from '../ui/MainMenu';
 import { BuyMenu, type ItemState } from '../ui/BuyMenu';
 import { Minimap, type MinimapMarker } from '../ui/Minimap';
 import { AbilityBar, type AbilitySlotView } from '../ui/AbilityBar';
-import { AgentSelect } from '../ui/AgentSelect';
+import type { AgentSelect } from '../ui/AgentSelect';
 import { AbilityView } from '../effects/AbilityView';
 import { ABILITY_SLOTS, type AbilitySlot } from '../abilities/types';
 import { AGENTS } from '../data/agents';
@@ -70,8 +70,6 @@ import { audioContext, params } from '../hook';
 
 export type GameState = 'menu' | 'playing' | 'paused';
 export type GameMode = 'match' | 'training' | 'duel' | 'tdm' | 'ffa';
-/** What the agent select screen leads to. */
-type AgentPurpose = 'match' | 'training' | 'duel';
 
 const TRAINING_PRIMARIES = ['rifle', 'smg', 'sniper', 'shotgun'] as const;
 const DUMMY_KINDS: DummyKind[] = ['static', 'strafe', 'sentry', 'sentry', 'static', 'strafe'];
@@ -140,7 +138,6 @@ export class Game {
   private sandboxAbilities: AbilitySystem | null = null;
   private lobby: OnlineLobby;
   private matchmaking: Matchmaking | null = null;
-  private agentPurpose: AgentPurpose = 'match';
   private uiRoot: HTMLElement;
   private nextId = 1;
   private primaryIdx = 0;
@@ -178,9 +175,7 @@ export class Game {
     this.dmHud = new DeathmatchHUD(uiRoot, () => { if (this.dm) this.startDeathmatch(this.dm.mode, null); }, () => this.quitToMenu());
     this.matchHud.setVisible(false);
     this.menu = new MainMenu(uiRoot, {
-      onPlay: () => this.openAgentSelect('match'),
-      onOnline: () => this.openAgentSelect('duel'),
-      onTraining: () => this.openAgentSelect('training'),
+      onStartMatch: (config) => this.startMatch(config),
       onResume: () => this.resume(),
       onQuitToMenu: () => this.quitToMenu(),
       onSettingsChanged: (s) => this.applySettings(s),
@@ -189,12 +184,12 @@ export class Game {
       (slot) => this.buyAbility(slot as AbilitySlot, true), (slot) => this.buyAbility(slot as AbilitySlot, false));
     this.abilityBar = new AbilityBar(uiRoot);
     this.abilityBar.setVisible(false);
-    this.agentSelect = new AgentSelect(uiRoot, (id) => this.onAgentLocked(id), () => this.menu.show('main'));
+    this.agentSelect = this.menu.agentSelect;
     this.lobby = new OnlineLobby(uiRoot, {
       onQuickMatch: (name) => this.beginMatchmaking('quick', name),
       onCreateRoom: (name) => this.beginMatchmaking('create', name),
       onJoinRoom: (name, code) => this.beginMatchmaking('join', name, code),
-      onCancel: () => { this.cancelMatchmaking(); this.lobby.openLobby(); },
+      onCancel: () => { this.cancelMatchmaking(); this.lobby.show('none'); this.menu.show('playtype'); },
       onBack: () => { this.cancelMatchmaking(); this.lobby.show('none'); this.menu.show('main'); },
       onRematch: () => this.duel?.requestRematch(),
       onLeave: () => this.quitToMenu(),
@@ -298,18 +293,6 @@ export class Game {
   /** The ability system in play (match, training sandbox or duel), if any. */
   get abilities(): AbilitySystem | null { return this.match?.abilities ?? this.dm?.abilities ?? this.sandboxAbilities; }
 
-  private openAgentSelect(purpose: AgentPurpose): void {
-    this.agentPurpose = purpose;
-    this.menu.show('none');
-    this.agentSelect.show(true);
-  }
-
-  private onAgentLocked(id: string): void {
-    this.agentId = id;
-    if (this.agentPurpose === 'duel') { this.agentSelect.show(false); this.lobby.openLobby(params.get('join') ?? undefined); }
-    else this.play(this.agentPurpose, id);
-  }
-
   private createCombatant(name: string, team: TeamId, isPlayer: boolean): Combatant {
     const c = new Combatant(this.nextId++, name, team, isPlayer, GAME.maxHealth);
     this.combatants.push(c);
@@ -408,7 +391,9 @@ export class Game {
         break;
       case 'duel':
         this.menu.show('none');
-        this.lobby.openLobby(config.online?.code ?? params.get('join') ?? undefined);
+        // The menu already picked quick / host / join: go straight to matchmaking.
+        if (config.online) this.beginMatchmaking(config.online.role === 'host' ? 'create' : config.online.role, this.lobby.name, config.online.code ?? '');
+        else this.lobby.openLobby(params.get('join') ?? undefined);
         break;
     }
   }
@@ -587,6 +572,7 @@ export class Game {
     for (const v of this.slotViews) v.key = this.slotKey(v.def.slot);
     this.sm.setQuality(GRAPHICS[s.graphics]);
     this.input.fullscreen = s.fullscreen && !this.manual;
+    this.controller.wheelMode = s.wheel;
     this.controller.sensitivity = s.sensitivity;
     this.sm.setBaseFov(s.fov);
     this.snapshot.fovDeg = s.fov;

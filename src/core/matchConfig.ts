@@ -19,6 +19,8 @@ export interface MatchConfig {
   mode: GameMode;
   mapId: string;
   agentId?: string;
+  /** Offline team modes: the side the player asked for (online uses online.team). */
+  team?: TeamChoice;
   /** absent = offline vs bots */
   online?: OnlineConfig;
 }

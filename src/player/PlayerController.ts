@@ -13,6 +13,8 @@ import { GAME } from '../data/game';
 import { MOVEMENT } from '../data/movement';
 import type { WeaponSlot } from '../data/weapons';
 import { clamp, damp } from '../utils/math';
+import { cycleSlot, wheelDirection } from './WheelSwitch';
+import type { WheelMode } from '../data/controls';
 
 const SLOT_ACTIONS: [Parameters<InputManager['pressed']>[0], WeaponSlot][] = [
   ['slotPrimary', 'primary'], ['slotSecondary', 'secondary'], ['slotMelee', 'melee'], ['slotSpike', 'spike'],
@@ -33,6 +35,8 @@ export class PlayerController {
   moveLocked = false;
   /** Outside the live round weapons cannot fire. */
   fireLocked = false;
+  /** Scroll-wheel weapon switching setting. */
+  wheelMode: WheelMode = 'normal';
   private recoilPitch = 0;
   private recoilYaw = 0;
   private stepDist = 0;
@@ -45,6 +49,8 @@ export class PlayerController {
   update(c: Combatant, dt: number, muzzle: () => { x: number; y: number; z: number }): void {
     this.firedThisFrame = false;
     const mouse = this.input.consumeMouse();
+    // Always drain the wheel so notches scrolled in a menu never fire later.
+    const wheel = this.input.consumeWheel();
     this.lookDX = mouse.dx; this.lookDY = mouse.dy;
     if (!c.alive) { c.ads = false; this.adsBlend = 0; return; }
 
@@ -60,12 +66,16 @@ export class PlayerController {
 
     // ---- Weapon switching / reload.
     if (active) {
-      for (const [action, slot] of SLOT_ACTIONS) {
-        if (this.input.pressed(action) && c.loadout[slot] && c.activeSlot !== slot) {
-          c.activeSlot = slot;
-          c.loadout[slot]!.equip();
-          this.bus.emit('weaponSwitch', { id: c.id, weaponId: c.loadout[slot]!.def.id });
-        }
+      let target: WeaponSlot | null = null;
+      for (const [action, slot] of SLOT_ACTIONS) if (this.input.pressed(action) && c.loadout[slot]) target = slot;
+      // Wheel: not while scoped in, so the wheel never fights the zoom.
+      const scoped = !!w?.def.ads.scoped && this.adsBlend > 0.5;
+      const dir = scoped ? 0 : wheelDirection(wheel, this.wheelMode);
+      if (!target && dir) target = cycleSlot(c.activeSlot, s => !!c.loadout[s], dir);
+      if (target && c.activeSlot !== target) {
+        c.activeSlot = target;
+        c.loadout[target]!.equip();
+        this.bus.emit('weaponSwitch', { id: c.id, weaponId: c.loadout[target]!.def.id });
       }
       if (this.input.pressed('reload') && w?.startReload()) this.bus.emit('reloadStart', { id: c.id, weaponId: w.def.id, time: w.def.reloadTime });
     }

@@ -50,11 +50,13 @@ test('pick Tidewater on the main menu, it persists, and a 5v5 round plays on it'
   await page.reload();
   await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
   await step(page, 2, true);
-  // Default is Foundry.
-  await expect(page.locator('.map-chip.sel')).toHaveText('Foundry');
+  // Default is Foundry (PLAY → 5v5 Spike → map picker).
+  await page.locator('[data-act="play"]').click();
+  await page.locator('[data-mode="spike"]').click();
+  await expect(page.locator('[data-map].sel .map-name')).toHaveText('Foundry');
   expect((await state(page)).map).toBe('Foundry');
   await page.locator('[data-map="tidewater"]').click();
-  await expect(page.locator('.map-chip.sel')).toHaveText('Tidewater');
+  await expect(page.locator('[data-map].sel .map-name')).toHaveText('Tidewater');
   await step(page, 30, true);
   expect((await state(page)).map).toBe('Tidewater'); // menu backdrop switched
   await page.screenshot({ path: `${EVIDENCE}/map2-menu.png` });
@@ -63,14 +65,18 @@ test('pick Tidewater on the main menu, it persists, and a 5v5 round plays on it'
   await page.reload();
   await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
   await step(page, 2, true);
-  await expect(page.locator('.map-chip.sel')).toHaveText('Tidewater');
+  await page.locator('[data-act="play"]').click();
+  await page.locator('[data-mode="spike"]').click();
+  await expect(page.locator('[data-map].sel .map-name')).toHaveText('Tidewater');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('blockfront.settings.v1') ?? '{}').map)).toBe('tidewater');
 
   // Play: agent select → lock in → match on Tidewater.
   errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.locator('[data-act="play"]').click();
+  await page.locator('[data-act="next"]').click();
+  await page.locator('[data-play="bots"]').click();
+  await page.locator('[data-team="auto"]').click();
   await expect(page.locator('#agent-select')).toBeVisible();
   await page.locator('[data-lock]').click();
   await step(page, 30, true);

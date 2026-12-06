@@ -117,3 +117,14 @@ export function actionLabel(b: Bindings, action: Action): string {
   const labels = keys.map(keyLabel).filter(l => !(l.startsWith('R-') && keys.map(keyLabel).includes(l.slice(2))));
   return labels.join(' / ');
 }
+
+/** Scroll-wheel weapon switching (see player/WheelSwitch.ts). */
+export const WHEEL_SWITCH = {
+  /** Minimum time between two switches, so one wheel notch (or a trackpad flick) = one switch. */
+  cooldownMs: 140,
+  /** Ignore tiny trackpad jitter below this |deltaY| (pixels). */
+  minDelta: 1,
+} as const;
+
+/** Wheel switch setting: down = next slot, inverted (down = previous) or disabled. */
+export type WheelMode = 'normal' | 'inverted' | 'off';
