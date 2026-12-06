@@ -370,7 +370,6 @@ export const TIDEWATER: MapDef = {
     { text: 'A', position: [43, 5, 21], color: '#ffd35c', size: 3 },
     { text: 'B', position: [-39, 5, 3], color: '#9be37a', size: 3 },
     { text: 'PLAZA', position: [-9, 4, -14], color: '#fff1d6', size: 2 },
-    { text: 'TERRACE', position: [0, 6.2, -8], color: '#fff1d6', size: 1.8 },
     { text: 'MID STEPS', position: [0, 4, 24], color: '#fff1d6' },
     { text: 'A QUAY', position: [51, 4.5, -24], color: '#ffd35c' },
     { text: 'WAREHOUSE', position: [24, 3.6, -7], color: '#ffd35c', size: 1.6 },
