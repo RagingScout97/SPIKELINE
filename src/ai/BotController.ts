@@ -6,9 +6,13 @@
  * States
  *   IDLE        — dead, buy phase or round over: no movement, no shooting.
  *   MOVE        — follow the nav path to the director's plan position.            (moving)
- *   HOLD        — at the plan position (or in cover): stand and watch an angle.
+ *   HOLD        — at the plan position (or in cover): watch an angle, shifting now
+ *                 and then between the plan's nearby alternative points, scanning
+ *                 around the angle and repositioning toward sounds / reveals.
  *   INVESTIGATE — walk to a heard / last-seen enemy position.                     (moving)
- *   ENGAGE      — fight a visible (or just-lost) enemy: aim, burst, strafe.
+ *   ENGAGE      — fight a visible (or just-lost) enemy: aim, burst, strafe. Each
+ *                 engagement rolls a peek style (stand / crouch / strafe-shoot);
+ *                 a target that just broke sight may get a jump-peek.
  *   SEEK_COVER  — low HP while fighting: run to a node out of the enemy's sight. (moving)
  *   PLANT       — spike carrier inside the site: stand still holding interact.
  *   DEFUSE      — defender at the planted spike: stand still holding interact.
@@ -31,6 +35,9 @@
  *   MOVE/HOLD  → INVESTIGATE  heard an enemy within investigateRange and the plan is aggressive
  *   HOLD       → MOVE         plan changed / pushed off the spot / plan is plant/defuse
  *
+ * Bodies: after moving, a bot steps itself out of any character it overlaps
+ * (world-collision checked), and veers right when someone is head-on in its way.
+ *
  * Set `BOTS.debug` (or `controller.debug`) to log transitions.
  */
 import type { BotContext } from './BotTypes';
@@ -44,6 +51,9 @@ import { MOVEMENT } from '../data/movement';
 import type { WeaponSlot } from '../data/weapons';
 import { clamp, damp, wrapAngle, type V3 } from '../utils/math';
 
+/** Peek style rolled per engagement. */
+export type PeekStyle = 'stand' | 'crouch' | 'strafe';
+
 export type BotState = 'IDLE' | 'MOVE' | 'HOLD' | 'INVESTIGATE' | 'ENGAGE' | 'SEEK_COVER' | 'PLANT' | 'DEFUSE';
 
 /** States in which the bot is expected to be travelling (used by stuck checks/tests). */
@@ -53,6 +63,9 @@ const v = (): V3 => ({ x: 0, y: 0, z: 0 });
 const tmpEye = v();
 const tmpPt = v();
 const tmpPt2 = v();
+const tmpPt3 = v();
+/** Push-out directions tried (radians from the separation axis) when the direct one is blocked. */
+const PUSH_ANGLES = [0, 0.6, -0.6, 1.2, -1.2, 1.57, -1.57];
 
 export class BotController {
   /** Log state transitions (in addition to the global BOTS.debug). */
@@ -80,6 +93,7 @@ export class BotController {
   private readonly alertPos = v();
   private alertTime = -99;
   private alertEnemy = false;
+  private lastHitTime = -99;
 
   // ---- aim
   private reactionLeft = 0;
@@ -100,6 +114,22 @@ export class BotController {
   private firedLastTick = false;
   private strafeDir = 1;
   private strafeLeft = 0;
+  private strafeFlipped = false;
+
+  // ---- peeking
+  private peekStyle: PeekStyle = 'stand';
+  private crouchUsed = 0;
+  private jumpPeeks = 0;
+  private lastJump = -99;
+  private peekRolled = false;
+  private jumpPeekWanted = false;
+
+  // ---- holding
+  private readonly holdTarget = v();
+  private holdAlt = -1;
+  private holdShiftLeft = 0;
+  private holdReactAt = -99;
+  private holdReactAlert = -99;
 
   // ---- navigation
   private path: V3[] = [];
@@ -143,6 +173,7 @@ export class BotController {
     this.unsub.push(ctx.bus.on('hit', (e) => {
       if (e.victimId !== c.id || e.attackerId < 0) return;
       const src = this.byId(e.attackerId);
+      this.lastHitTime = this.time;
       if (src && src.alive) { src.eye(tmpPt); this.setAlert(tmpPt, true); }
     }));
   }
@@ -155,6 +186,8 @@ export class BotController {
   get targetInSight(): boolean { return this.targetVisible && !!this.target?.alive; }
   /** Last position an enemy was seen at, or null if none this round. */
   get lastEnemyPos(): V3 | null { return this.target ? this.lastSeenPos : null; }
+  /** Peek style of the current / last engagement (debug, tests). */
+  get peek(): PeekStyle { return this.peekStyle; }
   /** Remaining path points (debug overlays; do not mutate). */
   get debugPath(): readonly V3[] { return this.path.slice(this.pathIdx); }
 
@@ -168,6 +201,7 @@ export class BotController {
     this.hasPath = false; this.path = []; this.pathIdx = 0; this.planVersion = -1;
     this.stuckLevel = 0; this.unstickLeft = 0; this.coverUntil = -99; this.lastCoverSearch = -99;
     this.burstLeft = 0; this.burstPause = 0; this.adsHeld = 0;
+    this.jumpPeeks = 0; this.lastJump = -99; this.holdReactAt = -99; this.holdReactAlert = -99;
     this.c.interact = false; this.c.ads = false;
     this.selectBestWeapon(true);
   }
@@ -236,6 +270,9 @@ export class BotController {
     // Blind bots see nothing; nearsighted bots only see close range.
     const visionRange = c.status.visionRange(BOTS.visionRange, BOTS.nearsightRange);
     let best: Combatant | null = null, bestScore = Infinity, bestHeadOnly = false;
+    // Travelling (not holding, not hunting, not under fire): long sightings are called
+    // out to the team but not fought — no stopping mid-route for 60 m coin flips.
+    const transit = this._state === 'MOVE' && !this.plan().aggressive && this.time - this.lastHitTime > BOTS.transitHitMemory;
     for (const e of this.ctx.combatants()) {
       if (!e.alive || e.team === c.team) continue;
       const dx = e.pos.x - c.pos.x, dz = e.pos.z - c.pos.z;
@@ -253,6 +290,7 @@ export class BotController {
         headOnly = visible;
       }
       if (!visible) continue;
+      if (transit && dist > BOTS.transitEngageRange && e !== this.target) { this.director.reportEnemy(e.id, e.pos, true); continue; }
       const score = dist - (e === this.target ? 6 : 0);
       if (score < bestScore) { bestScore = score; best = e; bestHeadOnly = headOnly; }
     }
@@ -288,6 +326,9 @@ export class BotController {
       this.errMult = 1;
       this.aimHead = rng() < BOTS.headAimChance;
       this.settleLeft = this.burstDef().settleTime;
+      const roll = rng(), P = BOTS.peek;
+      this.peekStyle = roll < P.crouchChance ? 'crouch' : roll < P.crouchChance + P.strafeShootChance ? 'strafe' : 'stand';
+      this.crouchUsed = 0; this.jumpPeeks = 0;
     } else {
       this.reactionLeft = Math.max(this.reactionLeft, BOTS.reacquireReaction);
       this.errMult = Math.min(1, this.errMult + 0.3);
@@ -305,7 +346,14 @@ export class BotController {
     this.stuckLeft = BOTS.stuckWindow; this.stuckLevel = 0;
     this.stuckAnchor.x = this.c.pos.x; this.stuckAnchor.y = this.c.pos.y; this.stuckAnchor.z = this.c.pos.z;
     if (s !== 'ENGAGE' && s !== 'SEEK_COVER') this.c.ads = false;
+    if (s === 'HOLD') {
+      this.holdTarget.x = this.c.pos.x; this.holdTarget.y = this.c.pos.y; this.holdTarget.z = this.c.pos.z;
+      this.holdAlt = -1;
+      this.holdShiftLeft = this.rollHoldShift();
+    }
   }
+
+  private rollHoldShift(): number { return BOTS.holdShiftMin + this.ctx.rng() * (BOTS.holdShiftMax - BOTS.holdShiftMin); }
 
   private plan(): BotPlan { return this.director.planFor(this.c); }
 
@@ -369,7 +417,7 @@ export class BotController {
         if (this.time < this.coverUntil) break;
         if (plan.aggressive && heard) { this.startInvestigate(); break; }
         if (plan.version !== this.planVersion || plan.kind === 'plant' || plan.kind === 'defuse' ||
-          Math.hypot(plan.pos.x - c.pos.x, plan.pos.z - c.pos.z) > BOTS.holdLeash) this.setState('MOVE');
+          Math.hypot(plan.pos.x - c.pos.x, plan.pos.z - c.pos.z) > BOTS.holdLeash + (plan.alts.length ? BOTS.holdAltOffset : 0)) this.setState('MOVE');
         break;
       default:
         break;
@@ -419,11 +467,13 @@ export class BotController {
         return false;
       }
       case 'HOLD': {
+        const intel = this.director.recentIntel(BOTS.holdIntelAge);
         const look = this.alertFresh() ? this.alertPos
           : this.time - this.lastSeenTime < BOTS.targetMemory * 2 ? this.eyeAt(this.lastSeenPos, tmpPt2)
-            : this.director.recentSighting(1.5) && this.distTo(this.director.recentSighting(1.5)!) < 30 ? this.eyeAt(this.director.recentSighting(1.5)!, tmpPt2)
-              : plan.look;
+            : intel && this.distTo(intel) < BOTS.holdIntelRange ? this.eyeAt(intel, tmpPt2)
+              : plan.look ? this.scanAround(plan.look, tmpPt2) : null;
         if (look) this.lookAt(look, dt, BOTS.lookSmoothing, BOTS.lookTurnSpeed);
+        if (this.time >= this.coverUntil) this.holdShift(dt, plan, intel);
         this.maybeReload();
         this.separate();
         return false;
@@ -444,6 +494,61 @@ export class BotController {
   }
 
   private alertFresh(): boolean { return this.time - this.alertTime < BOTS.alertMemory; }
+
+  /** The held angle swept slowly left/right around `look` (idle scanning, not a frozen stare). */
+  private scanAround(look: V3, out: V3): V3 {
+    const c = this.c;
+    const dx = look.x - c.pos.x, dz = look.z - c.pos.z;
+    const a = Math.sin((this.time + c.id * 1.7) * (Math.PI * 2) / BOTS.holdScanPeriod) * BOTS.holdScanAngle;
+    const cs = Math.cos(a), sn = Math.sin(a);
+    out.x = c.pos.x + dx * cs - dz * sn; out.z = c.pos.z + dx * sn + dz * cs; out.y = look.y;
+    return out;
+  }
+
+  /**
+   * Holding: every few seconds shift to another of the plan's alternative points
+   * (or back to the main one); on a new sound / reveal, move to the point with the
+   * best view of it. Walks (silent) between points.
+   */
+  private holdShift(dt: number, plan: BotPlan, intel: V3 | null): void {
+    const alts = plan.alts;
+    if (plan.kind !== 'hold') return;
+    const rng = this.ctx.rng;
+    // React to fresh intel (a sound / reveal / team sighting), at most once per cooldown.
+    const alertNew = this.alertEnemy && this.alertTime > this.holdReactAlert && this.alertFresh();
+    const src = alertNew ? this.alertPos : intel;
+    if (alts.length && src && this.time - this.holdReactAt > BOTS.holdReactCooldown) {
+      this.holdReactAt = this.time; this.holdReactAlert = this.alertTime;
+      tmpPt3.x = src.x; tmpPt3.z = src.z; tmpPt3.y = alertNew ? src.y : src.y + MOVEMENT.standEye;
+      // Current point first (no needless move), then the main spot, then the alts.
+      let pick = -2;
+      for (let i = -2; i < alts.length && pick === -2; i++) {
+        const k = i === -2 ? this.holdAlt : i;
+        if (i !== -2 && k === this.holdAlt) continue;
+        const p = k < 0 ? plan.pos : alts[k];
+        if (this.ctx.canSee(this.eyeAt(p, tmpPt2), tmpPt3)) pick = k;
+      }
+      if (pick !== -2 && pick !== this.holdAlt) { this.holdAlt = pick; this.holdShiftLeft = this.rollHoldShift(); }
+    } else {
+      this.holdShiftLeft -= dt;
+      if (this.holdShiftLeft <= 0) {
+        this.holdShiftLeft = this.rollHoldShift();
+        if (alts.length) {
+          const k = Math.floor(rng() * alts.length) % alts.length;
+          this.holdAlt = this.holdAlt === -1 ? k : -1;
+        }
+      }
+    }
+    const p = this.holdAlt >= 0 && this.holdAlt < alts.length ? alts[this.holdAlt] : plan.pos;
+    this.holdTarget.x = p.x; this.holdTarget.y = p.y; this.holdTarget.z = p.z;
+    const dx = p.x - this.c.pos.x, dz = p.z - this.c.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d > (alts.length ? 0.25 : BOTS.arriveRadius)) {
+      const sp = clamp(d / 1.2, 0.3, 1);
+      this.mx = (dx / d) * sp; this.mz = (dz / d) * sp;
+      this.intent.walk = true;
+    }
+  }
   private distTo(p: V3): number { return Math.hypot(p.x - this.c.pos.x, p.z - this.c.pos.z); }
   private eyeAt(p: V3, out: V3): V3 { out.x = p.x; out.y = p.y + MOVEMENT.standEye; out.z = p.z; return out; }
 
@@ -494,21 +599,50 @@ export class BotController {
       if (this.strafeLeft <= 0 || (speed < 0.3 && this.stateTime > 0.3 && this.strafeLeft < BOTS.strafeMin * 0.5)) {
         this.strafeLeft = BOTS.strafeMin + this.ctx.rng() * (BOTS.strafeMax - BOTS.strafeMin);
         this.strafeDir = -this.strafeDir;
+        this.strafeFlipped = true;
       }
       const sx = -tz * this.strafeDir, sz = tx * this.strafeDir;
+      const P = BOTS.peek;
+      if (visible) { this.peekRolled = false; this.jumpPeekWanted = false; }
+      const crouchPeek = this.peekStyle === 'crouch' && dist >= P.crouchMinRange && this.crouchUsed < P.crouchMaxTime;
+      const strafeShoot = this.peekStyle === 'strafe' && bd.stopToShoot && dist <= P.strafeShootMaxRange;
       if (reloading) {
         // Back off while reloading.
         this.mx = sx * 0.6 - tx * 0.8; this.mz = sz * 0.6 - tz * 0.8;
       } else if (!visible) {
-        // Lost sight: hold the angle (stop) — the state machine decides whether to chase.
+        // Lost sight: hold the angle, or jump-peek out sideways (rolled once per loss,
+        // limited per engagement and by a cooldown). The state machine decides whether to chase.
+        const since = this.time - this.lastSeenTime;
+        if (!this.peekRolled && since >= P.jumpPeekDelay && since < BOTS.chaseDelay) {
+          this.peekRolled = true;
+          this.jumpPeekWanted = this.jumpPeeks < P.maxJumpPeeks && this.time - this.lastJump > P.jumpPeekCooldown &&
+            this.ctx.rng() < P.jumpPeekChance;
+        }
+        if (this.jumpPeekWanted && since < BOTS.chaseDelay) {
+          this.mx = sx; this.mz = sz;
+          if (c.mover.body.grounded && this.tryJump()) { this.jumpPeeks++; this.jumpPeekWanted = false; }
+        }
       } else if (bd.pushRange > 0 && dist > bd.pushRange) {
         this.mx = tx + sx * 0.4; this.mz = tz + sz * 0.4;
+      } else if (crouchPeek) {
+        // Crouch-peek: crouch and stand still while firing, small strafes between bursts.
+        this.intent.crouch = true;
+        this.crouchUsed += dt;
+        if (this.burstPause > 0.12) { this.mx = sx * 0.6; this.mz = sz * 0.6; }
+      } else if (strafeShoot) {
+        // Strafe-shoot: keep walking side to side while firing (accuracy of a walk).
+        this.mx = sx; this.mz = sz;
+        this.intent.walk = true;
       } else if (bd.stopToShoot && dist > BOTS.rifleRunGunRange) {
         // Peek-strafe between bursts, stop to shoot.
         if (this.burstPause > 0.08 || this.reactionLeft > 0.12) { this.mx = sx; this.mz = sz; }
       } else {
         this.mx = sx; this.mz = sz;
       }
+      // Run-and-gun weapons hop now and then on a strafe flip at close range.
+      if (visible && !reloading && !bd.stopToShoot && dist < P.closeJumpRange && this.strafeFlipped &&
+        this.ctx.rng() < P.closeJumpChance) this.tryJump();
+      this.strafeFlipped = false;
       const len = Math.hypot(this.mx, this.mz);
       if (len > 1) { this.mx /= len; this.mz /= len; }
       if (c.ads && w) this.intent.walk = false;
@@ -517,7 +651,8 @@ export class BotController {
     // Trigger decision.
     if (!visible || !w || reloading || w.equipLeft > 0 || this.reactionLeft > 0 || this.settleLeft > 0) return false;
     if (this.burstPause > 0) return false;
-    if (bd.stopToShoot && dist > BOTS.rifleRunGunRange && speed > BOTS.counterStrafeSpeed) return false;
+    const maxShootSpeed = this.peekStyle === 'strafe' && dist <= BOTS.peek.strafeShootMaxRange ? MOVEMENT.walkSpeed + 0.3 : BOTS.counterStrafeSpeed;
+    if (bd.stopToShoot && dist > BOTS.rifleRunGunRange && speed > maxShootSpeed) return false;
     if (cat === 'sniper' && this.adsHeld < (w.def.ads.time ?? 0)) return false;
     if (w.isMelee && dist > w.def.range) return false;
     // Crosshair close enough to the intended point?
@@ -528,6 +663,14 @@ export class BotController {
     const cos = (fx * ax + fy * ay + fz * az) / al;
     const tol = Math.min(BOTS.fireToleranceMaxAngle, Math.atan(BOTS.fireTolerance / al));
     return Math.acos(clamp(cos, -1, 1)) <= tol;
+  }
+
+  /** Jumps if the cooldown allows (shared by jump-peeks and close-range hops). */
+  private tryJump(): boolean {
+    if (this.time - this.lastJump < BOTS.peek.jumpPeekCooldown || this.intent.crouch || this.c.mover.crouching) return false;
+    this.intent.jump = true;
+    this.lastJump = this.time;
+    return true;
   }
 
   private burstDef(): BurstDef {
@@ -612,8 +755,33 @@ export class BotController {
     // Slow down for the final approach so we stop on the spot (plant/defuse need ≤ 0.6 m/s).
     const sp = final ? clamp(d / 1.2, 0.25, 1) : 1;
     this.mx = dx * sp; this.mz = dz * sp;
+    this.avoid(dx, dz);
     this.separate();
     this.handleStuck(dt);
+  }
+
+  /**
+   * Head-on avoidance: someone (any team) standing or walking in our way within
+   * avoidRange makes us veer to our right (both parties veering right pass each
+   * other in a doorway instead of shoving).
+   */
+  private avoid(dx: number, dz: number): void {
+    const c = this.c;
+    let steer = 0;
+    for (const o of this.ctx.combatants()) {
+      if (o === c || !o.alive) continue;
+      const rx = o.pos.x - c.pos.x, rz = o.pos.z - c.pos.z;
+      const d = Math.hypot(rx, rz);
+      if (d >= BOTS.avoidRange || d < 1e-3 || Math.abs(o.pos.y - c.pos.y) > 1.5) continue;
+      const ahead = (rx * dx + rz * dz) / d;
+      if (ahead < 0.7) continue;
+      steer = Math.max(steer, (BOTS.avoidRange - d) / BOTS.avoidRange);
+    }
+    if (steer <= 0) return;
+    const k = steer * BOTS.avoidWeight;
+    this.mx += -dz * k; this.mz += dx * k;
+    const len = Math.hypot(this.mx, this.mz);
+    if (len > 1) { this.mx /= len; this.mz /= len; }
   }
 
   /** Push away from teammates standing on top of us (bots have no body collision). */
@@ -636,6 +804,45 @@ export class BotController {
     this.mx += sx * k; this.mz += sz * k;
     const len = Math.hypot(this.mx, this.mz);
     if (len > 1) { this.mx /= len; this.mz /= len; }
+  }
+
+  /**
+   * Steps this bot out of any living character it overlaps (bodies at least
+   * `bodySeparation` apart). The direct push-out is tried first, then rotated
+   * directions, each checked against the world (no wall clipping, no stepping
+   * off ledges), so bots never get wedged into geometry in doorways.
+   */
+  private resolveOverlap(): void {
+    const c = this.c, p = c.pos, minD = BOTS.bodySeparation, body = c.mover.body;
+    for (const o of this.ctx.combatants()) {
+      if (o === c || !o.alive) continue;
+      if (Math.abs(o.pos.y - p.y) >= Math.min(body.height, o.mover.body.height) - 0.05) continue; // one above the other
+      let nx = p.x - o.pos.x, nz = p.z - o.pos.z;
+      const d = Math.hypot(nx, nz);
+      if (d >= minD - 1e-3) continue;
+      if (d < 1e-4) { const a = c.id * 2.399; nx = Math.cos(a); nz = Math.sin(a); } else { nx /= d; nz /= d; }
+      for (const ang of PUSH_ANGLES) {
+        const cs = Math.cos(ang), sn = Math.sin(ang);
+        const ux = nx * cs - nz * sn, uz = nx * sn + nz * cs;
+        tmpPt3.x = o.pos.x + ux * (minD + 0.005); tmpPt3.z = o.pos.z + uz * (minD + 0.005); tmpPt3.y = p.y + 0.02;
+        if (Math.hypot(tmpPt3.x - p.x, tmpPt3.z - p.z) > minD) continue; // too far to jump in one tick
+        if (this.ctx.world.overlapsAt(tmpPt3, body.radius, body.height - 0.04)) continue;
+        if (body.grounded && this.ctx.world.groundBelow(tmpPt3, body.radius * 0.5, 0.5, 0.05) === null) continue;
+        if (this.crowdedAt(tmpPt3, o)) continue;
+        p.x = tmpPt3.x; p.z = tmpPt3.z;
+        break;
+      }
+    }
+  }
+
+  /** True when another living character (besides `skip`) is closer than bodySeparation to `q`. */
+  private crowdedAt(q: V3, skip: Combatant): boolean {
+    for (const o of this.ctx.combatants()) {
+      if (o === this.c || o === skip || !o.alive) continue;
+      if (Math.abs(o.pos.y - this.c.pos.y) >= 1.7) continue;
+      if (Math.hypot(o.pos.x - q.x, o.pos.z - q.z) < BOTS.bodySeparation) return true;
+    }
+    return false;
   }
 
   /** Detects lack of progress while trying to move: jump/sidestep, then repath, then detour. */
@@ -785,6 +992,7 @@ export class BotController {
     mult *= c.status.speedMult();
     const m = c.mover;
     stepMover(m, i, this.ctx.world, dt, mult);
+    if (c.alive) this.resolveOverlap();
     if (m.justJumped) this.ctx.bus.emit('jump', { id: c.id });
     if (m.justLanded) this.ctx.bus.emit('land', { id: c.id, speed: 0 });
     const hs = horizontalSpeed(m);

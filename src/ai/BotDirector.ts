@@ -3,15 +3,27 @@
  * (`BotPlan`) per bot; BotControllers follow the plan and handle the moment-to-moment
  * fighting themselves. Pure logic — no three.js, no DOM.
  *
- * Attackers: pick a site per round (seeded), send a main group with the spike
- * carrier down the site's main lane and 1–2 lurkers through the mid connector,
- * stage out of sight of the site, execute together (carrier slightly behind),
- * then hold post-plant spots watching the spike. A dropped spike is fetched by
- * the nearest attacker.
+ * Attackers: pick a site and a round plan per round (seeded, weights in
+ * BOT_TACTICS.planWeights):
+ *   default — main group (with the carrier) down the site's main lane, one lurker
+ *             staged on another site's lane (silent, cuts rotations, joins late),
+ *             a slow execute after a random extra delay;
+ *   rush    — everyone down the main lane, no staging;
+ *   split   — main group + a flank group through the site's connector lane,
+ *             staged out of sight, executing together.
+ * After the execute the carrier plants (slightly behind the entry), then everyone
+ * holds post-plant spots watching the spike. A dropped spike is fetched by the
+ * nearest attacker (sticky until picked up). A man advantage executes at once.
  *
- * Defenders: 2 hold A, 2 hold B, 1 holds mid (angles on the entrances). When
- * reports (sightings / footsteps / plant sound) heat one site up, the others
- * rotate there. After a plant everyone retakes; the nearest bot defuses.
+ * Defenders: one anchor per site (on its main entrance), a mid / rotator, then
+ * supports on each site's connector. Holds come with a few nearby alternative
+ * points (`BotPlan.alts`) the controller shifts between. When reports (sightings /
+ * footsteps / reveals / plant sound) heat one site up, the rotator and the cold
+ * site's support rotate there (the anchor only on strong evidence). After a plant:
+ * retake (group up, nearest bot defuses), or save when outnumbered / out of time.
+ *
+ * Everything is derived from MapDef sites + nav tags (choke, mid, cover,
+ * platform, site<ID>, attackerSpawn, defenderSpawn), so it works on any map.
  *
  * Game usage: one director per side, `onRoundStart(round)` after spawning and
  * resetting the spike, `update(dt)` every frame before the controllers.
@@ -21,7 +33,7 @@ import type { BotNavigation } from './BotNavigation';
 import type { Combatant } from '../entities/Combatant';
 import type { TeamId } from '../data/teams';
 import type { MapSiteDef } from '../map/MapTypes';
-import { BOT_TACTICS as T } from '../data/bots';
+import { BOTS, BOT_TACTICS as T } from '../data/bots';
 import { RULES } from '../data/rules';
 import { MOVEMENT } from '../data/movement';
 import type { V3 } from '../utils/math';
@@ -42,12 +54,29 @@ export interface BotPlan {
   walk: boolean;
   /** Bumped whenever kind or position changes noticeably (controllers re-path). */
   version: number;
+  /** Nearby alternative hold points (walkable, same view) to shift between while holding. */
+  alts: readonly V3[];
 }
 
 /** Director stage, for debugging / HUD. */
-export type DirectorStage = 'idle' | 'approach' | 'execute' | 'postPlant' | 'setup' | 'rotate' | 'retake';
+export type DirectorStage = 'idle' | 'approach' | 'execute' | 'postPlant' | 'setup' | 'rotate' | 'retake' | 'save';
+
+/** Attackers' round plan. */
+export type AttackStrategy = 'default' | 'rush' | 'split';
+
+/** Per-side knowledge shared with ability AI (BotSituation) and used for team decisions. */
+export interface TeamState {
+  alliesAlive: number;
+  /** Enemies known to be alive (the scoreboard shows who is dead). */
+  enemiesAlive: number;
+  spikeDropped: boolean;
+}
 
 type Lane = 'main' | 'flank' | 'rotate';
+type SiteId = 'A' | 'B';
+/** entry/flank/lurk = attackers; anchor/support/rotator = defenders. */
+export type RoleKind = 'entry' | 'flank' | 'lurk' | 'anchor' | 'support' | 'rotator';
+interface Role { lane: Lane; slot: number; site: SiteId | 'mid'; kind: RoleKind }
 
 interface LaneInfo {
   kind: Lane;
@@ -56,10 +85,10 @@ interface LaneInfo {
   path: readonly number[];
 }
 
-interface HoldSpot { node: number; pos: V3; look: V3; score: number }
+interface HoldSpot { node: number; pos: V3; look: V3; score: number; alts?: V3[] }
 
 interface SiteInfo {
-  id: 'A' | 'B';
+  id: SiteId;
   def: MapSiteDef;
   centre: V3;
   lanes: LaneInfo[];
@@ -75,17 +104,30 @@ const eyeOf = (p: V3, out: V3 = { x: 0, y: 0, z: 0 }): V3 => { out.x = p.x; out.
 const hdist = (a: V3, b: V3) => Math.hypot(a.x - b.x, a.z - b.z);
 const tmpE1: V3 = { x: 0, y: 0, z: 0 };
 const tmpE2: V3 = { x: 0, y: 0, z: 0 };
+const tmpE3: V3 = { x: 0, y: 0, z: 0 };
+const NO_ALTS: readonly V3[] = [];
 
 export class BotDirector {
   /** Current tactical stage (debug / HUD). */
   stage: DirectorStage = 'idle';
   /** Attackers: site chosen this round. Defenders: site being rotated to (or null). */
-  targetSite: 'A' | 'B' | null = null;
+  targetSite: SiteId | null = null;
+  /** Attackers: this round's plan. */
+  strategy: AttackStrategy = 'default';
   private readonly sites: SiteInfo[];
   private readonly plans = new Map<number, BotPlan>();
-  private readonly roles = new Map<number, { lane: Lane; slot: number; site: 'A' | 'B' | 'mid' }>();
+  private readonly roles = new Map<number, Role>();
   private readonly stagePos = new Map<number, V3>();
   private readonly spots = new Map<number, HoldSpot>();
+  /** Defenders' setup spots (rotations return here). */
+  private readonly homeSpots = new Map<number, HoldSpot>();
+  /** Bot fetching a dropped spike (sticky so it does not flip-flop). */
+  private fetcherId = -1;
+  /** Default plan: extra seconds to wait once staged. */
+  private extraDelay = 0;
+  private saving = false;
+  /** Cold-site anchors already sent to the hot site. */
+  private anchorsRotated = false;
   private readonly midSpots: HoldSpot[];
   private time = 0;
   private liveTime = 0;
@@ -93,9 +135,11 @@ export class BotDirector {
   private stagedAt = -1;
   private executeAt = -1;
   private plantedHandled = false;
-  private readonly heat = { A: 0, B: 0 };
+  private readonly heat: Record<SiteId, number> = { A: 0, B: 0 };
   private readonly lastReport = new Map<number, number>();
   private lastSighting: { pos: V3; time: number } = { pos: { x: 0, y: 0, z: 0 }, time: -99 };
+  /** Latest enemy intel of any kind (seen, heard, revealed). */
+  private lastIntel: { pos: V3; time: number } = { pos: { x: 0, y: 0, z: 0 }, time: -99 };
   private retakeStageAt = -1;
   private retakeGo = false;
   private readonly unsub: (() => void)[] = [];
@@ -117,61 +161,97 @@ export class BotDirector {
 
   // ------------------------------------------------------------------ round flow
 
-  /** Call when a round starts (after spawning and `spike.reset`). Picks site / roles. */
+  /** Call when a round starts (after spawning and `spike.reset`). Picks site / plan / roles. */
   onRoundStart(round: number): void {
     this.time = 0; this.liveTime = 0; this.replanLeft = 0;
     this.stagedAt = -1; this.executeAt = -1; this.plantedHandled = false; this.retakeStageAt = -1;
     this.heat.A = 0; this.heat.B = 0; this.lastReport.clear();
-    this.lastSighting.time = -99;
-    this.plans.clear(); this.roles.clear(); this.stagePos.clear(); this.spots.clear();
+    this.lastSighting.time = -99; this.lastIntel.time = -99;
+    this.plans.clear(); this.roles.clear(); this.stagePos.clear(); this.spots.clear(); this.homeSpots.clear();
+    this.fetcherId = -1; this.saving = false; this.extraDelay = 0; this.anchorsRotated = false;
     const rng = this.ctx.rng;
     const bots = this.bots();
     if (this.side === 'attackers') {
-      // Vary the site: random, but nudge away from the previous pick on odd rounds.
-      this.targetSite = rng() < 0.5 ? 'A' : 'B';
-      if (round % 3 === 2) this.targetSite = this.targetSite === 'A' ? 'B' : 'A';
+      // Vary the site: random, but flip every third round so both sites see play.
+      const ids = this.sites.map((s) => s.id);
+      this.targetSite = ids[Math.floor(rng() * ids.length) % ids.length] ?? 'A';
+      if (round % 3 === 2 && ids.length > 1) this.targetSite = ids[(ids.indexOf(this.targetSite) + 1) % ids.length];
+      this.strategy = this.rollStrategy();
       this.stage = 'approach';
-      const site = this.site(this.targetSite);
-      const hasFlank = site.lanes.some((l) => l.kind === 'flank');
-      let flankers = 0;
-      if (hasFlank && bots.length >= 3) flankers = bots.length >= 5 && rng() < T.twoLurkerChance ? 2 : 1;
-      // Carrier always in the main group; lurkers are the bots farthest from the carrier slot.
-      const carrierId = this.ctx.spike.carrierId;
-      const ordered = [...bots].sort((a, b) => (a.id === carrierId ? -1 : b.id === carrierId ? 1 : a.id - b.id));
-      let mainSlot = 0, flankSlot = 0;
-      for (let i = 0; i < ordered.length; i++) {
-        const c = ordered[i];
-        const flank = i >= ordered.length - flankers;
-        // Carrier gets the slot farthest back in the column.
-        const slot = flank ? flankSlot++ : c.id === carrierId ? 99 : mainSlot++;
-        this.roles.set(c.id, { lane: flank ? 'flank' : 'main', slot, site: this.targetSite });
-      }
-      // Compact the carrier's slot to the end of the main column.
-      for (const [id, r] of this.roles) if (r.slot === 99) this.roles.set(id, { ...r, slot: mainSlot });
+      this.assignAttackRoles(bots);
       for (const c of bots) this.stagePos.set(c.id, this.computeStage(c));
+      if (this.strategy === 'default') this.extraDelay = T.defaultDelayMin + rng() * (T.defaultDelayMax - T.defaultDelayMin);
     } else {
       this.targetSite = null;
       this.stage = 'setup';
-      const order: ('A' | 'B' | 'mid')[] = ['A', 'B', 'mid', 'A', 'B'];
-      const ordered = [...bots].sort((a, b) => a.id - b.id);
-      // Shuffle who goes where (seeded) so defenders do not always take the same posts.
-      for (let i = ordered.length - 1; i > 0; i--) {
-        const j = Math.floor(rng() * (i + 1));
-        [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
-      }
-      const count = { A: 0, B: 0, mid: 0 };
-      ordered.forEach((c, i) => {
-        const site = order[i % order.length];
-        this.roles.set(c.id, { lane: 'main', slot: count[site]++, site });
-      });
-      const taken = new Set<number>();
-      for (const c of ordered) {
-        const r = this.roles.get(c.id)!;
-        const spot = r.site === 'mid' ? this.pickFrom(this.midSpots, taken) : this.pickDefendSpot(this.site(r.site), r.slot, taken);
-        if (spot) { this.spots.set(c.id, spot); taken.add(spot.node); }
-      }
+      this.assignDefenceRoles(bots);
     }
     this.replan();
+  }
+
+  private rollStrategy(): AttackStrategy {
+    const w = T.planWeights;
+    const total = w.default + w.rush + w.split;
+    let r = this.ctx.rng() * total;
+    if ((r -= w.rush) < 0) return 'rush';
+    if ((r -= w.split) < 0) return 'split';
+    return 'default';
+  }
+
+  /**
+   * Roles per plan. The carrier is always an entry (back of the main column);
+   * flankers take the target site's connector lane; the default lurker takes the
+   * main lane of another site. Missing lanes fall back to the main lane.
+   */
+  private assignAttackRoles(bots: Combatant[]): void {
+    const site = this.site(this.targetSite ?? 'A');
+    const hasFlank = site.lanes.some((l) => l.kind === 'flank');
+    const lurkSite = this.sites.find((s) => s.id !== site.id && s.lanes.some((l) => l.kind === 'main'));
+    let flankers = 0, lurkers = 0;
+    if (this.strategy === 'split' && hasFlank) flankers = Math.max(0, Math.min(T.splitFlankers, bots.length - 2));
+    if (this.strategy === 'default' && lurkSite && bots.length >= 3) lurkers = 1;
+    const carrierId = this.ctx.spike.carrierId;
+    // Carrier first; the rest by id so roles are deterministic per seed.
+    const ordered = [...bots].sort((a, b) => (a.id === carrierId ? -1 : b.id === carrierId ? 1 : a.id - b.id));
+    let mainSlot = 0, flankSlot = 0;
+    for (let i = 0; i < ordered.length; i++) {
+      const c = ordered[i];
+      if (c.id === carrierId) continue;
+      const fromEnd = ordered.length - i;
+      if (fromEnd <= lurkers) this.roles.set(c.id, { lane: 'main', slot: 0, site: lurkSite!.id, kind: 'lurk' });
+      else if (fromEnd <= lurkers + flankers) this.roles.set(c.id, { lane: 'flank', slot: flankSlot++, site: site.id, kind: 'flank' });
+      else this.roles.set(c.id, { lane: 'main', slot: mainSlot++, site: site.id, kind: 'entry' });
+    }
+    // Carrier gets the slot farthest back in the main column.
+    const carrier = ordered.find((c) => c.id === carrierId);
+    if (carrier) this.roles.set(carrier.id, { lane: 'main', slot: mainSlot, site: site.id, kind: 'entry' });
+  }
+
+  /** Anchors (one per site) first, then the mid rotator, then supports per site. */
+  private assignDefenceRoles(bots: Combatant[]): void {
+    const rng = this.ctx.rng;
+    const order: { site: SiteId | 'mid'; kind: RoleKind }[] = this.sites.map((s) => ({ site: s.id, kind: 'anchor' as RoleKind }));
+    if (this.midSpots.length) order.push({ site: 'mid', kind: 'rotator' });
+    while (order.length < bots.length) for (const s of this.sites) order.push({ site: s.id, kind: 'support' });
+    const ordered = [...bots].sort((a, b) => a.id - b.id);
+    // Shuffle who goes where (seeded) so defenders do not always take the same posts.
+    for (let i = ordered.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+    }
+    const count: Record<string, number> = {};
+    ordered.forEach((c, i) => {
+      const o = order[i];
+      const slot = count[o.site] ?? 0;
+      count[o.site] = slot + 1;
+      this.roles.set(c.id, { lane: 'main', slot, site: o.site, kind: o.kind });
+    });
+    const taken = new Set<number>();
+    for (const c of ordered) {
+      const r = this.roles.get(c.id)!;
+      const spot = r.site === 'mid' ? this.pickFrom(this.midSpots, taken) : this.pickDefendSpot(this.site(r.site), r.slot, taken);
+      if (spot) { this.spots.set(c.id, spot); this.homeSpots.set(c.id, spot); taken.add(spot.node); }
+    }
   }
 
   /** Advances team tactics; call once per frame before the bots' controllers. */
@@ -193,7 +273,7 @@ export class BotDirector {
   planFor(c: Combatant): BotPlan {
     let p = this.plans.get(c.id);
     if (!p) {
-      p = { kind: 'hold', pos: { x: c.pos.x, y: c.pos.y, z: c.pos.z }, look: null, aggressive: true, walk: false, version: 0 };
+      p = { kind: 'hold', pos: { x: c.pos.x, y: c.pos.y, z: c.pos.z }, look: null, aggressive: true, walk: false, version: 0, alts: NO_ALTS };
       this.plans.set(c.id, p);
     }
     return p;
@@ -206,6 +286,7 @@ export class BotDirector {
   reportEnemy(enemyId: number, pos: V3, seen: boolean): void {
     const last = this.lastReport.get(enemyId) ?? -99;
     if (seen) { this.lastSighting.pos.x = pos.x; this.lastSighting.pos.y = pos.y; this.lastSighting.pos.z = pos.z; this.lastSighting.time = this.time; }
+    this.lastIntel.pos.x = pos.x; this.lastIntel.pos.y = pos.y; this.lastIntel.pos.z = pos.z; this.lastIntel.time = this.time;
     if (this.time - last < 1) return; // one report per enemy per second
     this.lastReport.set(enemyId, this.time);
     if (this.side !== 'defenders') return;
@@ -218,6 +299,27 @@ export class BotDirector {
   /** Most recent enemy sighting by any teammate, if within `maxAge` seconds. */
   recentSighting(maxAge: number): V3 | null {
     return this.time - this.lastSighting.time <= maxAge ? this.lastSighting.pos : null;
+  }
+
+  /** Most recent enemy intel of any kind (seen / heard / revealed), feet position, if within `maxAge` s. */
+  recentIntel(maxAge: number): V3 | null {
+    return this.time - this.lastIntel.time <= maxAge ? this.lastIntel.pos : null;
+  }
+
+  /** Alive counts and the spike-dropped flag for this side (feeds BotSituation). */
+  teamState(): TeamState {
+    let allies = 0, enemies = 0;
+    for (const c of this.ctx.combatants()) {
+      if (!c.alive) continue;
+      if (c.team === this.side) allies++; else enemies++;
+    }
+    return { alliesAlive: allies, enemiesAlive: enemies, spikeDropped: this.ctx.spike.phase === 'dropped' };
+  }
+
+  /** Role of a bot this round (debug / tests). */
+  roleOf(id: number): { kind: RoleKind; site: SiteId | 'mid' } | null {
+    const r = this.roles.get(id);
+    return r ? { kind: r.kind, site: r.site } : null;
   }
 
   /** The site whose footprint contains `p` (feet), or null. */
@@ -235,7 +337,7 @@ export class BotDirector {
     return this.ctx.combatants().filter((c) => c.team === this.side && !c.isPlayer && c.alive);
   }
 
-  private site(id: 'A' | 'B'): SiteInfo { return this.sites.find((s) => s.id === id) ?? this.sites[0]; }
+  private site(id: SiteId): SiteInfo { return this.sites.find((s) => s.id === id) ?? this.sites[0]; }
 
   private siteNear(p: V3, r: number): SiteInfo | null {
     let best: SiteInfo | null = null, bd = r;
@@ -243,12 +345,44 @@ export class BotDirector {
     return best;
   }
 
-  private setPlan(c: Combatant, kind: BotPlanKind, pos: V3, look: V3 | null, aggressive: boolean, walk = false): void {
+  private setPlan(c: Combatant, kind: BotPlanKind, pos: V3, look: V3 | null, aggressive: boolean, walk = false, alts: readonly V3[] = NO_ALTS): void {
     const p = this.planFor(c);
     const moved = hdist(p.pos, pos) > 1 || Math.abs(p.pos.y - pos.y) > 1;
     if (moved || p.kind !== kind) p.version++;
     p.kind = kind; p.pos.x = pos.x; p.pos.y = pos.y; p.pos.z = pos.z;
-    p.look = look; p.aggressive = aggressive; p.walk = walk;
+    p.look = look; p.aggressive = aggressive; p.walk = walk; p.alts = alts;
+  }
+
+  /** Hold plan on a spot, with its alternative points. */
+  private holdAt(c: Combatant, spot: HoldSpot, aggressive: boolean): void {
+    this.setPlan(c, 'hold', spot.pos, spot.look, aggressive, false, this.altsOf(spot));
+  }
+
+  /**
+   * Up to three alternative hold points beside / behind a spot (perpendicular to
+   * the watched direction): walkable in a straight line, on ground, and still in
+   * view of the look point. Computed once per spot.
+   */
+  private altsOf(spot: HoldSpot): readonly V3[] {
+    if (spot.alts) return spot.alts;
+    const out: V3[] = [];
+    const p = spot.pos;
+    let dx = spot.look.x - p.x, dz = spot.look.z - p.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-3) { dx = 0; dz = -1; } else { dx /= len; dz /= len; }
+    const o = BOTS.holdAltOffset;
+    const cands: [number, number][] = [[-dz * o, dx * o], [dz * o, -dx * o], [-dx * o * 0.8, -dz * o * 0.8]];
+    for (const [ox, oz] of cands) {
+      const a = { x: p.x + ox, y: p.y, z: p.z + oz };
+      const g = this.ctx.world.groundBelow(a, 0.15, 0.4, 0.4);
+      if (g === null) continue;
+      a.y = g;
+      if (!this.nav.canWalkStraight(p, a)) continue;
+      if (!this.ctx.canSee(eyeOf(a, tmpE3), spot.look)) continue;
+      out.push(a);
+    }
+    spot.alts = out;
+    return out;
   }
 
   private replan(): void {
@@ -275,44 +409,52 @@ export class BotDirector {
           spot = this.pickPostPlant(c, taken) ?? undefined;
           if (spot) { this.spots.set(c.id, spot); taken.add(spot.node); }
         }
-        if (spot) this.setPlan(c, 'hold', spot.pos, spot.look, false);
+        if (spot) this.holdAt(c, spot, false);
         else this.setPlan(c, 'hold', spike.pos, null, false);
       }
       return;
     }
 
-    // Stage → execute decision.
-    if (this.stage === 'approach') {
-      const ready = bots.every((c) => {
-        const sp = this.stagePos.get(c.id);
-        return !sp || hdist(c.pos, sp) < T.stageReadyRadius || (spike.phase === 'dropped');
-      });
-      if (ready && this.stagedAt < 0) this.stagedAt = this.time;
-      if (!ready) this.stagedAt = -1;
-      const settle = this.stagedAt >= 0 && this.time - this.stagedAt >= T.stageSettle;
-      if (settle || this.liveTime >= T.executeTimeout || this.ctx.timeLeft() <= T.executeTimeLeft) {
-        this.stage = 'execute';
-        this.executeAt = this.time;
-        this.assignEntries(site, bots);
-      }
-    }
-
-    // Dropped spike: nearest attacker bot fetches it.
+    // Dropped spike: the nearest attacker bot fetches it (sticky while it lives).
     let fetcher: Combatant | null = null;
     if (spike.phase === 'dropped') {
-      let bd = Infinity;
-      for (const c of bots) { const d = hdist(c.pos, spike.pos); if (d < bd) { bd = d; fetcher = c; } }
+      fetcher = bots.find((c) => c.id === this.fetcherId) ?? null;
+      if (!fetcher) {
+        let bd = Infinity;
+        for (const c of bots) { const d = hdist(c.pos, spike.pos); if (d < bd) { bd = d; fetcher = c; } }
+        this.fetcherId = fetcher?.id ?? -1;
+      }
+    } else this.fetcherId = -1;
+
+    // Stage → execute decision (lurkers and the fetcher do not hold the group up).
+    if (this.stage === 'approach') {
+      const team = this.teamState();
+      const atStage = (c: Combatant) => { const sp = this.stagePos.get(c.id); return !sp || hdist(c.pos, sp) < T.stageReadyRadius; };
+      // Rush: no settling, go as soon as the first of the column reaches its spot.
+      const ready = this.strategy === 'rush'
+        ? bots.some((c) => c !== fetcher && atStage(c))
+        : bots.every((c) => c === fetcher || this.roles.get(c.id)?.kind === 'lurk' || atStage(c));
+      if (ready && this.stagedAt < 0) this.stagedAt = this.time;
+      if (!ready) this.stagedAt = -1;
+      const settle = this.stagedAt >= 0 && this.time - this.stagedAt >= (this.strategy === 'rush' ? 0 : T.stageSettle + this.extraDelay);
+      if (settle || this.liveTime >= T.executeTimeout || this.ctx.timeLeft() <= T.executeTimeLeft ||
+        team.alliesAlive - team.enemiesAlive >= T.advantageExecute) {
+        this.startExecute(site, bots);
+      }
     }
 
     for (const c of bots) {
       if (c === fetcher) { this.setPlan(c, 'move', spike.pos, null, false); continue; }
       const isCarrier = spike.phase === 'carried' && spike.carrierId === c.id;
       const role = this.roles.get(c.id);
-      if (this.stage === 'approach') {
+      const lurking = role?.kind === 'lurk' && !isCarrier && (this.stage === 'approach' || this.time - this.executeAt < T.lurkJoinDelay);
+      if (this.stage === 'approach' || lurking) {
         const sp = this.stagePos.get(c.id) ?? this.computeStage(c);
         this.stagePos.set(c.id, sp);
-        const walk = role?.lane === 'flank' && hdist(c.pos, sp) < T.lurkWalkRange;
-        this.setPlan(c, 'hold', sp, this.entryLook(c), false, walk);
+        const quiet = role?.kind === 'lurk' || role?.kind === 'flank' || this.strategy === 'default';
+        const walk = quiet && hdist(c.pos, sp) < T.lurkWalkRange;
+        // A lurker hunts rotators once the execute is on.
+        this.setPlan(c, 'hold', sp, this.entryLook(c), lurking && this.stage === 'execute', walk);
       } else if (isCarrier) {
         if (this.time - this.executeAt < T.carrierDelay) {
           const sp = this.stagePos.get(c.id) ?? c.pos;
@@ -328,18 +470,24 @@ export class BotDirector {
       } else {
         let spot = this.spots.get(c.id);
         if (!spot) { this.assignEntries(site, [c]); spot = this.spots.get(c.id); }
-        if (spot) this.setPlan(c, 'hold', spot.pos, spot.look, true);
+        if (spot) this.holdAt(c, spot, true);
       }
     }
+  }
+
+  private startExecute(site: SiteInfo, bots: Combatant[]): void {
+    this.stage = 'execute';
+    this.executeAt = this.time;
+    this.assignEntries(site, bots.filter((c) => this.roles.get(c.id)?.kind !== 'lurk'));
   }
 
   private planDefence(): void {
     const spike = this.ctx.spike;
     const bots = this.bots();
     if (!bots.length) return;
+    const team = this.teamState();
 
     if (spike.phase === 'planted') {
-      this.stage = 'retake';
       const site = this.siteNear(spike.pos, 60) ?? this.sites[0];
       if (!this.plantedHandled) {
         this.plantedHandled = true; this.spots.clear(); this.stagePos.clear(); this.retakeGo = false;
@@ -351,6 +499,24 @@ export class BotDirector {
           if (ids && this.nav.nodePathLength(ids) > T.retakeStageDistance + 4) this.stagePos.set(c.id, this.nav.pointBack(ids, T.retakeStageDistance));
         }
       }
+      // Retake or save?
+      if (this.shouldSave(bots, team)) {
+        if (!this.saving) { this.saving = true; this.spots.clear(); }
+        this.stage = 'save';
+        const taken = new Set<number>();
+        for (const s of this.spots.values()) taken.add(s.node);
+        for (const c of bots) {
+          let spot = this.spots.get(c.id);
+          if (!spot) {
+            spot = this.pickSaveSpot(c, taken) ?? undefined;
+            if (spot) { this.spots.set(c.id, spot); taken.add(spot.node); }
+          }
+          if (spot) this.holdAt(c, spot, false);
+        }
+        return;
+      }
+      if (this.saving) { this.saving = false; this.spots.clear(); this.retakeGo = true; }
+      this.stage = 'retake';
       // Group up before going in, unless time is short (or nobody needs to wait).
       if (!this.retakeGo) {
         const ready = bots.every((c) => { const sp = this.stagePos.get(c.id); return !sp || hdist(c.pos, sp) < T.stageReadyRadius; });
@@ -383,29 +549,77 @@ export class BotDirector {
     }
 
     // Rotation decision from heat.
-    const hot = this.heat.A >= T.rotateHeat || this.heat.B >= T.rotateHeat
-      ? (this.heat.A >= this.heat.B ? 'A' : 'B') : null;
+    let hot: SiteId | null = null;
+    for (const s of this.sites) if (this.heat[s.id] >= T.rotateHeat && (!hot || this.heat[s.id] > this.heat[hot])) hot = s.id;
     if (hot && hot !== this.targetSite && (this.targetSite === null || this.heat[hot] > this.heat[this.targetSite] + T.rotateHeat)) {
       this.targetSite = hot;
       this.stage = 'rotate';
-      // Rotators pick fresh spots on the hot site.
-      const site = this.site(hot);
-      const taken = new Set<number>();
-      for (const c of bots) { const r = this.roles.get(c.id); if (r && r.site === hot) { const s = this.spots.get(c.id); if (s) taken.add(s.node); } }
-      let k = 0;
-      for (const c of bots) {
-        const r = this.roles.get(c.id);
-        if (!r || r.site === hot || r.site === 'mid') continue;
-        const spot = this.pickDefendSpot(site, k++, taken) ?? this.pickArea(site, c, taken);
-        if (spot) { this.spots.set(c.id, spot); taken.add(spot.node); }
-      }
+      this.rotateTo(hot, bots, this.heat[hot] >= T.anchorRotateHeat);
+    } else if (hot && hot === this.targetSite && this.heat[hot] >= T.anchorRotateHeat && !this.anchorsRotated) {
+      // Strong evidence (carrier seen, plant sound): the cold anchors come too.
+      this.rotateTo(hot, bots, true);
     }
+    const aggressiveAll = team.alliesAlive - team.enemiesAlive >= T.advantageAggressive;
     for (const c of bots) {
       const spot = this.spots.get(c.id);
-      const r = this.roles.get(c.id);
-      const rotating = this.targetSite !== null && r?.site !== this.targetSite && r?.site !== 'mid';
-      if (spot) this.setPlan(c, 'hold', spot.pos, spot.look, rotating);
+      const rotating = !!spot && spot !== this.homeSpots.get(c.id);
+      if (spot) this.holdAt(c, spot, rotating || aggressiveAll);
     }
+  }
+
+  /**
+   * Sends the rotator and the other sites' supports (and anchors when
+   * `anchors`) to `hot`; bots whose home is `hot` go back to their home spots.
+   */
+  private rotateTo(hot: SiteId, bots: Combatant[], anchors: boolean): void {
+    this.anchorsRotated = anchors;
+    const site = this.site(hot);
+    const taken = new Set<number>();
+    const moving: Combatant[] = [];
+    for (const c of bots) {
+      const r = this.roles.get(c.id);
+      const home = this.homeSpots.get(c.id);
+      if (r?.site === hot) {
+        if (home) { this.spots.set(c.id, home); taken.add(home.node); }
+      } else if (r && (r.kind !== 'anchor' || anchors)) {
+        const cur = this.spots.get(c.id);
+        // Already rotated onto this site: keep the spot.
+        if (cur && cur !== home && site.area.includes(cur.node) && !taken.has(cur.node)) taken.add(cur.node);
+        else moving.push(c);
+      } else if (home) {
+        this.spots.set(c.id, home);
+      }
+    }
+    let k = 0;
+    for (const c of moving) {
+      const spot = this.pickDefendSpot(site, k++, taken) ?? this.pickArea(site, c, taken);
+      if (spot) { this.spots.set(c.id, spot); taken.add(spot.node); }
+    }
+  }
+
+  /** Save when badly outnumbered, or when nobody can reach the spike and defuse in time. */
+  private shouldSave(bots: Combatant[], team: TeamState): boolean {
+    const spike = this.ctx.spike;
+    if (team.alliesAlive <= T.saveMaxAllies && team.enemiesAlive - team.alliesAlive >= T.saveOutnumberedBy) return true;
+    let bd = Infinity;
+    for (const c of bots) bd = Math.min(bd, hdist(c.pos, spike.pos));
+    const need = (bd / MOVEMENT.runSpeed) * T.saveTravelFactor + defuseTimeLeft(spike.defuseProgress);
+    return need > spike.timer;
+  }
+
+  /** Nearest node safely outside the blast radius (cover preferred), watching back toward the spike. */
+  private pickSaveSpot(c: Combatant, taken: Set<number>): HoldSpot | null {
+    const spike = this.ctx.spike;
+    const safe = RULES.spikeBlastRadius + T.saveMargin;
+    let best: HoldSpot | null = null;
+    for (let n = 0; n < this.nav.size; n++) {
+      if (taken.has(n) || this.nav.hasTag(n, 'choke')) continue;
+      const p = this.nav.nodePos(n);
+      if (Math.hypot(p.x - spike.pos.x, p.y - spike.pos.y, p.z - spike.pos.z) < safe) continue;
+      const score = -hdist(p, c.pos) + (this.nav.hasTag(n, 'cover') ? 4 : 0);
+      if (!best || score > best.score) best = { node: n, pos: p, look: eyeOf(spike.pos), score };
+    }
+    return best;
   }
 
   // ------------------------------------------------------------------ attack helpers
@@ -417,7 +631,7 @@ export class BotDirector {
   /** Stage point for a bot: on its lane, out of the site's sight, spaced by slot. */
   private computeStage(c: Combatant): V3 {
     const role = this.roles.get(c.id);
-    const site = this.site(this.targetSite ?? 'A');
+    const site = this.site(role && role.site !== 'mid' ? role.site : this.targetSite ?? 'A');
     const lane = this.laneFor(site, role?.lane ?? 'main');
     if (!lane) return { x: c.pos.x, y: c.pos.y, z: c.pos.z };
     // First distance (from stageDistance up) with no sight of the site area.
@@ -440,7 +654,7 @@ export class BotDirector {
 
   private entryLook(c: Combatant): V3 | null {
     const role = this.roles.get(c.id);
-    const site = this.site(this.targetSite ?? 'A');
+    const site = this.site(role && role.site !== 'mid' ? role.site : this.targetSite ?? 'A');
     const lane = this.laneFor(site, role?.lane ?? 'main');
     return lane ? eyeOf(this.nav.nodePos(lane.choke)) : null;
   }
@@ -453,7 +667,8 @@ export class BotDirector {
     const rng = this.ctx.rng;
     for (const c of bots) {
       if (this.spots.has(c.id)) continue;
-      const lane = this.laneFor(site, this.roles.get(c.id)?.lane ?? 'main');
+      const role = this.roles.get(c.id);
+      const lane = this.laneFor(site, role?.kind === 'lurk' ? 'main' : role?.lane ?? 'main');
       const from = this.nav.nodePos(lane.choke);
       let best = -1, bs = Infinity;
       for (const n of site.area) {
@@ -598,27 +813,37 @@ export class BotDirector {
     return { id: def.id, def, centre, lanes, plantNodes, area, holds };
   }
 
-  /** Mid hold spots on the defender half with the longest view down mid toward the attackers. */
+  /**
+   * Mid / rotator hold spots on the defender half. A good spot watches a lot of mid
+   * at medium range (`midViewPrefer`) without being exposed down a long lane
+   * (sight lines past `midViewMax` are penalised: they mean 60 m coin-flip duels).
+   * Watches the visible mid point nearest the attacker spawn.
+   */
   private analyseMid(): HoldSpot[] {
     const nav = this.nav;
     const atk = this.spawnNode('attackerSpawn'), def = this.spawnNode('defenderSpawn');
     const ap = nav.nodePos(atk), dp = nav.nodePos(def);
+    const mids = nav.nodesWithTag('mid');
     const out: HoldSpot[] = [];
-    for (const n of nav.nodesWithTag('mid')) {
+    for (const n of mids) {
       if (nav.hasTag(n, 'choke')) continue;
       const p = nav.nodePos(n);
       if (hdist(p, dp) >= hdist(p, ap)) continue;
-      const path = nav.findNodePath(n, atk);
-      if (!path) continue;
-      let look: V3 | null = null, view = 0;
-      for (const m of path) {
+      eyeOf(p, tmpE1);
+      let near = 0, far = 0, look: V3 | null = null, lookD = Infinity;
+      for (const m of mids) {
+        if (m === n) continue;
         const q = nav.nodePos(m);
         const d = hdist(p, q);
-        if (d > T.midViewMax) break;
-        if (d > view && this.ctx.canSee(eyeOf(p, tmpE1), eyeOf(q, tmpE2))) { view = d; look = eyeOf(q); }
+        if (d < 4 || !this.ctx.canSee(tmpE1, eyeOf(q, tmpE2))) continue;
+        if (d <= T.midViewPrefer) near++;
+        if (d > T.midViewMax) far++;
+        const toAtk = hdist(q, ap);
+        if (d <= T.midViewMax && toAtk < lookD && toAtk < hdist(p, ap)) { lookD = toAtk; look = eyeOf(q); }
       }
       if (!look) continue;
-      out.push({ node: n, pos: p, look, score: view + (nav.hasTag(n, 'cover') ? 5 : 0) });
+      const score = near * 1.5 - far * T.midLongViewPenalty * 2.5 + (nav.hasTag(n, 'cover') ? 3 : 0);
+      out.push({ node: n, pos: p, look, score });
     }
     return out.sort((a, b) => b.score - a.score);
   }

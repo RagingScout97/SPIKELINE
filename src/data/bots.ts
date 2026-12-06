@@ -54,6 +54,13 @@ export const BOTS = {
   /** Re-acquiring a target lost for less than this keeps a short reaction. */
   reacquireWindow: 1.2,
   reacquireReaction: 0.1,
+  /**
+   * Bots travelling on a non-aggressive plan (rotating, staging) only report enemies
+   * farther than this instead of stopping to fight them, unless hit within
+   * `transitHitMemory` seconds (no long coin-flip duels mid-route).
+   */
+  transitEngageRange: 38,
+  transitHitMemory: 2.5,
   /** Heard enemies closer than this make aggressive bots investigate. */
   investigateRange: 22,
   /** Give up an investigation after this long. */
@@ -117,6 +124,43 @@ export const BOTS = {
   strafeMax: 0.9,
   /** Rifles ADS on targets farther than this; snipers always ADS when fighting. */
   rifleAdsRange: 20,
+  /**
+   * Peeking styles, rolled per engagement. Crouch-peek: crouch while firing (stops
+   * moving); strafe-shoot: keep walking side to side while firing (rifles too);
+   * jump-peek: hop out sideways toward a target that just broke line of sight.
+   */
+  peek: {
+    crouchChance: 0.25,
+    /** Max seconds crouched per engagement, and never inside this range (strafe instead). */
+    crouchMaxTime: 2.5,
+    crouchMinRange: 5,
+    strafeShootChance: 0.3,
+    /** Strafe-shooting rifles fire up to this range while moving at walk speed. */
+    strafeShootMaxRange: 16,
+    /** Chance to jump-peek when a target was just lost (per loss), with a cooldown and a per-engagement cap. */
+    jumpPeekChance: 0.35,
+    jumpPeekCooldown: 4,
+    maxJumpPeeks: 2,
+    /** Seconds after losing sight before a jump-peek may start. */
+    jumpPeekDelay: 0.35,
+    /** Run-and-gun weapons hop on a strafe flip with this chance inside `closeJumpRange` (same cooldown). */
+    closeJumpChance: 0.12,
+    closeJumpRange: 8,
+  },
+  // ---- Holding an angle
+  /** Seconds between shifts among a hold spot's nearby alternative points. */
+  holdShiftMin: 3,
+  holdShiftMax: 8,
+  /** Alternative hold points are this far to the side of / behind the main spot. */
+  holdAltOffset: 1.7,
+  /** Idle scan: the view sweeps ± this angle (rad) around the held angle, with this period (s). */
+  holdScanAngle: 0.22,
+  holdScanPeriod: 5,
+  /** A sound or reveal makes a holder reposition to the alt with the best view of it (once per this many s). */
+  holdReactCooldown: 2.5,
+  /** Team intel (sightings / sounds / reveals) younger than this and nearer than `holdIntelRange` is watched. */
+  holdIntelAge: 2.5,
+  holdIntelRange: 32,
   /** Reload when nothing is visible and the mag is below this fraction. */
   reloadFraction: 0.5,
   /** No enemy seen for this long counts as "safe" to reload. */
@@ -159,6 +203,15 @@ export const BOTS = {
   separationWeight: 0.8,
   /** Look this far along the path while moving. */
   lookAheadDistance: 6,
+  /**
+   * Body separation (any team): after moving, a bot steps itself out of any
+   * character it overlaps (collision-checked against the world, so it never
+   * pushes into walls). Characters are this far apart at least (2 × body radius).
+   */
+  bodySeparation: 0.6,
+  /** Head-on avoidance: a character this close ahead on the path makes the bot veer right. */
+  avoidRange: 1.8,
+  avoidWeight: 0.7,
 
   // ---- Objective
   /** Keep planting despite a visible enemy past this plant progress. */
@@ -197,8 +250,21 @@ export const BOT_TACTICS = {
   postPlantMax: 17,
   /** Lurkers walk (silent) within this distance of their stage spot. */
   lurkWalkRange: 22,
-  /** Chance of 2 lurkers (else 1) with 5 attackers. */
-  twoLurkerChance: 0.4,
+  /**
+   * Round plans (weights). default: main group + a lurker on another site's lane,
+   * slow execute; rush: everyone down the main lane, no staging; split: main group +
+   * a flank group through the site's connector, executing together.
+   */
+  planWeights: { default: 0.4, rush: 0.25, split: 0.35 },
+  /** Split: bots sent through the connector (at least 2 stay on the main lane). */
+  splitFlankers: 2,
+  /** Default: extra wait (s) after the group is staged, rolled in [min, max]. */
+  defaultDelayMin: 4,
+  defaultDelayMax: 14,
+  /** Default: the lurker joins the execute this long after it starts (cuts rotations first). */
+  lurkJoinDelay: 7,
+  /** Execute at once when this many more attackers than defenders are alive. */
+  advantageExecute: 2,
   // ---- Defence
   /** Defensive hold spots: distance band from the entrance they watch. */
   holdMin: 5,
@@ -214,8 +280,25 @@ export const BOT_TACTICS = {
   heatCarrier: 3.0,
   /** Reports within this distance of a site centre count for that site. */
   heatRadius: 26,
-  /** Mid holder: how far down the lane it should see. */
+  /** Mid holder: how far down the lane it looks (sight lines past this are not used). */
   midViewMax: 45,
+  /** Mid spots with a view near this distance are preferred; longer lanes are penalised (no 60 m duels). */
+  midViewPrefer: 22,
+  midLongViewPenalty: 0.8,
+  /** Cold-site anchors only leave their site when the hot site's heat exceeds this. */
+  anchorRotateHeat: 5,
+  /** Defenders hold aggressively (investigate noises) with this many more alive than attackers. */
+  advantageAggressive: 2,
+  /**
+   * Retake vs save after a plant: save when outnumbered by at least `saveOutnumberedBy`
+   * with at most `saveMaxAllies` alive, or when the nearest defender cannot reach and
+   * defuse in time (straight-line distance / runSpeed × this factor).
+   */
+  saveOutnumberedBy: 2,
+  saveMaxAllies: 2,
+  saveTravelFactor: 1.4,
+  /** Saving bots hide at least this far beyond the blast radius. */
+  saveMargin: 6,
   /** Retake: group up this far (path distance) short of the spike... */
   retakeStageDistance: 16,
   /** ...and go in when everyone is there, the spike timer drops below this... */
