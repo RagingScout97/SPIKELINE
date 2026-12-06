@@ -126,7 +126,7 @@ Simplified-but-functional items are marked `[~]` with a note — never silently 
 - Fractional damage accumulator (DoT kinds currently tick every 0.25 s), `world.moveBox`, pitched beam shapes, `BotSituation` enemy count / spike-dropped flag
 
 ## Stage 4 — Polish
-- [ ] HUD polish, minimap
+- [x] HUD polish, minimap: one shared panel style, combined health/armor, score bar whose alive pips follow your side, low-HP vignette, low/empty ammo states. Minimap is drawn from map data (works on every map), attack direction up, player arrow with view cone, A/B badges, spike icon, scale bar. `hud.spec.ts` + `stage4-hud-*.png`
 - [x] Procedural sound effects (WebAudio): shots, footsteps, reload, spike beeps, abilities — `src/audio/` (Synth + GameAudio), distance falloff / stereo pan / far-muffle, unlocked on first click or key, volume slider wired; unit 18 (`tests/unit/audio/`), Playwright `audio.spec.ts` measures a non-silent output and silence at volume 0
 - [x] Viewmodel animations: bob, sway, reload, equip (in `ViewModel.update` since Stage 1; seen in stage1 weapon-switch/reload runs)
 - [x] Hit feedback: characters flash white (gold on headshot) for 0.12 s when damaged (`CharacterModel.flashHit`); death topple since Stage 1
@@ -137,3 +137,12 @@ Simplified-but-functional items are marked `[~]` with a note — never silently 
 - [x] Unit: key binding logic 10 (`tests/unit/ui/controls.test.ts`); total 188
 - [x] Playwright: `polish.spec.ts` — rebind jump→V and reload↔F swap persist into play (V jumps, Space doesn't), reset restores defaults; graphics Low/Medium change shadow + pixel ratio live; a shot dummy flashes then clears. Screenshots `stage4-*.png`; total 21
 - [x] Playwright `perf.spec.ts`: 5v5 budget at 4 Foundry viewpoints + lighting screenshots; total 22
+
+## Stage 4b — Content & AI (2026-12-06)
+- [x] Second 5v5 map **Tidewater** (harbour, 120×112 m, 91 nav nodes, 2 ult orbs) + map picker on the main menu (saved; `?map=` override). Map validation runs on every 5v5 map. `map2.spec.ts`, `map2-*.png`, perf budget covers both maps
+- [x] Smarter bots: attacker plans (default with lurker / rush / split), defenders anchor each site plus a mid rotator; crouch/jump/strafe peeks (`BOTS.peek`); holders shift between hold points and react to sounds/reveals; bot-vs-bot separation; `BotSituation.enemiesAlive` / `spikeDropped` (fetch a dropped spike, save when outnumbered, 2-man advantage executes)
+- [x] `world.moveBox` (+ `ejectBodies`, `sys.moveCollider`, used by Recon Drone and Seeker); beam abilities follow aim pitch (`beamHits`; Breach Wave, Earthbreaker, Tracking Dart, Shockwave visual)
+### Verification
+- [x] typecheck clean; unit 224 passing; Playwright 30 passing (merged main)
+### Known follow-ups
+- Training always uses Crucible (the map picker only affects 5v5); the human player still walks through bots; a camera seeing all 10 characters is close to the 400-draw-call budget; `audio.spec.ts` is timing-sensitive under heavy machine load

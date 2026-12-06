@@ -1,28 +1,29 @@
 {
+  "map": "foundry",
   "budget": {
     "drawCalls": 400,
     "triangles": 300000,
     "simStepMs": 4
   },
   "attacker-spawn": {
-    "calls": 174,
-    "triangles": 12300
+    "calls": 177,
+    "triangles": 12420
   },
   "mid": {
-    "calls": 195,
-    "triangles": 13338
+    "calls": 180,
+    "triangles": 12460
   },
   "a-site": {
-    "calls": 237,
-    "triangles": 15354
+    "calls": 224,
+    "triangles": 14490
   },
   "b-site": {
-    "calls": 251,
-    "triangles": 16316
+    "calls": 227,
+    "triangles": 14544
   },
-  "simStepMs": 0.501,
+  "simStepMs": 0.802,
   "during": {
     "phase": "live",
-    "alive": 9
+    "alive": 6
   }
 }
