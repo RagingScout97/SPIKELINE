@@ -1,3 +1,6 @@
+import type { LobbyPlayer } from '../net/lobby';
+import type { TeamChoice } from '../core/matchConfig';
+
 /**
  * 1v1 online screens: the lobby (name, quick match, private room create/join),
  * the searching/waiting view, the match results and the disconnect notice.
@@ -16,9 +19,30 @@ export interface LobbyCallbacks {
   onBack(): void;
   onRematch(): void;
   onLeave(): void;
+  /** 5v5 online rooms (NetSession). */
+  onRoomQuick?(name: string): void;
+  onRoomCreate?(name: string): void;
+  onRoomJoin?(name: string, code: string): void;
+  onRoomTeam?(team: TeamChoice): void;
+  onRoomReady?(ready: boolean): void;
+  onRoomStart?(): void;
 }
 
-type View = 'lobby' | 'searching' | 'results' | 'disconnected' | 'none';
+type View = 'lobby' | 'searching' | 'room' | 'results' | 'disconnected' | 'none';
+
+/** What the room view shows (minimal; the menu redesign provides LobbyView). */
+export interface RoomInfo {
+  title: string;
+  code: string;
+  isHost: boolean;
+  localPid: number;
+  players: LobbyPlayer[];
+  status: string;
+  /** Quick match countdown (-1 = none). */
+  secondsLeft: number;
+  /** False in free-for-all: no sides, no team buttons. */
+  teams: boolean;
+}
 
 export class OnlineLobby {
   readonly el: HTMLElement;
@@ -29,6 +53,8 @@ export class OnlineLobby {
   private joinCode = '';
   private results = { won: false, mine: 0, theirs: 0, opponent: '', rematchSent: false, rematchAsked: false };
   private reason = '';
+  private room: RoomInfo = { title: '', code: '', isHost: false, localPid: -1, players: [], status: '', secondsLeft: -1, teams: true };
+  private ready = false;
 
   constructor(root: HTMLElement, private cb: LobbyCallbacks) {
     this.el = document.createElement('div');
@@ -62,6 +88,12 @@ export class OnlineLobby {
   }
 
   setStatus(text: string): void { this.status = text; if (this.view === 'searching') this.render(); }
+
+  /** Shows / updates the 5v5 room view. */
+  showRoom(patch: Partial<RoomInfo>): void {
+    Object.assign(this.room, patch);
+    if (this.view !== 'room') { this.ready = false; this.show('room'); } else this.render();
+  }
   setCode(code: string | null): void { this.code = code; if (this.view === 'searching') this.render(); }
   setError(text: string): void { this.error = text; this.show('lobby'); }
 
@@ -88,8 +120,26 @@ export class OnlineLobby {
           <div class="ol-sep">— or play a friend —</div>
           <button class="btn" data-act="create">Create private room</button>
           <div class="ol-join"><input id="ol-code" maxlength="5" placeholder="CODE" value="${esc(this.joinCode)}" autocomplete="off" spellcheck="false"><button class="btn" data-act="join">Join</button></div>
+          ${this.cb.onRoomQuick ? `<div class="ol-sep">— 5v5 online (humans + bots) —</div>
+          <button class="btn" data-act="room-quick">5v5 quick match</button>
+          <button class="btn" data-act="room-create">Create 5v5 room</button>
+          <button class="btn" data-act="room-join">Join 5v5 room (code above)</button>` : ''}
           ${this.error ? `<div class="ol-error">${esc(this.error)}</div>` : ''}
           <button class="btn" data-act="back" style="margin-top:14px">Back</button>
+        </div>`;
+    } else if (this.view === 'room') {
+      const r = this.room;
+      const me = r.players.find(p => p.pid === r.localPid);
+      const row = (p: LobbyPlayer) => `<tr class="${p.pid === r.localPid ? 'me' : ''}" data-pid="${p.pid}"><td>${esc(p.name)}</td>${r.teams ? `<td>${p.side}</td>` : ''}<td>${p.host ? 'host' : p.ready ? 'ready' : '…'}</td></tr>`;
+      this.el.innerHTML = `
+        <div class="menu panel ol" id="ol-room">
+          <h2>${esc(r.title)}</h2>
+          ${r.code ? `<div class="ol-codebox"><div class="ol-label">ROOM CODE</div><div class="ol-code" id="ol-roomcode">${esc(r.code)}</div></div>` : ''}
+          <table class="ol-players" id="ol-players"><tbody>${r.players.map(row).join('')}</tbody></table>
+          <div class="ol-status"><span class="ol-spin"></span><span id="ol-status">${esc(r.status)}${r.secondsLeft >= 0 ? ` · <b id="ol-left">${r.secondsLeft}</b> s` : ''}</span></div>
+          ${me && r.teams ? `<div class="ol-join">${(['attackers', 'defenders', 'auto'] as const).map(t => `<button class="btn ${me.team === t ? 'primary' : ''}" data-team="${t}">${t}</button>`).join('')}</div>` : ''}
+          ${r.isHost ? '<button class="btn primary" data-act="room-start">Start (bots fill empty slots)</button>' : me ? `<button class="btn" data-act="room-ready">${this.ready ? 'Not ready' : 'Ready'}</button>` : ''}
+          <button class="btn" data-act="cancel" style="margin-top:14px">Leave</button>
         </div>`;
     } else if (this.view === 'searching') {
       const link = this.code ? `${location.origin}${location.pathname}?join=${this.code}` : '';
@@ -127,8 +177,16 @@ export class OnlineLobby {
 
   private onClick = (e: MouseEvent): void => {
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
+    const team = (e.target as HTMLElement).closest<HTMLElement>('[data-team]')?.dataset.team as TeamChoice | undefined;
+    if (team) { this.cb.onRoomTeam?.(team); return; }
     if (!act) return;
-    if (act === 'quick') { this.code = null; this.cb.onQuickMatch(this.name); }
+    if (act === 'room-quick') this.cb.onRoomQuick?.(this.name);
+    else if (act === 'room-create') this.cb.onRoomCreate?.(this.name);
+    else if (act === 'room-join') this.cb.onRoomJoin?.(this.name, this.joinCode);
+    else if (act === 'room-start') this.cb.onRoomStart?.();
+    else if (act === 'room-ready') { this.ready = !this.ready; this.cb.onRoomReady?.(this.ready); this.render(); }
+    else if (act === 'quick') {
+ this.code = null; this.cb.onQuickMatch(this.name); }
     else if (act === 'create') { this.code = null; this.cb.onCreateRoom(this.name); }
     else if (act === 'join') this.join();
     else if (act === 'cancel') this.cb.onCancel();

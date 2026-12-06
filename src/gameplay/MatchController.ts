@@ -42,6 +42,23 @@ export interface MatchHooks {
   createCombatant(name: string, team: TeamId, isPlayer: boolean): Combatant;
 }
 
+/**
+ * Online play: who controls each combatant (in creation order). 'local' is
+ * this machine's human, 'remote' another machine's human (moved by the
+ * network), 'bot' the AI. Without a roster: the human + 4 bots vs 5 bots.
+ */
+export interface MatchSlot { name: string; side: TeamId; control: 'local' | 'remote' | 'bot'; agent: string }
+
+export interface MatchOptions {
+  roster?: readonly MatchSlot[];
+  /**
+   * False on an online client: the host runs the round flow, bots and spike;
+   * this side only mirrors them (see net/sync.ts, SpikeNetAdapter).
+   */
+  simulate?: boolean;
+  canSee?: (a: V3, b: V3) => boolean;
+}
+
 export class MatchController {
   readonly rounds: RoundManager;
   readonly spike: SpikeSystem;
@@ -59,6 +76,11 @@ export class MatchController {
   private plantedThisRound = false;
   readonly players: Combatant[] = [];
   readonly human: Combatant;
+  /** Combatants moved by another machine's player (online host). Never bots. */
+  readonly remoteHumans = new Set<number>();
+  /** False on an online client (state comes from the host). */
+  readonly simulate: boolean;
+  private agentOf = new Map<number, string>();
   private nav: BotNavigation;
   private directors: Record<TeamId, BotDirector>;
   private bots: BotController[] = [];
@@ -69,16 +91,29 @@ export class MatchController {
   private unsub: (() => void)[] = [];
 
   constructor(private bus: EventBus<GameEvents>, private world: CollisionWorld, private shooting: ShootingSystem,
-    private map: MapDef, private rng: Rng, hooks: MatchHooks, canSee?: (a: V3, b: V3) => boolean) {
+    private map: MapDef, private rng: Rng, hooks: MatchHooks, opts: MatchOptions | ((a: V3, b: V3) => boolean) = {}) {
+    if (typeof opts === 'function') opts = { canSee: opts };
+    const canSee = opts.canSee;
+    this.simulate = opts.simulate ?? true;
     this.rounds = new RoundManager(bus);
     this.spike = new SpikeSystem(map.sites, bus);
 
-    // Squad 0 = the human's squad (starts attacking).
-    this.human = hooks.createCombatant('You', 'attackers', true);
-    this.human.squad = 0;
-    this.players.push(this.human);
-    for (const n of ALLY_NAMES) { const c = hooks.createCombatant(n, 'attackers', false); c.squad = 0; this.players.push(c); }
-    for (const n of ENEMY_NAMES) { const c = hooks.createCombatant(n, 'defenders', false); c.squad = 1; this.players.push(c); }
+    // Squad 0 starts attacking (offline: the human's squad).
+    const roster: readonly MatchSlot[] = opts.roster ?? [
+      { name: 'You', side: 'attackers', control: 'local', agent: '' },
+      ...ALLY_NAMES.map(n => ({ name: n, side: 'attackers' as TeamId, control: 'bot' as const, agent: '' })),
+      ...ENEMY_NAMES.map(n => ({ name: n, side: 'defenders' as TeamId, control: 'bot' as const, agent: '' })),
+    ];
+    let human: Combatant | null = null;
+    for (const slot of roster) {
+      const c = hooks.createCombatant(slot.name, slot.side, slot.control === 'local');
+      c.squad = slot.side === 'attackers' ? 0 : 1;
+      if (slot.control === 'local') human = c;
+      if (slot.control === 'remote') this.remoteHumans.add(c.id);
+      if (slot.agent) this.agentOf.set(c.id, slot.agent);
+      this.players.push(c);
+    }
+    this.human = human ?? this.players[0];
     for (const c of this.players) this.stats.set(c.id, { kills: 0, deaths: 0, assists: 0, damage: 0, plants: 0, defuses: 0 });
 
     this.abilities = new AbilitySystem(world, bus, rng, shooting, () => this.players,
@@ -100,7 +135,7 @@ export class MatchController {
       attackers: new BotDirector('attackers', this.ctx, this.nav),
       defenders: new BotDirector('defenders', this.ctx, this.nav),
     };
-    for (const c of this.players) if (!c.isPlayer) this.bots.push(new BotController(c, this.ctx, this.nav, this.directors[c.team]));
+    if (this.simulate) for (const c of this.players) if (this.isBot(c)) this.bots.push(new BotController(c, this.ctx, this.nav, this.directors[c.team]));
 
     // Stats.
     this.unsub.push(bus.on('hit', e => {
@@ -148,6 +183,8 @@ export class MatchController {
   }
 
   get phase(): RoundPhase { return this.rounds.phase; }
+  /** AI-controlled (not this machine's human, not a remote human). */
+  isBot(c: Combatant): boolean { return !c.isPlayer && !this.remoteHumans.has(c.id); }
   /** Movement is frozen during the buy phase (spawn barrier stand-in). */
   get movementLocked(): boolean { return this.rounds.phase === 'buy' || this.rounds.phase === 'matchEnd'; }
   /** Weapons are only live while the round is running (and during round-end exit frags). */
@@ -168,7 +205,8 @@ export class MatchController {
       let k = 0;
       for (const c of this.players) {
         if (c.squad !== squad) continue;
-        this.abilities.setAgent(c, c.isPlayer ? humanAgent : pool[k++ % pool.length]);
+        const fixed = this.agentOf.get(c.id);
+        this.abilities.setAgent(c, c.isPlayer ? humanAgent : fixed ?? pool[k++ % pool.length]);
       }
     }
   }
@@ -212,17 +250,18 @@ export class MatchController {
       c.activeSlot = c.loadout.primary ? 'primary' : 'secondary';
       c.weapon!.equip();
     }
-    this.botsBuy();
-    // Spike to a random attacker (bots and human alike).
+    if (this.simulate) this.botsBuy();
+    // Spike to a random attacker (bots and human alike). Online clients get the real carrier from the host.
     const attackers = this.players.filter(c => c.team === 'attackers');
     const carrier = attackers[Math.floor(this.rng() * attackers.length)];
     this.spike.reset(carrier);
     // Fresh directors/bots each round (sides may have swapped). Dispose the old
     // ones first so their bus listeners don't accumulate.
     this.disposeAi();
+    if (!this.simulate) { this.bots = []; return; }
     this.directors.attackers = new BotDirector('attackers', this.ctx, this.nav);
     this.directors.defenders = new BotDirector('defenders', this.ctx, this.nav);
-    this.bots = this.players.filter(c => !c.isPlayer).map(c => new BotController(c, this.ctx, this.nav, this.directors[c.team]));
+    this.bots = this.players.filter(c => this.isBot(c)).map(c => new BotController(c, this.ctx, this.nav, this.directors[c.team]));
     for (const b of this.bots) b.resetForRound();
     this.directors.attackers.onRoundStart(this.rounds.round);
     this.directors.defenders.onRoundStart(this.rounds.round);
@@ -234,7 +273,7 @@ export class MatchController {
     for (const c of this.players) { avg[c.squad] += this.economy.get(c.id); n[c.squad]++; }
     const need = RULES.roundsToWin - 1;
     for (const c of this.players) {
-      if (c.isPlayer) continue;
+      if (!this.isBot(c)) continue;
       const other = c.squad === 0 ? 1 : 0;
       const items = planBotBuys({
         credits: this.economy.get(c.id),
@@ -271,6 +310,28 @@ export class MatchController {
     this.shareReveals(dt);
     for (const c of this.players) if (!c.alive) c.deadTime += dt;
     this.rounds.update(dt, this.alive('attackers'), this.alive('defenders'), this.spike);
+  }
+
+  /**
+   * Online client: the host simulates; this keeps local bookkeeping going
+   * (spike in slot 4, ability visuals, death timers).
+   */
+  clientUpdate(dt: number): void {
+    this.syncSpikeSlot();
+    this.abilities.enabled = this.combatLive;
+    this.abilities.preMove();
+    this.abilities.update(dt);
+    for (const c of this.players) if (!c.alive) c.deadTime += dt;
+  }
+
+  /** Online host: a remote human left — the AI takes over their character. */
+  replaceWithBot(c: Combatant): void {
+    if (!this.remoteHumans.delete(c.id) || !this.simulate) return;
+    c.interact = false;
+    if (this.rounds.phase === 'matchEnd') return;
+    const bot = new BotController(c, this.ctx, this.nav, this.directors[c.team]);
+    bot.resetForRound();
+    this.bots.push(bot);
   }
 
   /** Bots consider their abilities a few times per second. */

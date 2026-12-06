@@ -5,6 +5,8 @@
 import './ui/ui.css';
 import { Game } from './core/Game';
 import { install, manual, params, seedFrom } from './hook';
+import { MODE_INFO, type TeamChoice } from './core/matchConfig';
+import { mapForMode } from './map/maps';
 import type { GameMode as MatchMode, MatchConfig } from './core/matchConfig';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
@@ -37,12 +39,24 @@ Object.assign(window, {
     game,
   },
 });
+// Online test entry: ?online=host|join|quick&mode=spike&map=foundry[&code=K7QPM&name=A&agent=phantom&team=auto&search=20&net=loopback]
+const online = params.get('online');
+if (online === 'host' || online === 'join' || online === 'quick') {
+  const mode = (params.get('mode') ?? 'spike') as MatchMode;
+  const team = params.get('team') as TeamChoice | null;
+  game.beginOnline({
+    mode: mode in MODE_INFO ? mode : 'spike',
+    mapId: mapForMode(mode in MODE_INFO ? mode : 'spike', params.get('map')).id,
+    agentId: params.get('agent') ?? undefined,
+    online: { role: online, code: params.get('code') ?? undefined, team: team ?? 'auto', searchSeconds: Number(params.get('search')) || undefined },
+  }, params.get('name') ?? undefined);
+}
 const startScene = params.get('scene');
 // ?mode=tdm|ffa|spike&map=<id> (tests): start that mode straight away.
 const startMode = params.get('mode') as MatchMode | null;
 if (startScene === 'training' || startScene === 'play') game.play('training');
 else if (startScene === 'match') game.play('match', params.get('agent') ?? undefined);
-else if (startMode === 'tdm' || startMode === 'ffa' || startMode === 'spike') {
+else if (!online && (startMode === 'tdm' || startMode === 'ffa' || startMode === 'spike')) {
   game.startMatch({ mode: startMode, mapId: params.get('map') ?? '', agentId: params.get('agent') ?? undefined });
 }
 

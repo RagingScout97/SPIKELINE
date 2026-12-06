@@ -100,7 +100,8 @@ export class ShootingSystem {
     return result;
   }
 
-  private lastHitPoint: V3 = { x: 0, y: 0, z: 0 };
+  /** Where the last bullet that hit a combatant ended (hit events, online hit claims). */
+  lastHitPoint: V3 = { x: 0, y: 0, z: 0 };
 
   private melee(shooter: Combatant, result: ShotResult): void {
     const def = shooter.weapon!.def;
