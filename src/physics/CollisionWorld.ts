@@ -195,6 +195,12 @@ export class CollisionWorld {
           p.y = hit.maxY + EPS;
           continue;
         }
+        // Already inside this box before moving (e.g. an ability wall spawned on the
+        // body): let it walk out the near side instead of pinning it in place.
+        const cen = axis === 'x' ? (hit.minX + hit.maxX) / 2 : (hit.minZ + hit.maxZ) / 2;
+        const sx = axis === 'x' ? start : p.x, sz = axis === 'z' ? start : p.z;
+        if ((d > 0) === (start > cen) && sx + r > hit.minX + EPS && sx - r < hit.maxX - EPS && sz + r > hit.minZ + EPS && sz - r < hit.maxZ - EPS &&
+            p.y + h > hit.minY + EPS && p.y < hit.maxY - EPS) break;
         // Otherwise push back out of the face we ran into.
         // Never resolve behind the pre-move position: if the box we touch was
         // already overlapping at the start (e.g. after a refused step-up), its
@@ -216,7 +222,9 @@ export class CollisionWorld {
     const vHit = this.firstOverlap(p.x - r, p.y, p.z - r, p.x + r, p.y + h, p.z + r);
     if (vHit) {
       if (dy <= 0 && vHit.maxY - p.y <= -dy + stepHeight) { p.y = vHit.maxY; body.grounded = true; v.y = 0; }
-      else if (dy > 0) { p.y = vHit.minY - h - EPS; v.y = 0; }
+      // Head bump only against a ceiling (bottom above the feet); a collider the body is
+      // already inside must not push it down through the floor.
+      else if (dy > 0 && vHit.minY > p.y - dy) { p.y = Math.max(p.y - dy, vHit.minY - h - EPS); v.y = 0; }
       // Otherwise the body started inside geometry (e.g. a wall spawned on it): leave it
       // so horizontal resolution can push it out next tick instead of teleporting on top.
     }

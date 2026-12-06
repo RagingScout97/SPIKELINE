@@ -1,14 +1,15 @@
 /**
- * Validation for every 5v5 map (MATCH_MAPS): spawns, dummies and nav nodes stand clear on
- * the ground, nav links are walkable straight lines, the graph is connected and
- * both sites are reachable from the attacker spawn.
+ * Validation for every map (5v5 MATCH_MAPS + deathmatch SMALL_MAPS): spawns, dummies and nav
+ * nodes stand clear on the ground, nav links are walkable straight lines, the graph is
+ * connected; spike maps: both sites are reachable from the attacker spawn; small maps:
+ * size, deathmatch spawn pool and nav coverage.
  *
  * MAP_ASCII=1 npx vitest run tests/unit/map  prints a 1 char = 1 m top-down view of each map
  * (north / defenders at the top).
  */
 import { describe, expect, it } from 'vitest';
 import { CollisionWorld, MASK } from '../../../src/physics/CollisionWorld';
-import { MATCH_MAPS } from '../../../src/map/maps';
+import { MATCH_MAPS, SMALL_MAPS, mapsForMode, mapForMode } from '../../../src/map/maps';
 import type { MapDef, NavNodeDef, Vec3T } from '../../../src/map/MapTypes';
 
 const RADIUS = 0.3;
@@ -83,7 +84,10 @@ function asciiMap(map: MapDef): string {
   return rows.join('\n');
 }
 
-describe.each(MATCH_MAPS.map((m) => [m.def.name, m.def] as const))('%s map', (_name, map) => {
+const ALL_MAPS = [...MATCH_MAPS, ...SMALL_MAPS];
+
+describe.each(ALL_MAPS.map((m) => [m.def.name, m.def] as const))('%s map', (_name, map) => {
+  const spikeMap = map.sites.length > 0;
   const world = buildWorld(map);
 
   const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -103,7 +107,7 @@ describe.each(MATCH_MAPS.map((m) => [m.def.name, m.def] as const))('%s map', (_n
   });
 
   it('spawns and dummies stand clear on the ground', () => {
-    const pts = [...map.spawns.attackers, ...map.spawns.defenders, ...map.dummies];
+    const pts = [...map.spawns.attackers, ...map.spawns.defenders, ...map.dummies, ...(map.dmSpawns ?? [])];
     const bad = pts.map((p) => [p, standable(world, p)] as const).filter(([, e]) => e);
     expect(bad).toEqual([]);
     expect(map.dummies).toHaveLength(6);
@@ -144,7 +148,7 @@ describe.each(MATCH_MAPS.map((m) => [m.def.name, m.def] as const))('%s map', (_n
     expect(bfs(map.nav, 0).size).toBe(map.nav.length);
   });
 
-  it('each site has at least 3 site-tagged nodes inside its plant zone', () => {
+  it.runIf(spikeMap)('each site has at least 3 site-tagged nodes inside its plant zone', () => {
     for (const id of ['A', 'B'] as const) {
       const tag = id === 'A' ? 'siteA' : 'siteB';
       const n = map.nav.filter((x) => x.tags?.includes(tag) && inSite(map, id, x.pos)).length;
@@ -152,7 +156,7 @@ describe.each(MATCH_MAPS.map((m) => [m.def.name, m.def] as const))('%s map', (_n
     }
   });
 
-  it('both sites are reachable from the attacker spawn', () => {
+  it.runIf(spikeMap)('both sites are reachable from the attacker spawn', () => {
     const start = map.nav.find((n) => n.tags?.includes('attackerSpawn'))!;
     const reach = bfs(map.nav, start.id);
     for (const tag of ['siteA', 'siteB']) {
@@ -162,6 +166,56 @@ describe.each(MATCH_MAPS.map((m) => [m.def.name, m.def] as const))('%s map', (_n
 
   it('stays within the block budget', () => {
     expect(map.blocks.length).toBeLessThan(400);
+  });
+});
+
+describe.each(SMALL_MAPS.map((m) => [m.def.name, m.def] as const))('%s (small deathmatch map)', (_name, map) => {
+  const world = buildWorld(map);
+  const flat = (a: Vec3T, b: Vec3T) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+
+  it('is 40-60 m across, has no spike sites and a boundary', () => {
+    for (const k of [0, 1]) {
+      const size = map.bounds.max[k] - map.bounds.min[k];
+      expect(size).toBeGreaterThanOrEqual(40);
+      expect(size).toBeLessThanOrEqual(60);
+    }
+    expect(map.sites).toEqual([]);
+    expect(map.blocks.filter((b) => b.kind === 'boundary').length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('has a large, spread-out deathmatch spawn pool, 1.5 m apart', () => {
+    const sp = map.dmSpawns ?? [];
+    expect(sp.length).toBeGreaterThanOrEqual(16);
+    for (let i = 0; i < sp.length; i++) for (let j = i + 1; j < sp.length; j++) expect(flat(sp[i], sp[j])).toBeGreaterThanOrEqual(1.5);
+    // Spread: spawns in every quadrant.
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) expect(sp.some((p) => p[0] * sx > 0 && p[2] * sz > 0)).toBe(true);
+  });
+
+  it('has elevation: walkable nav nodes above the ground floor', () => {
+    expect(map.ramps.length).toBeGreaterThanOrEqual(2);
+    expect(map.nav.filter((n) => n.pos[1] > 1).length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('every spawn has a nav node within 3 m reachable by a clear line', () => {
+    const bad = (map.dmSpawns ?? []).filter((p) => !map.nav.some((n) => Math.abs(n.pos[1] - p[1]) < 0.5 && flat(n.pos, p) < 3 &&
+      world.lineClear(v(p, 0.5), v(n.pos, 0.5), MASK.MOVE)));
+    expect(bad).toEqual([]);
+  });
+
+  it('nav covers the map densely', () => {
+    const area = (map.bounds.max[0] - map.bounds.min[0]) * (map.bounds.max[1] - map.bounds.min[1]);
+    expect(map.nav.length).toBeGreaterThan(area / 16);
+  });
+});
+
+describe('small map registry', () => {
+  it('lists the small maps for tdm and ffa only', () => {
+    expect(SMALL_MAPS.length).toBeGreaterThanOrEqual(2);
+    for (const mode of ['tdm', 'ffa'] as const) expect(mapsForMode(mode).map((m) => m.id)).toEqual(SMALL_MAPS.map((m) => m.id));
+    expect(mapsForMode('spike').map((m) => m.id)).toEqual(MATCH_MAPS.map((m) => m.id));
+    expect(mapForMode('ffa', 'CORALPOINT').id).toBe('coralpoint');
+    expect(mapForMode('tdm', 'foundry').id).toBe(SMALL_MAPS[0].id);
+    expect(new Set(ALL_MAPS.map((m) => m.id)).size).toBe(ALL_MAPS.length);
   });
 });
 

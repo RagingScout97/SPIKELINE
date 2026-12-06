@@ -80,6 +80,8 @@ export interface MapDef {
   ramps: MapRampDef[];
   sites: MapSiteDef[];
   spawns: { attackers: Vec3T[]; defenders: Vec3T[] };
+  /** Deathmatch (tdm / ffa) respawn pool, spread over the whole map. Absent on 5v5 maps. */
+  dmSpawns?: Vec3T[];
   labels: MapLabelDef[];
   callouts: MapCalloutDef[];
   /** Practice dummy positions (Stage 1 target practice). */

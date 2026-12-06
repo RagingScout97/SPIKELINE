@@ -28,7 +28,7 @@ export class Combatant {
   /** True while the interact key (plant/defuse) is held — set by PlayerController or a bot brain. */
   interact = false;
   /** Squad identity that persists across side swaps (score is per squad). */
-  squad: 0 | 1 = 0;
+  squad: number = 0;
   /** Agent id (Stage 3b) — empty until agent select exists. */
   agentId = '';
   kills = 0;
@@ -70,6 +70,14 @@ export class Combatant {
     this.yaw = yaw; this.pitch = 0;
     this.deadTime = 0;
   }
+}
+
+/**
+ * True when `a` and `b` fight each other: different side, or different squad
+ * (free-for-all gives every combatant its own squad, so everyone is hostile).
+ */
+export function isHostile(a: Combatant, b: Combatant): boolean {
+  return a !== b && (a.team !== b.team || a.squad !== b.squad);
 }
 
 /** Ray vs one combatant's hitboxes. Returns nearest zone + distance, or null. */

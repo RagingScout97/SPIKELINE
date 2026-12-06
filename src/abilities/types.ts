@@ -84,8 +84,8 @@ export interface AbilityEntity {
   kind: string;
   abilityId: string;
   ownerId: number;
-  /** Squad of the owner (0/1). Teams swap sides at half; squads do not. */
-  squad: 0 | 1;
+  /** Squad of the owner (0/1 in team modes; unique per player in FFA). Teams swap sides at half; squads do not. */
+  squad: number;
   pos: V3;
   vel: V3;
   radius: number;

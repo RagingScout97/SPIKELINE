@@ -6,7 +6,7 @@
 import type { EventBus } from '../core/EventBus';
 import type { GameEvents } from '../core/events';
 import { CollisionWorld, MASK } from '../physics/CollisionWorld';
-import { Combatant, rayCombatant } from '../entities/Combatant';
+import { Combatant, isHostile, rayCombatant } from '../entities/Combatant';
 import { computeSpread, recoilKick, sampleSpread, shotDamage, type AccuracyContext, type HitZone } from './WeaponLogic';
 import type { Rng } from '../utils/rng';
 import { MOVEMENT } from '../data/movement';
@@ -76,7 +76,7 @@ export class ShootingSystem {
       let victim: Combatant | null = null, zone: HitZone = 'body', dist = maxDist;
       for (const c of this.combatants()) {
         if (c === shooter || !c.alive) continue;
-        if (!this.friendlyFire && c.team === shooter.team) continue;
+        if (!this.friendlyFire && !isHostile(c, shooter)) continue;
         const h = rayCombatant(c, tmpEye, dir, dist);
         if (h && h.distance < dist) { victim = c; zone = h.zone; dist = h.distance; }
       }
@@ -110,7 +110,7 @@ export class ShootingSystem {
     const wall = this.world.raycast(tmpEye, tmpDir, def.range, MASK.BULLET);
     if (wall) dist = wall.distance;
     for (const c of this.combatants()) {
-      if (c === shooter || !c.alive || (!this.friendlyFire && c.team === shooter.team)) continue;
+      if (c === shooter || !c.alive || (!this.friendlyFire && !isHostile(c, shooter))) continue;
       const h = rayCombatant(c, tmpEye, tmpDir, dist);
       if (h && h.distance < dist) { victim = c; zone = h.zone; dist = h.distance; }
     }
