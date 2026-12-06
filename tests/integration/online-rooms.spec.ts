@@ -92,7 +92,7 @@ test('5v5 online room: host + client see each other, movement and a kill sync @o
   let code = '';
   for (let i = 0; i < 20 && !code; i++) { await router.deliver(); await host.waitForTimeout(20); code = (await state(host)).session?.code ?? ''; }
   expect(code).toMatch(/^[A-Z2-9]{5}$/);
-  await expect(host.locator('#ol-roomcode')).toHaveText(code);
+  await expect(host.locator('#lv-code')).toHaveText(code); // the menu's LobbyView room screen
 
   await guest.goto(build(`manual=1&net=loopback&online=join&code=${code}&name=Bravo&agent=mist`));
   await ready(guest);
@@ -102,11 +102,12 @@ test('5v5 online room: host + client see each other, movement and a kill sync @o
   }
   let hs = await state(host), gs = await state(guest);
   expect(hs.session!.players.map(p => [p.name, p.side])).toEqual([['Alpha', 'attackers'], ['Bravo', 'defenders']]);
-  await expect(guest.locator('#ol-players')).toContainText('Alpha');
+  await expect(guest.locator('#lobby-view .lv-col.attackers')).toContainText('Alpha');
+  await expect(host.locator('#lobby-view .lv-col.defenders')).toContainText('Bravo');
   await host.screenshot({ path: `${EVIDENCE}/online-room-lobby.png` });
 
   // Host starts; bots fill the other 8 slots.
-  await host.click('[data-act=room-start]');
+  await host.click('#lobby-view [data-lv=start]');
   for (let i = 0; i < 10; i++) { await router.deliver(); await host.waitForTimeout(20); }
   await pump(20);
   hs = await state(host); gs = await state(guest);
@@ -229,7 +230,7 @@ test('TDM online room: both see each other, a kill updates the score on both @on
     await router.deliver(); await host.waitForTimeout(20);
     if ((await state(host)).session?.players.length === 2) break;
   }
-  await host.click('[data-act=room-start]');
+  await host.click('#lobby-view [data-lv=start]');
   for (let i = 0; i < 10; i++) { await router.deliver(); await host.waitForTimeout(20); }
   await pump(20);
   let hs = await dmState(host), gs = await dmState(guest);

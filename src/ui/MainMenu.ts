@@ -353,6 +353,12 @@ export class MainMenu {
     return (maps.find(m => m.id === want) ?? maps[0]).id;
   }
 
+  /** Display name of a map id for a mode (lobby header). */
+  mapName(mode: GameMode, id: string): string {
+    const maps = mapsForMode(mode);
+    return (maps.find(m => m.id === id) ?? maps[0]).name;
+  }
+
   private selectedMap(): MapChoice {
     const maps = mapsForMode(this.draft.mode);
     return maps.find(m => m.id === this.draft.mapId) ?? maps[0];
@@ -421,19 +427,8 @@ export class MainMenu {
       if (d.play === 'quick') config.online.searchSeconds = QUICK_SEARCH_SECONDS;
     } else if (info.teams) config.team = d.team;
 
-    if (config.online && d.mode !== 'duel') {
-      // Team / FFA online: the lobby shell. The networking layer replaces these default
-      // hooks; without it, Start (host) or the end of the search plays the same match vs bots.
-      const lv = this.lobbyView;
-      this.el.classList.add('hidden');
-      lv.open(d.play === 'quick' ? 'search' : 'room', config, { mapName: this.selectedMap().name });
-      const offline = (): void => { lv.close(); this.cb.onStartMatch({ ...config, online: undefined, team: config.online?.team }); };
-      lv.onStart = offline;
-      lv.onSearchExpired = offline;
-      lv.onTeamChange = null; lv.onReady = null; lv.onCancel = null;
-      if (d.play === 'host') lv.setCanStart(true);
-      return;
-    }
+    // Online: Game opens the lobby screens (this.lobbyView) and drives them from the network session.
+    if (config.online) this.el.classList.add('hidden');
     if (this.cb.onStartMatch(config) === false) {
       this.reveal();
       this.toast(`${info.label} is not available yet.`);

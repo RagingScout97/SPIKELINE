@@ -125,9 +125,20 @@ test('small-map modes: TDM / FFA list the small maps and start vs bots; 1v1 is o
   expect(errors).toEqual([]);
 });
 
-test('online shells: host room lobby with team columns, quick-match search, join validation', async ({ page }) => {
-  const errors = await open(page);
-  // Host Room (TDM): room code + team columns; the network layer drives it through LobbyView.
+/** A one-page signalling stand-in for ?net=loopback: rooms can listen, nobody else is out there. */
+async function loopback(page: Page): Promise<void> {
+  await page.exposeFunction('__relayOut', (j: string) => {
+    const m = JSON.parse(j) as { op: string; id?: string; ref?: number };
+    const reply = m.op === 'listen' ? { op: 'listened', id: m.id, ok: true } : m.op === 'connect' ? { op: 'connected', ref: m.ref, cid: -1, ok: false } : null;
+    if (reply) setTimeout(() => void page.evaluate((r) => (window as unknown as { __relayIn(j: string): void }).__relayIn(r), JSON.stringify(reply)).catch(() => {}), 5);
+  });
+}
+
+test('online: host room lobby (NetSession) with team columns, quick-match search, join validation', async ({ page }) => {
+  test.setTimeout(90_000);
+  await loopback(page);
+  const errors = await open(page, 'manual=1&net=loopback');
+  // Host Room (TDM): the session's room code and players show in the LobbyView.
   await page.click('[data-act=play]');
   await page.click('[data-mode=tdm]');
   await page.click('[data-act=next]');
@@ -136,50 +147,32 @@ test('online shells: host room lobby with team columns, quick-match search, join
   await page.click('[data-lock]');
   const lobby = page.locator('#lobby-view');
   await expect(lobby).toBeVisible();
+  await expect(page.locator('#lv-code')).toHaveText(/^[A-Z2-9]{5}$/);
   await expect(lobby.locator('.lv-col')).toHaveCount(2);
   await expect(lobby.locator('.lv-p.me')).toContainText('Host');
-  await page.evaluate(() => {
-    const lv = (window as unknown as { gameDebug: { game: { menu: { lobbyView: {
-      setCode(c: string): void; setPlayers(p: unknown[]): void; setStatus(t: string): void; setCanStart(b: boolean): void;
-      onTeamChange: ((t: string) => void) | null; onStart: (() => void) | null; } } } } }).gameDebug.game.menu.lobbyView;
-    lv.setCode('K7QPX');
-    lv.setPlayers([
-      { id: 'me', name: 'Host', team: 'attackers', host: true, ready: true, me: true },
-      { id: 'a', name: 'Raven', team: 'attackers', ready: true },
-      { id: 'b', name: 'Nova', team: 'defenders' },
-      { id: 'c', name: 'Bot Kilo', team: 'defenders', bot: true, ready: true },
-    ]);
-    lv.setStatus('3 players in the room');
-    lv.setCanStart(true);
-    (window as unknown as { __lv: string[] }).__lv = [];
-    lv.onTeamChange = (t) => (window as unknown as { __lv: string[] }).__lv.push(`team:${t}`);
-    lv.onStart = () => (window as unknown as { __lv: string[] }).__lv.push('start');
-  });
-  await expect(page.locator('#lv-code')).toHaveText('K7QPX');
-  await expect(lobby.locator('.lv-col.attackers .lv-p:not(.open)')).toHaveCount(2);
-  await shot(page, 'lobby-room-desktop');
-  await page.click('[data-lv-team=defenders]');
+  await expect(lobby.locator('[data-lv=start]')).toBeEnabled();
+  await page.click('[data-lv-team=defenders]'); // → NetSession.setTeam → players event
   await expect(lobby.locator('.lv-col.defenders .lv-p.me')).toHaveCount(1);
+  // Screenshot with a fuller room (rows pushed through the LobbyView interface).
+  await page.evaluate(() => {
+    const lv = (window as unknown as { gameDebug: { game: { menu: { lobbyView: { setPlayers(p: unknown[]): void } } } } }).gameDebug.game.menu.lobbyView;
+    lv.setPlayers([
+      { id: '0', name: 'Host', team: 'defenders', host: true, me: true },
+      { id: '1', name: 'Raven', team: 'attackers', ready: true },
+      { id: '2', name: 'Nova', team: 'defenders', ready: true },
+    ]);
+  });
+  await shot(page, 'lobby-room-desktop');
+  // Start: bots fill the empty slots, the online TDM match begins.
   await page.click('[data-lv=start]');
-  expect(await page.evaluate(() => (window as unknown as { __lv: string[] }).__lv)).toEqual(['team:defenders', 'start']);
-  await page.click('[data-lv=cancel]');
-  await expect(lobby).toBeHidden();
-  await expect(page.locator('#menu [data-play]')).toHaveCount(4);
-  // Without a network layer hooked in, the host's Start plays the same match vs bots.
-  await page.click('[data-play=host]');
-  await page.click('[data-lock]');
-  await page.click('[data-lv=start]');
-  await step(page, 3);
+  await step(page, 5);
   expect(await state(page)).toMatchObject({ state: 'playing', mode: 'tdm' });
+  await expect(lobby).toBeHidden();
   await unlock(page);
   await page.evaluate(() => (window as unknown as { gameDebug: { game: { quitToMenu(): void } } }).gameDebug.game.quitToMenu());
-  await page.click('[data-act=play]');
-  await page.click('[data-mode=tdm]');
-  await page.click('[data-act=next]');
 
-  // Quick Match (FFA): searching screen with timer, player count and Cancel.
-  await page.click('[data-act=back]');
-  await page.click('[data-act=back]');
+  // Quick Match (FFA): searching screen with timer, player count, countdown and Cancel.
+  await page.click('[data-act=play]');
   await page.click('[data-mode=ffa]');
   await page.click('[data-act=next]');
   await page.click('[data-play=quick]');
@@ -187,13 +180,16 @@ test('online shells: host room lobby with team columns, quick-match search, join
   await expect(lobby.locator('.lv-search')).toBeVisible();
   await expect(page.locator('#lv-elapsed')).toHaveText('0:00');
   await expect(page.locator('#lv-count')).toContainText('1 / 8');
+  await expect(page.locator('#lv-fill')).toContainText(/in \d+s/);
   await page.waitForTimeout(2200);
   await expect(page.locator('#lv-elapsed')).not.toHaveText('0:00');
   await shot(page, 'search-desktop');
   await page.keyboard.press('Escape');
   await expect(lobby).toBeHidden();
+  await expect(page.locator('#menu [data-play]')).toHaveCount(4);
+  expect(await page.evaluate(() => (window as unknown as { gameDebug: { game: { session: unknown } } }).gameDebug.game.session)).toBeNull();
 
-  // Join Room (1v1): a bad code shows an error; a good one moves on to agent select.
+  // Join Room: a bad code shows an error; a good one moves on to agent select.
   await page.click('[data-play=join]');
   await shot(page, 'join-desktop');
   await page.click('[data-act=join-go]');
@@ -273,7 +269,8 @@ async function phone(browser: Browser): Promise<{ page: Page; close(): Promise<v
 test('phone: menu screens fit and work by touch', async ({ browser }) => {
   test.setTimeout(90_000);
   const { page, close } = await phone(browser);
-  const errors = await open(page);
+  await loopback(page);
+  const errors = await open(page, 'manual=1&net=loopback');
   await step(page, 10);
   await shot(page, 'main-phone');
   await page.tap('[data-act=play]');

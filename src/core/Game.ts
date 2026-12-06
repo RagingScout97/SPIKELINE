@@ -208,12 +208,6 @@ export class Game {
       onBack: () => { this.cancelMatchmaking(); this.lobby.show('none'); this.menu.show('main'); },
       onRematch: () => this.duel?.requestRematch(),
       onLeave: () => this.quitToMenu(),
-      onRoomQuick: (name) => this.beginOnline({ mode: 'spike', mapId: this.selectedMatchMapId(), online: { role: 'quick' } }, name),
-      onRoomCreate: (name) => this.beginOnline({ mode: 'spike', mapId: this.selectedMatchMapId(), online: { role: 'host' } }, name),
-      onRoomJoin: (name, code) => this.beginOnline({ mode: 'spike', mapId: this.selectedMatchMapId(), online: { role: 'join', code } }, name),
-      onRoomTeam: (t) => this.session?.setTeam(t),
-      onRoomReady: (r) => this.session?.setReady(r),
-      onRoomStart: () => this.session?.start(),
     });
     this.abilityView = new AbilityView(this.sm.scene);
     this.minimap = new Minimap(uiRoot, this.mapDef);
@@ -334,7 +328,6 @@ export class Game {
   }
 
   /** The 5v5 map to play: ?map=<id> (tests) overrides the menu choice; unknown ids mean Foundry. */
-  private selectedMatchMapId(): string { return matchMap(params.get('map') ?? this.menu.settings.map).id; }
 
   private selectedMatchMap(): MapDef {
     return matchMap(this.requestedMap ?? params.get('map') ?? this.menu.settings.map).def;
@@ -1125,12 +1118,25 @@ export class Game {
     const opts = { name: cleanName(name), agent: this.agentId, team: cfg.online?.team ?? 'auto', backend };
     const s = role === 'join' ? NetSession.join(cfg.online?.code ?? '', opts) : role === 'quick' ? NetSession.quickMatch(cfg, opts) : NetSession.host(cfg, opts);
     this.session = s;
-    const info = () => ({ code: s.code, isHost: s.isHost, localPid: s.localPid, teams: MODE_INFO[s.mode].teams, title: `${MODE_INFO[s.mode].label} online · ${role === 'quick' ? 'Quick match' : 'Room'}` });
-    this.lobby.showRoom({ ...info(), players: [], status: 'Connecting…', secondsLeft: -1 });
-    s.on('status', (t) => { if (this.session === s) this.lobby.showRoom({ ...info(), status: t }); });
-    s.on('players', (pl) => { if (this.session === s) this.lobby.showRoom({ ...info(), players: pl }); });
-    s.on('search', (e) => { if (this.session === s) this.lobby.showRoom({ secondsLeft: e.secondsLeft }); });
-    s.on('error', (t) => { if (this.session !== s) return; this.session = null; this.lobby.setError(t); });
+    // The menu's lobby screens (ui/LobbyView.ts) show the room / search.
+    const lv = this.menu.lobbyView;
+    lv.open(role === 'quick' ? 'search' : 'room', cfg, { isHost: role === 'host', mapName: this.menu.mapName(cfg.mode, cfg.mapId) });
+    lv.setCanStart(role === 'host');
+    lv.onTeamChange = (t) => s.setTeam(t);
+    lv.onReady = (r) => s.setReady(r);
+    lv.onStart = () => s.start();
+    lv.onSearchExpired = null; // the session starts itself when the search ends
+    lv.onCancel = () => { if (this.session === s) { s.leave(); this.session = null; } };
+    const live = () => this.session === s && lv.isOpen;
+    s.on('status', (t) => { if (!live()) return; if (s.code) lv.setCode(s.code); lv.setStatus(t); });
+    s.on('players', (pl) => {
+      if (!live()) return;
+      if (lv.config && lv.config.mode !== s.mode) lv.setMode(s.mode, this.menu.mapName(s.mode, s.mapId));
+      if (s.code) lv.setCode(s.code);
+      lv.setPlayers(pl.map(p => ({ id: String(p.pid), name: p.name, team: MODE_INFO[s.mode].teams ? p.side : null, host: p.host, ready: p.ready, me: p.pid === s.localPid })));
+    });
+    s.on('search', (e) => { if (live()) lv.setSearch(e.secondsLeft, e.found); });
+    s.on('error', (t) => { if (this.session !== s) return; this.session = null; if (lv.isOpen) lv.setError(t); else this.lobby.setError(t); });
     s.on('start', (st) => {
       if (this.session !== s) { st.link.close(); return; }
       this.session = null;
@@ -1142,11 +1148,11 @@ export class Game {
   private startOnlineMatch(info: StartInfo): void {
     if (info.mode !== 'spike' && info.mode !== 'tdm' && info.mode !== 'ffa') {
       info.link.close();
-      this.lobby.setError(`${MODE_INFO[info.mode]?.label ?? info.mode} is not available online.`);
+      this.menu.lobbyView.setError(`${MODE_INFO[info.mode]?.label ?? info.mode} is not available online.`);
       return;
     }
     this.lobby.show('none');
-    this.menu.show('none');
+    this.menu.show('none'); // also closes the lobby view
     this.agentSelect.show(false);
     this.clearRoster();
     const me = info.roster.find(r => r.pid === info.localPid);

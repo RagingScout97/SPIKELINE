@@ -235,3 +235,5 @@
   .mm-showcase { display: none; }
 }
 html.touch .mm-foot, html.touch .mm-hint { display: none; }
+.lv-error { color: var(--bad); font-weight: 700; }
+#lobby-view .mm-body { animation: none; } /* re-renders on every lobby update: no replayed fade */

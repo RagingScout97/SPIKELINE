@@ -8,7 +8,7 @@
  * the on* hooks to hear what the local player does. Leaving (Cancel / Leave)
  * always closes the view and returns to the menu; onCancel is told first.
  */
-import { MODE_INFO, type MatchConfig, type TeamChoice } from '../core/matchConfig';
+import { MODE_INFO, type GameMode, type MatchConfig, type TeamChoice } from '../core/matchConfig';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
@@ -42,6 +42,12 @@ export interface LobbyView {
   setStatus(text: string): void;
   /** Host: enable the Start button. */
   setCanStart(can: boolean): void;
+  /** Quick match: seconds until bots fill in, and players found so far. */
+  setSearch(secondsLeft: number, found: number): void;
+  /** A fatal error: shown in place of the status; only Leave is left. */
+  setError(text: string): void;
+  /** The room's real mode / map (a joiner learns them from the host). */
+  setMode(mode: GameMode, mapName?: string): void;
   /** The local player picked a team (team modes). */
   onTeamChange: ((team: TeamChoice) => void) | null;
   /** The local player toggled Ready. */
@@ -73,6 +79,9 @@ export class LobbyScreen implements LobbyView {
   private status = '';
   private canStart = false;
   private ready = false;
+  private error = '';
+  private secondsLeft = -1;
+  private found = 0;
   private started = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
 
@@ -96,6 +105,9 @@ export class LobbyScreen implements LobbyView {
     this.status = kind === 'search' ? 'Looking for players…' : this.isHost ? 'Waiting for players to join…' : 'Connecting to the room…';
     this.canStart = false;
     this.ready = false;
+    this.error = '';
+    this.secondsLeft = config.online?.searchSeconds ?? -1;
+    this.found = 1;
     const team = config.online?.team;
     this.players = [{ id: 'me', name: this.myName(), team: MODE_INFO[config.mode].teams ? (team === 'defenders' ? 'defenders' : 'attackers') : null, me: true, host: this.isHost }];
     this.started = performance.now();
@@ -113,14 +125,32 @@ export class LobbyScreen implements LobbyView {
     this.el.innerHTML = '';
   }
 
-  setCode(code: string | null): void { this.code = code; this.render(); }
+  setCode(code: string | null): void { if (code === this.code) return; this.code = code; this.render(); }
   setPlayers(list: readonly LobbyPlayer[]): void { this.players = list.map(p => ({ ...p })); this.render(); }
   setStatus(text: string): void {
     this.status = text;
+    if (this.error) return;
     const s = this.el.querySelector('#lv-status');
     if (s) s.textContent = text; else this.render();
   }
   setCanStart(can: boolean): void { this.canStart = can; this.render(); }
+  setSearch(secondsLeft: number, found: number): void {
+    this.secondsLeft = secondsLeft; this.found = found;
+    const c = this.el.querySelector('#lv-count'), f = this.el.querySelector('#lv-fill');
+    if (c && f) { c.innerHTML = `${Math.max(1, found)}<small> / ${this.config ? MODE_INFO[this.config.mode].maxPlayers : 10}</small>`; f.textContent = this.fillText(); } else this.render();
+  }
+  setError(text: string): void { this.error = text; this.canStart = false; this.render(); }
+  setMode(mode: GameMode, mapName?: string): void {
+    if (!this.config) return;
+    this.config = { ...this.config, mode };
+    if (mapName) this.mapName = mapName;
+    this.render();
+  }
+
+  private fillText(): string {
+    if (this.secondsLeft >= 0) return `Bots fill the empty slots in ${this.secondsLeft}s.`;
+    return 'Empty slots are filled with bots when the search ends.';
+  }
 
   /** Seconds since the screen opened (search timer). */
   get elapsed(): number { return Math.floor((performance.now() - this.started) / 1000); }
@@ -129,7 +159,7 @@ export class LobbyScreen implements LobbyView {
     const t = this.el.querySelector('#lv-elapsed');
     if (t) t.textContent = fmt(this.elapsed);
     const limit = this.config?.online?.searchSeconds;
-    if (this.kind === 'search' && limit && this.elapsed >= limit) {
+    if (this.kind === 'search' && limit && this.elapsed >= limit && this.onSearchExpired) {
       if (this.timer) clearInterval(this.timer);
       this.timer = null;
       this.onSearchExpired?.();
@@ -145,8 +175,7 @@ export class LobbyScreen implements LobbyView {
         <div class="mm-crumbs"><span>Online</span><b>${esc(info.label)}</b></div>
       </div>`;
     if (this.kind === 'search') {
-      const max = info.maxPlayers, found = Math.max(1, this.players.filter(p => !p.bot).length);
-      const fill = cfg.online?.searchSeconds;
+      const max = info.maxPlayers, found = Math.max(1, this.found, this.players.filter(p => !p.bot).length);
       this.el.innerHTML = `${head}
         <div class="mm-body lv-search">
           <div class="lv-radar" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
@@ -155,8 +184,8 @@ export class LobbyScreen implements LobbyView {
             <div><span class="lv-big" id="lv-elapsed">${fmt(this.elapsed)}</span><span class="lv-cap">Elapsed</span></div>
             <div><span class="lv-big" id="lv-count">${found}<small> / ${max}</small></span><span class="lv-cap">Players found</span></div>
           </div>
-          <div class="lv-status" id="lv-status">${esc(this.status)}</div>
-          <div class="mm-sub">${fill ? `Bots fill the empty slots after ${fill}s.` : 'Empty slots are filled with bots when the search ends.'}</div>
+          ${this.statusLine()}
+          <div class="mm-sub" id="lv-fill">${this.fillText()}</div>
           <button class="mm-cta ghost" data-lv="cancel">Cancel search</button>
         </div>`;
       return;
@@ -176,7 +205,7 @@ export class LobbyScreen implements LobbyView {
           </div>
           <div class="lv-meta">
             <div class="lv-cap">${esc(info.label)} · ${esc(this.mapName)}</div>
-            <div class="lv-status" id="lv-status">${esc(this.status)}</div>
+            ${this.statusLine()}
           </div>
         </div>
         <div class="lv-cols ${info.teams ? 'teams' : 'solo'}">${cols.join('')}</div>
@@ -187,11 +216,15 @@ export class LobbyScreen implements LobbyView {
             <button class="mm-chip" data-lv-team="auto">Auto</button>
           </div>` : '<div></div>'}
           <div class="lv-go">
-            <button class="mm-cta ghost ${this.ready ? 'on' : ''}" data-lv="ready">${this.ready ? 'Ready ✓' : 'Ready'}</button>
-            ${this.isHost ? `<button class="mm-cta" data-lv="start" ${this.canStart ? '' : 'disabled'}>Start match</button>` : ''}
+            ${this.isHost ? `<button class="mm-cta" data-lv="start" ${this.canStart ? '' : 'disabled'}>Start match</button>`
+              : `<button class="mm-cta ghost ${this.ready ? 'on' : ''}" data-lv="ready" ${this.error ? 'disabled' : ''}>${this.ready ? 'Ready ✓' : 'Ready'}</button>`}
           </div>
         </div>
       </div>`;
+  }
+
+  private statusLine(): string {
+    return this.error ? `<div class="lv-status lv-error" id="lv-status" role="alert">${esc(this.error)}</div>` : `<div class="lv-status" id="lv-status">${esc(this.status)}</div>`;
   }
 
   private column(title: string, team: 'attackers' | 'defenders' | null, list: LobbyPlayer[], slots: number): string {
