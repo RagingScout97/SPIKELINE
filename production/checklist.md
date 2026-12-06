@@ -146,3 +146,14 @@ Simplified-but-functional items are marked `[~]` with a note — never silently 
 - [x] typecheck clean; unit 224 passing; Playwright 30 passing (merged main)
 ### Known follow-ups
 - Training always uses Crucible (the map picker only affects 5v5); the human player still walks through bots; a camera seeing all 10 characters is close to the 400-draw-call budget; `audio.spec.ts` is timing-sensitive under heavy machine load
+
+## Stage 5 — Modes, online, menu (2026-12-06)
+- [x] Team Deathmatch + Free for All vs bots (`DeathmatchController`, `data/deathmatch.ts`): 3 s respawn at the safest spawn, 2 s spawn protection, kill/time limits, Tab scoreboard, results screen; FFA hostility via `isHostile`
+- [x] Small maps **Lantern Yard** (48×48) and **Coral Point** (56×44), auto nav graph (`map/navgen.ts`), `SMALL_MAPS` / `mapsForMode`
+- [x] Online (PeerJS, host-authoritative): rooms with codes (≤10, team select, ready), Quick Match (public slots, ~20 s search, 2nd human on the other team, bots fill), snapshots 20 Hz + reliable events, host hit validation, a bot takes over a player who drops; spike, TDM and FFA (`NetSession`, `SpikeNetAdapter`, `DmNetAdapter`)
+- [x] New menu: Play → mode → map → Vs Bots / Quick Match / Host / Join → team → agent; keyboard, mouse and touch; `LobbyView`
+- [x] Scroll wheel cycles weapons (setting: normal / inverted / off)
+### Verification
+- [x] typecheck clean; unit 297 (+4 skipped); Playwright 44 (incl. loopback two-browser online rooms + online TDM)
+### Known follow-ups
+- Real-internet PeerJS path is untested in CI; abilities simulated per machine online (bot ability walls show for everyone); no host migration; host trusts client movement apart from a speed check; offline `MatchConfig.team` not used yet; training always uses Crucible
