@@ -58,13 +58,15 @@ import { RelayBackend, type NetBackend } from '../net/transport';
 import { PeerBackend } from '../net/peerBackend';
 import { NetHost, NetClient, type ClientEvent } from '../net/sync';
 import { SpikeNetAdapter } from '../gameplay/SpikeNetAdapter';
+import { DmNetAdapter } from '../gameplay/DmNetAdapter';
+import type { ModeAdapter } from '../net/sync';
 import { MODE_INFO } from './matchConfig';
 import { DeathmatchController, type DmMode } from '../gameplay/DeathmatchController';
 import { DeathmatchHUD, type DmRowInfo } from '../ui/DeathmatchHUD';
 import { isHostile } from '../entities/Combatant';
 import type { MatchConfig } from './matchConfig';
 import { WEAPONS, ARMOR, type WeaponSlot } from '../data/weapons';
-import { TEAMS, SKIN_TONES, type TeamId } from '../data/teams';
+import { TEAMS, SKIN_TONES, FFA_COLORS, type TeamId } from '../data/teams';
 import { GAME } from '../data/game';
 import { RULES } from '../data/rules';
 import { makeRng, type Rng } from '../utils/rng';
@@ -188,7 +190,7 @@ export class Game {
     this.hud.positionOf = (id) => { const c = this.combatants.find(x => x.id === id); return c ? { x: c.pos.x, z: c.pos.z } : null; };
     this.hud.el.classList.add('hidden');
     this.matchHud = new MatchHUD(uiRoot, () => (this.netLink ? this.quitToMenu() : this.startSpikeMatch()), () => this.quitToMenu());
-    this.dmHud = new DeathmatchHUD(uiRoot, () => { if (this.dm) this.startDeathmatch(this.dm.mode, null); }, () => this.quitToMenu());
+    this.dmHud = new DeathmatchHUD(uiRoot, () => { if (this.netLink) this.quitToMenu(); else if (this.dm) this.startDeathmatch(this.dm.mode, null); }, () => this.quitToMenu());
     this.matchHud.setVisible(false);
     this.menu = new MainMenu(uiRoot, {
       onPlay: () => this.openAgentSelect('match'),
@@ -339,7 +341,7 @@ export class Game {
     const c = new Combatant(this.nextId++, name, team, isPlayer, GAME.maxHealth);
     this.combatants.push(c);
     if (!isPlayer) {
-      const t = TEAMS[team];
+      const t = this.mode === 'ffa' ? FFA_COLORS[(c.id - 1) % FFA_COLORS.length] : TEAMS[team];
       const skin = SKIN_TONES[c.id % SKIN_TONES.length];
       this.views.push(new CharacterView(c, { primary: t.primary, secondary: t.secondary, accent: t.accent, skin }, this.sm.scene));
     } else {
@@ -669,6 +671,7 @@ export class Game {
     // Deathmatch: B cycles the primary (now while spawn-protected, else next life).
     if (dm && this.controller.enabled && this.input.pressed('buy')) {
       const id = dm.cyclePrimary(p);
+      this.netClient?.action('cycle', null);
       if (p.weapon) this.bus.emit('weaponSwitch', { id: p.id, weaponId: p.weapon.def.id });
       this.hud.announce(null);
       this.hud.announce(WEAPONS[id].name.toUpperCase(), dm.statOf(p.id)!.protectedFor > 0 || dm.phase === 'countdown' ? 'Equipped' : 'Equipped on your next spawn', '#f2f4f8', 1.5);
@@ -713,7 +716,8 @@ export class Game {
     } else if (duel) {
       duel.update(dt);
     } else if (dm) {
-      dm.update(dt);
+      if (this.netClient) { this.netClient.update(dt); dm.clientUpdate(dt); }
+      else { this.netHost?.beforeSim(dt); dm.update(dt); this.netHost?.afterSim(dt); }
     } else if (this.training) {
       if (!p.alive) {
         p.deadTime += dt;
@@ -1131,16 +1135,11 @@ export class Game {
       this.beginMatchmaking(role === 'quick' ? 'quick' : role === 'host' ? 'create' : 'join', name, cfg.online?.code ?? '');
       return;
     }
-    if (cfg.mode !== 'spike') {
-      // NetSession rooms work for any mode; the in-game sync has a ModeAdapter for spike only so far.
-      this.lobby.setError(`${MODE_INFO[cfg.mode]?.label ?? cfg.mode} is not available online yet — try 5v5 Spike or 1v1.`);
-      return;
-    }
     const backend: NetBackend = params.get('net') === 'loopback' ? new RelayBackend() : new PeerBackend();
     const opts = { name: cleanName(name), agent: this.agentId, team: cfg.online?.team ?? 'auto', backend };
     const s = role === 'join' ? NetSession.join(cfg.online?.code ?? '', opts) : role === 'quick' ? NetSession.quickMatch(cfg, opts) : NetSession.host(cfg, opts);
     this.session = s;
-    const info = () => ({ code: s.code, isHost: s.isHost, localPid: s.localPid, title: `${MODE_INFO[s.mode].label} online · ${role === 'quick' ? 'Quick match' : 'Room'}` });
+    const info = () => ({ code: s.code, isHost: s.isHost, localPid: s.localPid, teams: MODE_INFO[s.mode].teams, title: `${MODE_INFO[s.mode].label} online · ${role === 'quick' ? 'Quick match' : 'Room'}` });
     this.lobby.showRoom({ ...info(), players: [], status: 'Connecting…', secondsLeft: -1 });
     s.on('status', (t) => { if (this.session === s) this.lobby.showRoom({ ...info(), status: t }); });
     s.on('players', (pl) => { if (this.session === s) this.lobby.showRoom({ ...info(), players: pl }); });
@@ -1153,41 +1152,54 @@ export class Game {
     });
   }
 
-  /** The room started: build the match from the host's roster and wire the sync. */
+  /** The room started: build the match (spike / tdm / ffa) from the host's roster and wire the sync. */
   private startOnlineMatch(info: StartInfo): void {
-    if (info.mode !== 'spike') {
+    if (info.mode !== 'spike' && info.mode !== 'tdm' && info.mode !== 'ffa') {
       info.link.close();
-      this.lobby.setError(`${MODE_INFO[info.mode]?.label ?? info.mode} is not available online yet.`);
+      this.lobby.setError(`${MODE_INFO[info.mode]?.label ?? info.mode} is not available online.`);
       return;
     }
     this.lobby.show('none');
     this.menu.show('none');
     this.agentSelect.show(false);
     this.clearRoster();
-    this.loadMap(matchMap(info.mapId).def);
-    this.mode = 'match';
     const me = info.roster.find(r => r.pid === info.localPid);
     if (me) this.agentId = me.agent;
     const roster: MatchSlot[] = info.roster.map(r => ({
       name: r.name, side: r.side, agent: r.agent,
       control: r.pid === info.localPid ? 'local' : r.pid >= 0 ? 'remote' : 'bot',
     }));
-    const m = this.match = new MatchController(this.bus, this.world, this.shooting, this.mapDef, this.rng,
-      { createCombatant: (n, t, p) => this.createCombatant(n, t, p) }, { roster, simulate: info.isHost });
+    const create = { createCombatant: (n: string, t: TeamId, p: boolean) => this.createCombatant(n, t, p) };
     this.abilityView.clear();
     this.dmHud.hideResults();
     this.matchHud.hideResults();
-    this.matchHud.setVisible(true);
+    this.buyMenu.show(false);
     this.minimap.setVisible(true);
-    m.start(this.agentId);
-    const deps = {
-      link: info.link, bus: this.bus, world: this.world, shooting: this.shooting, abilities: m.abilities,
-      combatants: () => m.players, local: m.human, mode: new SpikeNetAdapter(m),
-    };
+    let players: Combatant[], local: Combatant, abilities: AbilitySystem, mode: ModeAdapter;
+    if (info.mode === 'spike') {
+      this.loadMap(matchMap(info.mapId).def);
+      this.mode = 'match';
+      const m = this.match = new MatchController(this.bus, this.world, this.shooting, this.mapDef, this.rng, create, { roster, simulate: info.isHost });
+      this.matchHud.setVisible(true);
+      m.start(this.agentId);
+      players = m.players; local = m.human; abilities = m.abilities; mode = new SpikeNetAdapter(m);
+    } else {
+      this.loadMap(mapForMode(info.mode, info.mapId).def);
+      this.mode = info.mode;
+      const dm = this.dm = new DeathmatchController(this.bus, this.world, this.shooting, this.mapDef, this.rng, create, info.mode, { roster, simulate: info.isHost });
+      this.matchHud.setVisible(false);
+      dm.start(this.agentId);
+      players = dm.players; local = dm.human!; abilities = dm.abilities;
+      mode = new DmNetAdapter(dm, info.isHost ? undefined : { bus: this.bus, local });
+      const r = dm.rules;
+      this.hud.announce(info.mode === 'tdm' ? 'TEAM DEATHMATCH' : 'FREE FOR ALL',
+        `Online · ${info.mode === 'tdm' ? `first team to ${r.killLimit} kills` : `first to ${r.killLimit} kills`} · ${this.keyName('buy')}: change weapon`, '#ffd166', 3);
+    }
+    const deps = { link: info.link, bus: this.bus, world: this.world, shooting: this.shooting, abilities, combatants: () => players, local, mode };
     this.netLink = info.link;
     if (info.isHost) {
       const pidToId = new Map<number, number>();
-      info.roster.forEach((r, i) => { if (r.pid >= 0) pidToId.set(r.pid, m.players[i].id); });
+      info.roster.forEach((r, i) => { if (r.pid >= 0) pidToId.set(r.pid, players[i].id); });
       this.netHost = new NetHost(deps, pidToId);
       this.netHost.onLeft = (_c, name) => this.hud.announce(`${name.toUpperCase()} LEFT`, 'A bot took over', '#ffd166', 2.5);
     } else {

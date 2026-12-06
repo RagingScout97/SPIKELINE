@@ -195,3 +195,103 @@ test('5v5 online room: host + client see each other, movement and a kill sync @o
   expect(errors).toEqual([]);
   await ctxA.close(); await ctxB.close();
 });
+
+test('TDM online room: both see each other, a kill updates the score on both @online', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const ctxA = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const ctxB = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const host = await ctxA.newPage(), guest = await ctxB.newPage();
+  const router = new Router([host, guest]);
+  const errors: string[] = [];
+  for (const [i, p] of [host, guest].entries()) {
+    await p.exposeFunction('__relayOut', (j: string) => router.handle(i, j));
+    p.on('pageerror', e => errors.push(e.message));
+    p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  }
+  const pump = async (frames: number, chunk = 4) => {
+    for (let f = 0; f < frames; f += chunk) {
+      await step(host, chunk); await step(guest, chunk);
+      await host.waitForTimeout(0);
+      await router.deliver();
+    }
+  };
+  type DmS = S & { dm?: { phase: string; teamScore: [number, number]; players: { id: number; kills: number }[] } };
+  const dmState = (p: Page) => p.evaluate(() => window.game!.state as DmS);
+  const ready = (p: Page) => expect.poll(() => p.evaluate(() => typeof window.game?.step)).toBe('function');
+
+  await host.goto(build('manual=1&net=loopback&online=host&mode=tdm&map=coralpoint&name=Alpha&agent=phantom'));
+  await ready(host);
+  let code = '';
+  for (let i = 0; i < 20 && !code; i++) { await router.deliver(); await host.waitForTimeout(20); code = (await state(host)).session?.code ?? ''; }
+  await guest.goto(build(`manual=1&net=loopback&online=join&code=${code}&name=Bravo&agent=mist`));
+  await ready(guest);
+  for (let i = 0; i < 30; i++) {
+    await router.deliver(); await host.waitForTimeout(20);
+    if ((await state(host)).session?.players.length === 2) break;
+  }
+  await host.click('[data-act=room-start]');
+  for (let i = 0; i < 10; i++) { await router.deliver(); await host.waitForTimeout(20); }
+  await pump(20);
+  let hs = await dmState(host), gs = await dmState(guest);
+  expect(hs.mode).toBe('tdm');
+  expect(gs.mode).toBe('tdm');
+  expect(hs.map).toBe(gs.map);
+  expect(gs.players!.map(p => p.name)).toEqual(hs.players!.map(p => p.name));
+  expect(gs.players!.length).toBe(10);
+  expect(gs.team).toBe('defenders');
+
+  // Only the two humans act: the host's bots stand down; walls they might have cast are cleared.
+  await host.evaluate(() => {
+    const dm = (window as unknown as Dbg).gameDebug.game.dm as { bots: unknown[] };
+    dm.bots.length = 0;
+  });
+  await pump(4 * 60, 8); // countdown → live
+  hs = await dmState(host); gs = await dmState(guest);
+  expect(hs.dm!.phase).toBe('live');
+  expect(gs.dm!.phase).toBe('live');
+
+  // Alpha (host) and Bravo (client, teleported by the host) face each other 7 m apart.
+  const ids = Object.fromEntries(hs.players!.map(p => [p.name, p.id]));
+  await host.evaluate(() => {
+    const g = (window as unknown as Dbg).gameDebug.game as unknown as {
+      player: { placeAt(x: number, y: number, z: number, yaw: number): void; pitch: number };
+      combatants: { name: string; id: number; placeAt(x: number, y: number, z: number, yaw: number): void }[];
+      netHost: { teleported(id: number): void };
+      dm: { abilities: { entities: { dead: boolean }[] } };
+    };
+    for (const e of g.dm.abilities.entities) e.dead = true;
+    const b = g.combatants.find(c => c.name === 'Bravo')!;
+    b.placeAt(-25, 0, -11, Math.PI); g.netHost.teleported(b.id);
+    g.player.placeAt(-25, 0, -4, 0); g.player.pitch = -0.06;
+  });
+  await pump(30);
+  gs = await dmState(guest);
+  expect(gs.players!.find(p => p.name === 'Alpha')!.pos.z).toBeCloseTo(-4, 0);
+  expect(gs.players!.find(p => p.me)!.pos.z).toBeCloseTo(-11, 0);
+  await step(guest, 1, true);
+  await guest.screenshot({ path: `${EVIDENCE}/online-tdm-client-view.png` });
+
+  for (let i = 0; i < 12; i++) {
+    gs = await dmState(guest);
+    if (!gs.alive) break;
+    await host.evaluate(() => window.game!.hold('Mouse0', true));
+    await pump(2, 1);
+    await host.evaluate(() => window.game!.hold('Mouse0', false));
+    await pump(20);
+  }
+  await pump(12);
+  hs = await dmState(host); gs = await dmState(guest);
+  expect(gs.alive).toBe(false);
+  expect(hs.dm!.teamScore).toEqual([1, 0]);
+  expect(gs.dm!.teamScore).toEqual([1, 0]);
+  expect(gs.dm!.players.find(p => p.id === ids.Alpha)!.kills).toBe(1);
+  // The host respawns Bravo; the client follows.
+  await pump(5 * 60, 8);
+  gs = await dmState(guest);
+  expect(gs.alive).toBe(true);
+  await step(guest, 1, true);
+  await guest.screenshot({ path: `${EVIDENCE}/online-tdm-client-respawned.png` });
+
+  expect(errors).toEqual([]);
+  await ctxA.close(); await ctxB.close();
+});

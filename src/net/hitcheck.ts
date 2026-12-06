@@ -48,8 +48,9 @@ export interface ShotClaim {
 export interface HitCheckWorld {
   now: number;
   friendlyFire: boolean;
-  shooter: { id: number; alive: boolean; team: string; eye: V3; owns(weaponId: string): boolean; lastShot: number };
-  victim(id: number): { alive: boolean; team: string; history: PoseHistory; crouchHeight: number } | null;
+  shooter: { id: number; alive: boolean; eye: V3; owns(weaponId: string): boolean; lastShot: number };
+  /** `hostile`: an enemy of the shooter (other team, or other squad in FFA). */
+  victim(id: number): { alive: boolean; hostile: boolean; history: PoseHistory } | null;
   /** True when nothing solid blocks the segment. */
   clear(from: V3, to: V3): boolean;
   weapon(id: string): WeaponDef | undefined;
@@ -75,7 +76,7 @@ export function validateShot(claim: ShotClaim, w: HitCheckWorld): ShotVerdict {
     if (seen.has(h.victimId) || h.victimId === s.id) continue;
     const v = w.victim(h.victimId);
     if (!v || !v.alive) continue;
-    if (!w.friendlyFire && v.team === s.team) continue;
+    if (!w.friendlyFire && !v.hostile) continue;
     if (!(h.dist >= 0) || h.dist > def.range + 0.5) continue;
     // The point must lie on the claimed distance from the muzzle (± a little).
     const pd = Math.hypot(h.point.x - o.x, h.point.y - o.y, h.point.z - o.z);

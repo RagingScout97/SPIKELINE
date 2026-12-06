@@ -40,6 +40,8 @@ export interface RoomInfo {
   status: string;
   /** Quick match countdown (-1 = none). */
   secondsLeft: number;
+  /** False in free-for-all: no sides, no team buttons. */
+  teams: boolean;
 }
 
 export class OnlineLobby {
@@ -51,7 +53,7 @@ export class OnlineLobby {
   private joinCode = '';
   private results = { won: false, mine: 0, theirs: 0, opponent: '', rematchSent: false, rematchAsked: false };
   private reason = '';
-  private room: RoomInfo = { title: '', code: '', isHost: false, localPid: -1, players: [], status: '', secondsLeft: -1 };
+  private room: RoomInfo = { title: '', code: '', isHost: false, localPid: -1, players: [], status: '', secondsLeft: -1, teams: true };
   private ready = false;
 
   constructor(root: HTMLElement, private cb: LobbyCallbacks) {
@@ -128,14 +130,14 @@ export class OnlineLobby {
     } else if (this.view === 'room') {
       const r = this.room;
       const me = r.players.find(p => p.pid === r.localPid);
-      const row = (p: LobbyPlayer) => `<tr class="${p.pid === r.localPid ? 'me' : ''}" data-pid="${p.pid}"><td>${esc(p.name)}</td><td>${p.side}</td><td>${p.host ? 'host' : p.ready ? 'ready' : '…'}</td></tr>`;
+      const row = (p: LobbyPlayer) => `<tr class="${p.pid === r.localPid ? 'me' : ''}" data-pid="${p.pid}"><td>${esc(p.name)}</td>${r.teams ? `<td>${p.side}</td>` : ''}<td>${p.host ? 'host' : p.ready ? 'ready' : '…'}</td></tr>`;
       this.el.innerHTML = `
         <div class="menu panel ol" id="ol-room">
           <h2>${esc(r.title)}</h2>
           ${r.code ? `<div class="ol-codebox"><div class="ol-label">ROOM CODE</div><div class="ol-code" id="ol-roomcode">${esc(r.code)}</div></div>` : ''}
           <table class="ol-players" id="ol-players"><tbody>${r.players.map(row).join('')}</tbody></table>
           <div class="ol-status"><span class="ol-spin"></span><span id="ol-status">${esc(r.status)}${r.secondsLeft >= 0 ? ` · <b id="ol-left">${r.secondsLeft}</b> s` : ''}</span></div>
-          ${me ? `<div class="ol-join">${(['attackers', 'defenders', 'auto'] as const).map(t => `<button class="btn ${me.team === t ? 'primary' : ''}" data-team="${t}">${t}</button>`).join('')}</div>` : ''}
+          ${me && r.teams ? `<div class="ol-join">${(['attackers', 'defenders', 'auto'] as const).map(t => `<button class="btn ${me.team === t ? 'primary' : ''}" data-team="${t}">${t}</button>`).join('')}</div>` : ''}
           ${r.isHost ? '<button class="btn primary" data-act="room-start">Start (bots fill empty slots)</button>' : me ? `<button class="btn" data-act="room-ready">${this.ready ? 'Not ready' : 'Ready'}</button>` : ''}
           <button class="btn" data-act="cancel" style="margin-top:14px">Leave</button>
         </div>`;

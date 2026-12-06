@@ -38,6 +38,7 @@ import { BotController } from '../ai/BotController';
 import { DeathmatchDirector } from '../ai/DeathmatchDirector';
 import { MOVEMENT } from '../data/movement';
 import type { V3 } from '../utils/math';
+import type { MatchSlot } from './MatchController';
 
 export type DmMode = 'tdm' | 'ffa';
 export type DmPhase = 'countdown' | 'live' | 'matchEnd';
@@ -99,6 +100,13 @@ export interface DeathmatchOptions {
   countdown?: number;
   /** Include a human player (default true). Headless sims use bots only. */
   human?: boolean;
+  /**
+   * Online: who controls each combatant, in creation order (TDM: side per slot;
+   * FFA: everyone on their own squad). Replaces the default roster.
+   */
+  roster?: readonly MatchSlot[];
+  /** False on an online client: the host runs scoring, respawns and bots (see DmNetAdapter). */
+  simulate?: boolean;
 }
 
 const ALLY_NAMES = ['Kestrel', 'Bastion', 'Moss', 'Ember', 'Sable', 'Juniper', 'Pike'];
@@ -153,6 +161,11 @@ export class DeathmatchController {
   readonly players: Combatant[] = [];
   readonly human: Combatant | null;
   readonly state: DmState;
+  /** Online host: combatants moved by another machine's player (never bots). */
+  readonly remoteHumans = new Set<number>();
+  /** False on an online client (state comes from the host). */
+  readonly simulate: boolean;
+  private agentOf = new Map<number, string>();
   private readonly spawns: readonly Vec3T[];
   private readonly nav: BotNavigation;
   private readonly ctx: BotContext;
@@ -180,11 +193,22 @@ export class DeathmatchController {
     this.countdownTime = opts.countdown ?? DEATHMATCH.countdown;
     this.spawns = map.dmSpawns?.length ? map.dmSpawns : [...map.spawns.attackers, ...map.spawns.defenders];
     const withHuman = opts.human ?? true;
+    this.simulate = opts.simulate ?? true;
 
     // ---- roster
     const n = this.rules.players;
     let human: Combatant | null = null;
-    if (mode === 'tdm') {
+    if (opts.roster) {
+      opts.roster.forEach((slot, i) => {
+        const team: TeamId = mode === 'tdm' ? slot.side : 'defenders';
+        const c = hooks.createCombatant(slot.name, team, slot.control === 'local');
+        c.squad = mode === 'tdm' ? (team === 'attackers' ? 0 : 1) : i;
+        if (slot.control === 'local') human = c;
+        if (slot.control === 'remote') this.remoteHumans.add(c.id);
+        if (slot.agent) this.agentOf.set(c.id, slot.agent);
+        this.players.push(c);
+      });
+    } else if (mode === 'tdm') {
       if (withHuman) { human = hooks.createCombatant('You', 'attackers', true); this.players.push(human); }
       for (let i = withHuman ? 1 : 0; i < n; i++) this.players.push(hooks.createCombatant(ALLY_NAMES[(withHuman ? i - 1 : i) % ALLY_NAMES.length], 'attackers', false));
       for (let i = 0; i < n; i++) this.players.push(hooks.createCombatant(ENEMY_NAMES[i % ENEMY_NAMES.length], 'defenders', false));
@@ -198,7 +222,7 @@ export class DeathmatchController {
     let botIdx = 0;
     for (const c of this.players) {
       this.byIdMap.set(c.id, c);
-      const primary = c.isPlayer ? DEATHMATCH.primaries[0] : DEATHMATCH.botPrimaries[botIdx++ % DEATHMATCH.botPrimaries.length];
+      const primary = !this.isBot(c) ? DEATHMATCH.primaries[0] : DEATHMATCH.botPrimaries[botIdx++ % DEATHMATCH.botPrimaries.length];
       this.stat.set(c.id, { id: c.id, name: c.name, squad: c.squad, team: c.team, isPlayer: c.isPlayer, kills: 0, deaths: 0, assists: 0, streak: 0, respawnIn: 0, protectedFor: 0, primary });
     }
     this.state = {
@@ -240,15 +264,44 @@ export class DeathmatchController {
     for (const b of this.bots) b.dispose();
     for (const d of this.directors) d.dispose();
     this.bots = []; this.directors = []; this.directorOf.clear();
-    const teamDirs = new Map<number, DeathmatchDirector>();
-    for (const c of this.players) {
-      if (c.isPlayer) continue;
-      let d = this.mode === 'tdm' ? teamDirs.get(c.squad) : undefined;
-      if (!d) { d = new DeathmatchDirector(this.ctx, this.nav); this.directors.push(d); if (this.mode === 'tdm') teamDirs.set(c.squad, d); }
-      this.directorOf.set(c.id, d);
-      this.bots.push(new BotController(c, this.ctx, this.nav, d));
-    }
+    if (!this.simulate) return;
+    this.teamDirs.clear();
+    for (const c of this.players) if (this.isBot(c)) this.addBot(c);
   }
+
+  private teamDirs = new Map<number, DeathmatchDirector>();
+  private addBot(c: Combatant): BotController {
+    let d = this.mode === 'tdm' ? this.teamDirs.get(c.squad) : undefined;
+    if (!d) { d = new DeathmatchDirector(this.ctx, this.nav); this.directors.push(d); if (this.mode === 'tdm') this.teamDirs.set(c.squad, d); }
+    this.directorOf.set(c.id, d);
+    const b = new BotController(c, this.ctx, this.nav, d);
+    this.bots.push(b);
+    return b;
+  }
+
+  /** AI-controlled (not this machine's human, not a remote human). */
+  isBot(c: Combatant): boolean { return !c.isPlayer && !this.remoteHumans.has(c.id); }
+
+  /** Online host: a remote human left — the AI takes over their character. */
+  replaceWithBot(c: Combatant): void {
+    if (!this.remoteHumans.delete(c.id) || !this.simulate) return;
+    c.interact = false;
+    if (this.state.phase !== 'matchEnd') this.addBot(c).resetForRound();
+  }
+
+  /**
+   * Online client: the host runs the match; this keeps local bookkeeping going
+   * (ability visuals, death timers).
+   */
+  clientUpdate(dt: number): void {
+    this.abilities.enabled = this.state.phase === 'live';
+    this.abilities.preMove();
+    this.abilities.update(dt);
+    for (const c of this.players) if (!c.alive) c.deadTime += dt;
+  }
+
+  /** Online client: the host respawned our player — fresh deathmatch loadout here too. */
+  equipSpawnLoadout(c: Combatant): void { this.equip(c); }
 
   // ------------------------------------------------------------------ flow
   /** Starts (or restarts) the match: scores reset, everyone at a spawn, countdown. */
@@ -365,6 +418,11 @@ export class DeathmatchController {
   /** Puts `c` at `p` with full health, light armor and the deathmatch loadout. */
   private place(c: Combatant, p: Vec3T, emit: boolean): void {
     c.placeAt(p[0], p[1], p[2], yawToCentre(p));
+    this.equip(c);
+    if (emit) this.bus.emit('spawn', { id: c.id });
+  }
+
+  private equip(c: Combatant): void {
     c.health.reset(DEATHMATCH.armor);
     c.status.clear();
     c.interact = false; c.ads = false;
@@ -376,12 +434,11 @@ export class DeathmatchController {
     c.loadout.spike = null;
     c.activeSlot = 'primary';
     c.loadout.primary.equip();
-    if (emit) this.bus.emit('spawn', { id: c.id });
   }
 
   // ------------------------------------------------------------------ scoring
   private onKill(e: GameEvents['kill']): void {
-    if (this.state.phase !== 'live') return;
+    if (this.state.phase !== 'live' || !this.simulate) return;
     const v = this.byIdMap.get(e.victimId);
     const vs = this.stat.get(e.victimId);
     if (!v || !vs) return;
@@ -454,7 +511,8 @@ export class DeathmatchController {
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
     let k = 0;
     for (const c of this.players) {
-      this.abilities.setAgent(c, c.isPlayer ? humanAgent : pool[k++ % pool.length]);
+      this.abilities.setAgent(c, c.isPlayer ? humanAgent : this.agentOf.get(c.id) ?? pool[k++ % pool.length]);
+
       const st = this.abilities.stateOf(c)!;
       // No buying: one charge of each basic ability to start, the rest recharges.
       for (let i = 0; i < 2; i++) st.charges[i] = Math.max(st.charges[i], Math.min(1, st.agent.abilities[i].maxCharges));

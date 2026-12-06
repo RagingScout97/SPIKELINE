@@ -23,8 +23,8 @@
  */
 import type { EventBus } from '../core/EventBus';
 import type { GameEvents } from '../core/events';
-import type { Combatant } from '../entities/Combatant';
-import type { ShootingSystem } from '../weapons/ShootingSystem';
+import { isHostile, type Combatant } from '../entities/Combatant';
+import type { DamageGate, ShootingSystem } from '../weapons/ShootingSystem';
 import type { AbilitySystem } from '../abilities/AbilitySystem';
 import { ABILITY_SLOTS, type AbilitySlot } from '../abilities/types';
 import { MASK, type CollisionWorld } from '../physics/CollisionWorld';
@@ -54,6 +54,8 @@ export interface ModeAdapter {
   onAction(c: Combatant, action: string, value: unknown): void;
   /** Host: a remote human left; the mode hands the character to a bot. */
   replaceWithBot(c: Combatant): void;
+  /** Drops bus listeners the adapter added. */
+  dispose?(): void;
 }
 
 /** Events every mode forwards (visuals, audio, damage feedback). */
@@ -262,11 +264,11 @@ export class NetHost {
     const verdict = validateShot(claim, {
       now: this.time,
       friendlyFire: !!this.d.friendlyFire,
-      shooter: { id: c.id, alive: c.alive, team: c.team, eye, lastShot: r.lastShot, owns: (w) => (['primary', 'secondary', 'melee'] as const).some(s => c.loadout[s]?.def.id === w) },
+      shooter: { id: c.id, alive: c.alive, eye, lastShot: r.lastShot, owns: (w) => (['primary', 'secondary', 'melee'] as const).some(s => c.loadout[s]?.def.id === w) },
       victim: (id) => {
         const v = combatants().find(x => x.id === id);
         const h = this.history.get(id);
-        return v && h ? { alive: v.alive, team: v.team, history: h, crouchHeight: MOVEMENT.crouchHeight } : null;
+        return v && h ? { alive: v.alive, hostile: isHostile(v, c), history: h } : null;
       },
       clear: (a, b) => world.lineClear(a, b, MASK.BULLET),
       weapon: (id) => WEAPONS[id],
@@ -289,7 +291,8 @@ export class NetHost {
       const v = combatants().find(x => x.id === h.victimId);
       if (!v) continue;
       shooting.lastHitPoint = h.point;
-      shooting.applyDamage(c, v, h.damage, h.zone, def.armorPen, def.id, true);
+      // Not forced: the mode's damage gate (e.g. deathmatch spawn protection) still applies.
+      shooting.applyDamage(c, v, h.damage, h.zone, def.armorPen, def.id);
     }
   }
 
@@ -319,6 +322,7 @@ export class NetHost {
     for (const u of this.unsub) u();
     this.unsub.length = 0;
     if (this.d.abilities && this.origActivate) delete (this.d.abilities as unknown as Record<string, unknown>).activate;
+    this.d.mode.dispose?.();
     this.d.link.onMessage = null; this.d.link.onLeave = null;
   }
 }
@@ -343,13 +347,14 @@ export class NetClient {
   private replaying = false;
   private gone = false;
   private gotSnapshot = false;
+  private gate: DamageGate | null = null;
   onEvent: ((e: ClientEvent) => void) | null = null;
 
   constructor(private d: SyncDeps) {
     d.link.onMessage = (_from, msg) => this.inbox.push(msg);
     d.link.onLeave = () => this.hostLeft('The host left — the match is over.');
     // Damage is the host's call: nothing is applied here. Our own bullet hits become claims.
-    d.shooting.gate = (attacker, victim, amount, zone, _pen, sourceId) => {
+    d.shooting.gate = this.gate = (attacker, victim, amount, zone, _pen, sourceId) => {
       if (attacker === d.local && WEAPONS[sourceId] && !this.replaying && this.pending.length) {
         const p = d.shooting.lastHitPoint, shot = this.pending[this.pending.length - 1];
         const dist = Math.hypot(p.x - shot.o.x, p.y - shot.o.y, p.z - shot.o.z);
@@ -520,7 +525,8 @@ export class NetClient {
   dispose(): void {
     for (const u of this.unsub) u();
     this.unsub.length = 0;
-    this.d.shooting.gate = null;
+    if (this.d.shooting.gate === this.gate) this.d.shooting.gate = null;
+    this.d.mode.dispose?.();
     this.d.link.onMessage = null; this.d.link.onLeave = null;
   }
 }

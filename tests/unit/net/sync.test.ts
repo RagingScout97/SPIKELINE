@@ -74,8 +74,8 @@ describe('host hit validation', () => {
     h.record(9.8, victimAt);
     return {
       now: 10, friendlyFire: false,
-      shooter: { id: 1, alive: true, team: 'attackers', eye: { x: 0, y: 1.6, z: 0 }, owns: (w) => w === 'rifle', lastShot: 0 },
-      victim: (id) => (id === 2 ? { alive: true, team: 'defenders', history: h, crouchHeight: 1.2 } : id === 3 ? { alive: true, team: 'attackers', history: h, crouchHeight: 1.2 } : null),
+      shooter: { id: 1, alive: true, eye: { x: 0, y: 1.6, z: 0 }, owns: (w) => w === 'rifle', lastShot: 0 },
+      victim: (id) => (id === 2 ? { alive: true, hostile: true, history: h } : id === 3 ? { alive: true, hostile: false, history: h } : null),
       clear: () => true,
       weapon: (id) => WEAPONS[id],
       ...over,
