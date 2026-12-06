@@ -119,6 +119,10 @@ export interface BotSituation {
   hp: number;
   /** Seconds left in the round. */
   timeLeft: number;
+  /** Enemies known to be alive (scoreboard knowledge). */
+  enemiesAlive: number;
+  /** The spike is lying on the ground (carrier died). */
+  spikeDropped: boolean;
 }
 
 /** Behaviour of an ability kind. */

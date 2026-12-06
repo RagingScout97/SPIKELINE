@@ -52,6 +52,7 @@ export class MatchController {
   private situation: BotSituation = {
     side: 'attackers', live: false, enemy: null, enemyDist: Infinity, lastEnemyPos: null, executing: false,
     sitePos: null, spikePlanted: false, spikePos: { x: 0, y: 0, z: 0 }, hp: 100, timeLeft: 0,
+    enemiesAlive: 0, spikeDropped: false,
   };
   private siteCentres: Record<'A' | 'B', V3>;
   /** Spike was planted at some point this round (attackers' plant bonus). */
@@ -295,6 +296,9 @@ export class MatchController {
       s.spikePos = this.spike.pos;
       s.hp = c.health.hp;
       s.timeLeft = this.rounds.timeLeft;
+      const team = dir.teamState();
+      s.enemiesAlive = team.enemiesAlive;
+      s.spikeDropped = team.spikeDropped;
       this.abilities.botThink(c, s);
     }
   }
