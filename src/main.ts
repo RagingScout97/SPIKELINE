@@ -5,6 +5,8 @@
 import './ui/ui.css';
 import { Game } from './core/Game';
 import { install, manual, params, seedFrom } from './hook';
+import { MODE_INFO, type GameMode, type TeamChoice } from './core/matchConfig';
+import { matchMap } from './map/maps';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
 const ui = document.createElement('div');
@@ -35,6 +37,18 @@ Object.assign(window, {
     game,
   },
 });
+// Online test entry: ?online=host|join|quick&mode=spike&map=foundry[&code=K7QPM&name=A&agent=phantom&team=auto&search=20&net=loopback]
+const online = params.get('online');
+if (online === 'host' || online === 'join' || online === 'quick') {
+  const mode = (params.get('mode') ?? 'spike') as GameMode;
+  const team = params.get('team') as TeamChoice | null;
+  game.beginOnline({
+    mode: mode in MODE_INFO ? mode : 'spike',
+    mapId: matchMap(params.get('map')).id,
+    agentId: params.get('agent') ?? undefined,
+    online: { role: online, code: params.get('code') ?? undefined, team: team ?? 'auto', searchSeconds: Number(params.get('search')) || undefined },
+  }, params.get('name') ?? undefined);
+}
 const startScene = params.get('scene');
 if (startScene === 'training' || startScene === 'play') game.play('training');
 else if (startScene === 'match') game.play('match', params.get('agent') ?? undefined);

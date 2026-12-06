@@ -50,7 +50,13 @@ import { GRAPHICS } from '../data/graphics';
 import { TrainingRange, type DummyKind } from '../gameplay/TrainingRange';
 import { TouchControls } from '../ui/TouchControls';
 import { isTouchDevice } from '../utils/device';
-import { MatchController } from '../gameplay/MatchController';
+import { MatchController, type MatchSlot } from '../gameplay/MatchController';
+import { NetSession, type GameLink, type StartInfo } from '../net/NetSession';
+import { RelayBackend, type NetBackend } from '../net/transport';
+import { PeerBackend } from '../net/peerBackend';
+import { NetHost, NetClient, type ClientEvent } from '../net/sync';
+import { SpikeNetAdapter } from '../gameplay/SpikeNetAdapter';
+import { MODE_INFO, type MatchConfig } from './matchConfig';
 import { WEAPONS, ARMOR, type WeaponSlot } from '../data/weapons';
 import { TEAMS, SKIN_TONES, type TeamId } from '../data/teams';
 import { GAME } from '../data/game';
@@ -93,6 +99,13 @@ export class Game {
   match: MatchController | null = null;
   /** Online 1v1 (mode 'duel'). */
   duel: DuelController | null = null;
+  /** Online room / quick match before the match starts. */
+  session: NetSession | null = null;
+  /** Online 5v5: this machine hosts (runs the simulation) … */
+  netHost: NetHost | null = null;
+  /** … or mirrors the host's match. */
+  netClient: NetClient | null = null;
+  private netLink: GameLink | null = null;
 
   private mapDef: MapDef = FOUNDRY;
   private map: BuiltMap;
@@ -163,7 +176,7 @@ export class Game {
     });
     this.hud.positionOf = (id) => { const c = this.combatants.find(x => x.id === id); return c ? { x: c.pos.x, z: c.pos.z } : null; };
     this.hud.el.classList.add('hidden');
-    this.matchHud = new MatchHUD(uiRoot, () => this.startMatch(), () => this.quitToMenu());
+    this.matchHud = new MatchHUD(uiRoot, () => (this.netLink ? this.quitToMenu() : this.startMatch()), () => this.quitToMenu());
     this.matchHud.setVisible(false);
     this.menu = new MainMenu(uiRoot, {
       onPlay: () => this.openAgentSelect('match'),
@@ -186,6 +199,12 @@ export class Game {
       onBack: () => { this.cancelMatchmaking(); this.lobby.show('none'); this.menu.show('main'); },
       onRematch: () => this.duel?.requestRematch(),
       onLeave: () => this.quitToMenu(),
+      onRoomQuick: (name) => this.beginOnline({ mode: 'spike', mapId: this.selectedMatchMapId(), online: { role: 'quick' } }, name),
+      onRoomCreate: (name) => this.beginOnline({ mode: 'spike', mapId: this.selectedMatchMapId(), online: { role: 'host' } }, name),
+      onRoomJoin: (name, code) => this.beginOnline({ mode: 'spike', mapId: this.selectedMatchMapId(), online: { role: 'join', code } }, name),
+      onRoomTeam: (t) => this.session?.setTeam(t),
+      onRoomReady: (r) => this.session?.setReady(r),
+      onRoomStart: () => this.session?.start(),
     });
     this.abilityView = new AbilityView(this.sm.scene);
     this.minimap = new Minimap(uiRoot, this.mapDef);
@@ -261,7 +280,13 @@ export class Game {
     this.duel = null;
     this.sandboxAbilities?.dispose();
     this.sandboxAbilities = null;
+    this.netHost?.dispose();
+    this.netHost = null;
+    this.netClient?.dispose();
+    this.netClient = null;
     this.highlighted.clear();
+    // Ids restart per roster, so every machine in an online match numbers combatants alike.
+    this.nextId = 1;
   }
 
   /** Swaps the level: meshes, colliders, atmosphere and minimap. */
@@ -308,6 +333,8 @@ export class Game {
   }
 
   /** The 5v5 map to play: ?map=<id> (tests) overrides the menu choice; unknown ids mean Foundry. */
+  private selectedMatchMapId(): string { return matchMap(params.get('map') ?? this.menu.settings.map).id; }
+
   private selectedMatchMap(): MapDef {
     return matchMap(params.get('map') ?? this.menu.settings.map).def;
   }
@@ -452,6 +479,8 @@ export class Game {
   quitToMenu(): void {
     this.cancelMatchmaking();
     this.duel?.leave();
+    this.netLink?.close();
+    this.netLink = null;
     this.lobby.show('none');
     this.state = 'menu';
     this.hud.el.classList.add('hidden');
@@ -470,7 +499,7 @@ export class Game {
 
   /** Mid-game (or while matchmaking), leaving the page needs a confirmation. */
   private onBeforeUnload = (e: BeforeUnloadEvent): void => {
-    if (this.manual || (this.state === 'menu' && !this.matchmaking)) return;
+    if (this.manual || (this.state === 'menu' && !this.matchmaking && !this.session)) return;
     e.preventDefault();
     e.returnValue = ''; // older Chromium needs this for the prompt
   };
@@ -505,7 +534,7 @@ export class Game {
     dt = Math.min(dt, GAME.maxDeltaTime);
     this.time += dt;
     // An online duel keeps running while the pause menu is open.
-    if (this.state === 'playing' || (this.state === 'paused' && this.mode === 'duel')) this.tick(dt);
+    if (this.state === 'playing' || (this.state === 'paused' && (this.mode === 'duel' || this.netLink))) this.tick(dt);
     else this.menuCamera(dt);
     this.effects.update(dt);
     if (this.match) this.spikeView.update(dt, this.match.spike);
@@ -558,7 +587,7 @@ export class Game {
     if (abil && this.controller.enabled && p.alive) {
       for (const slot of ABILITY_SLOTS) {
         if (!this.input.pressed(slot)) continue;
-        if (duel) duel.castLocal(slot); else abil.activate(p, slot);
+        if (duel) duel.castLocal(slot); else if (this.netClient) this.netClient.castLocal(slot); else abil.activate(p, slot);
       }
     }
 
@@ -572,7 +601,8 @@ export class Game {
     if (this.controller.firedThisFrame) this.viewmodel.onShot(p.weapon?.def.category === 'sniper' || p.weapon?.def.category === 'shotgun' ? 1.8 : 1);
 
     if (m) {
-      m.update(dt);
+      if (this.netClient) { this.netClient.update(dt); m.clientUpdate(dt); }
+      else { this.netHost?.beforeSim(dt); m.update(dt); this.netHost?.afterSim(dt); }
       if (!p.alive && this.input.mousePressed(0)) this.spectateIdx++; // cycle spectate target
     } else if (duel) {
       duel.update(dt);
@@ -801,6 +831,7 @@ export class Game {
   private buyAbility(slot: AbilitySlot, buy: boolean): void {
     const m = this.match;
     if (!m) return;
+    this.netClient?.action(buy ? 'buyAb' : 'sellAb', slot);
     if (buy) m.abilities.buyCharge(this.player, slot, m.economy);
     else m.abilities.sellCharge(this.player, slot, m.economy);
   }
@@ -846,11 +877,13 @@ export class Game {
   }
 
   private buyItem(id: ShopItemId): void {
+    this.netClient?.action('buy', id);
     if (!this.match || this.match.buy(this.player, id) !== 'ok') return;
     if (this.player.weapon) this.bus.emit('weaponSwitch', { id: this.player.id, weaponId: this.player.weapon.def.id });
   }
 
   private sellItem(id: ShopItemId): void {
+    this.netClient?.action('sell', id);
     if (!this.match || !this.match.sell(this.player, id)) return;
     if (this.player.weapon) this.bus.emit('weaponSwitch', { id: this.player.id, weaponId: this.player.weapon.def.id });
   }
@@ -913,6 +946,98 @@ export class Game {
   private cancelMatchmaking(): void {
     this.matchmaking?.cancel();
     this.matchmaking = null;
+    this.session?.leave();
+    this.session = null;
+  }
+
+  // ---------------------------------------------------------------- online rooms (5v5)
+  /**
+   * Online entry for every mode: 'duel' uses the 1v1 matchmaker; other modes a
+   * NetSession room / quick match (lobby view, then startOnlineMatch).
+   */
+  beginOnline(cfg: MatchConfig, name: string = this.lobby.name): void {
+    this.cancelMatchmaking();
+    const role = cfg.online?.role ?? 'host';
+    if (cfg.agentId) this.agentId = cfg.agentId;
+    this.menu.show('none');
+    this.agentSelect.show(false);
+    if (cfg.mode === 'duel') {
+      this.lobby.openLobby();
+      this.beginMatchmaking(role === 'quick' ? 'quick' : role === 'host' ? 'create' : 'join', name, cfg.online?.code ?? '');
+      return;
+    }
+    const backend: NetBackend = params.get('net') === 'loopback' ? new RelayBackend() : new PeerBackend();
+    const opts = { name: cleanName(name), agent: this.agentId, team: cfg.online?.team ?? 'auto', backend };
+    const s = role === 'join' ? NetSession.join(cfg.online?.code ?? '', opts) : role === 'quick' ? NetSession.quickMatch(cfg, opts) : NetSession.host(cfg, opts);
+    this.session = s;
+    const info = () => ({ code: s.code, isHost: s.isHost, localPid: s.localPid, title: `${MODE_INFO[s.mode].label} online · ${role === 'quick' ? 'Quick match' : 'Room'}` });
+    this.lobby.showRoom({ ...info(), players: [], status: 'Connecting…', secondsLeft: -1 });
+    s.on('status', (t) => { if (this.session === s) this.lobby.showRoom({ ...info(), status: t }); });
+    s.on('players', (pl) => { if (this.session === s) this.lobby.showRoom({ ...info(), players: pl }); });
+    s.on('search', (e) => { if (this.session === s) this.lobby.showRoom({ secondsLeft: e.secondsLeft }); });
+    s.on('error', (t) => { if (this.session !== s) return; this.session = null; this.lobby.setError(t); });
+    s.on('start', (st) => {
+      if (this.session !== s) { st.link.close(); return; }
+      this.session = null;
+      this.startOnlineMatch(st);
+    });
+  }
+
+  /** The room started: build the match from the host's roster and wire the sync. */
+  private startOnlineMatch(info: StartInfo): void {
+    if (info.mode !== 'spike') {
+      info.link.close();
+      this.lobby.setError(`${MODE_INFO[info.mode]?.label ?? info.mode} is not available online yet.`);
+      return;
+    }
+    this.lobby.show('none');
+    this.menu.show('none');
+    this.agentSelect.show(false);
+    this.clearRoster();
+    this.loadMap(matchMap(info.mapId).def);
+    this.mode = 'match';
+    const me = info.roster.find(r => r.pid === info.localPid);
+    if (me) this.agentId = me.agent;
+    const roster: MatchSlot[] = info.roster.map(r => ({
+      name: r.name, side: r.side, agent: r.agent,
+      control: r.pid === info.localPid ? 'local' : r.pid >= 0 ? 'remote' : 'bot',
+    }));
+    const m = this.match = new MatchController(this.bus, this.world, this.shooting, this.mapDef, this.rng,
+      { createCombatant: (n, t, p) => this.createCombatant(n, t, p) }, { roster, simulate: info.isHost });
+    this.abilityView.clear();
+    this.matchHud.hideResults();
+    this.matchHud.setVisible(true);
+    this.minimap.setVisible(true);
+    m.start(this.agentId);
+    const deps = {
+      link: info.link, bus: this.bus, world: this.world, shooting: this.shooting, abilities: m.abilities,
+      combatants: () => m.players, local: m.human, mode: new SpikeNetAdapter(m),
+    };
+    this.netLink = info.link;
+    if (info.isHost) {
+      const pidToId = new Map<number, number>();
+      info.roster.forEach((r, i) => { if (r.pid >= 0) pidToId.set(r.pid, m.players[i].id); });
+      this.netHost = new NetHost(deps, pidToId);
+      this.netHost.onLeft = (_c, name) => this.hud.announce(`${name.toUpperCase()} LEFT`, 'A bot took over', '#ffd166', 2.5);
+    } else {
+      this.netClient = new NetClient(deps);
+      this.netClient.onEvent = (e) => this.onNetClientEvent(e);
+    }
+    this.setupAbilityHud();
+    this.refreshPlayerVisuals();
+    this.hud.el.classList.remove('hidden');
+    this.state = 'playing';
+    this.input.lock();
+  }
+
+  private onNetClientEvent(e: ClientEvent): void {
+    if (e.kind === 'left') { this.hud.announce(`${e.name.toUpperCase()}`, 'A player left — a bot took over', '#ffd166', 2.5); return; }
+    this.hud.announce(null);
+    this.buyMenu.show(false);
+    this.netLink = null;
+    this.lobby.showDisconnected(e.reason);
+    if (this.state === 'paused') { this.state = 'playing'; this.menu.show('none'); }
+    this.input.unlock();
   }
 
   /** Connected: build the duel on Crucible and drop the player in. */
@@ -1070,7 +1195,16 @@ export class Game {
       base.entities = this.abilities.entities.map(e => ({ kind: e.kind, owner: e.ownerId }));
       base.agent = p.agentId;
     }
+    if (this.netHost || this.netClient) {
+      base.online = {
+        host: !!this.netHost, peers: this.netLink?.peers().length ?? 0, rejected: this.netHost?.rejected ?? 0,
+        synced: this.netClient?.synced ?? true, seq: this.netClient?.lastSeq ?? 0, connected: this.netClient?.connected ?? true,
+      };
+      base.players = this.combatants.map(c => ({ id: c.id, name: c.name, team: c.team, alive: c.alive, hp: c.health.hp, pos: { ...c.pos }, me: c === this.player }));
+    }
+    if (this.session) base.session = { host: this.session.isHost, code: this.session.code, players: this.session.players.map(p => ({ name: p.name, side: p.side, pid: p.pid })) };
     base.map = this.mapDef.name;
+
     base.lobby = this.lobby.isOpen;
     if (this.training) base.dummies = this.training.dummies.map(d => ({ name: d.c.name, kind: d.kind, hp: d.c.health.hp, alive: d.c.alive, pos: { ...d.c.pos } }));
     if (this.match) {
