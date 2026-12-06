@@ -1,0 +1,33 @@
+{
+  "map": "tidewater",
+  "budget": {
+    "drawCalls": 400,
+    "triangles": 300000,
+    "simStepMs": 4
+  },
+  "attacker-spawn": {
+    "calls": 187,
+    "triangles": 12748
+  },
+  "mid": {
+    "calls": 216,
+    "triangles": 13882
+  },
+  "a-site": {
+    "calls": 223,
+    "triangles": 14676
+  },
+  "b-site": {
+    "calls": 181,
+    "triangles": 12572
+  },
+  "a-quay": {
+    "calls": 264,
+    "triangles": 16772
+  },
+  "simStepMs": 0.354,
+  "during": {
+    "phase": "live",
+    "alive": 8
+  }
+}

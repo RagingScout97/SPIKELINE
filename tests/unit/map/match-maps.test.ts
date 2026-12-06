@@ -1,14 +1,14 @@
 /**
- * Validation for the Foundry map: spawns, dummies and nav nodes stand clear on
+ * Validation for every 5v5 map (MATCH_MAPS): spawns, dummies and nav nodes stand clear on
  * the ground, nav links are walkable straight lines, the graph is connected and
  * both sites are reachable from the attacker spawn.
  *
- * MAP_ASCII=1 npx vitest run tests/unit/map  prints a 1 char = 1 m top-down view
+ * MAP_ASCII=1 npx vitest run tests/unit/map  prints a 1 char = 1 m top-down view of each map
  * (north / defenders at the top).
  */
 import { describe, expect, it } from 'vitest';
 import { CollisionWorld, MASK } from '../../../src/physics/CollisionWorld';
-import { FOUNDRY } from '../../../src/map/maps/foundry';
+import { MATCH_MAPS } from '../../../src/map/maps';
 import type { MapDef, NavNodeDef, Vec3T } from '../../../src/map/MapTypes';
 
 const RADIUS = 0.3;
@@ -83,13 +83,12 @@ function asciiMap(map: MapDef): string {
   return rows.join('\n');
 }
 
-describe('Foundry map', () => {
-  const map = FOUNDRY;
+describe.each(MATCH_MAPS.map((m) => [m.def.name, m.def] as const))('%s map', (_name, map) => {
   const world = buildWorld(map);
 
   const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
   if (env.MAP_ASCII === '1') {
-    console.log(`blocks=${map.blocks.length} ramps=${map.ramps.length} nav=${map.nav.length}\n${asciiMap(map)}`);
+    console.log(`${map.name}: blocks=${map.blocks.length} ramps=${map.ramps.length} nav=${map.nav.length}\n${asciiMap(map)}`);
   }
 
   it('has 5 spawns per team, spaced at least 1.5 m apart', () => {
@@ -163,5 +162,21 @@ describe('Foundry map', () => {
 
   it('stays within the block budget', () => {
     expect(map.blocks.length).toBeLessThan(400);
+  });
+});
+
+describe('5v5 map registry', () => {
+  it('has unique ids and names, Foundry first (default)', () => {
+    expect(MATCH_MAPS[0].id).toBe('foundry');
+    expect(new Set(MATCH_MAPS.map((m) => m.id)).size).toBe(MATCH_MAPS.length);
+    expect(new Set(MATCH_MAPS.map((m) => m.def.name)).size).toBe(MATCH_MAPS.length);
+  });
+
+  it('every map has both plant sites, ult orbs and a boundary', () => {
+    for (const { def } of MATCH_MAPS) {
+      expect(def.sites.map((s) => s.id).sort()).toEqual(['A', 'B']);
+      expect(def.ultOrbs?.length ?? 0).toBeGreaterThan(0);
+      expect(def.blocks.filter((b) => b.kind === 'boundary').length).toBeGreaterThanOrEqual(4);
+    }
   });
 });

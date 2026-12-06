@@ -20,10 +20,12 @@ export interface Settings {
   graphics: GraphicsQuality;
   /** Rebound keys (only the actions that differ from data/controls DEFAULT_BINDINGS). */
   bindings: BindingOverrides;
+  /** Id of the 5v5 map to play (see map/maps/index.ts MATCH_MAPS). */
+  map: string;
 }
 
 const KEY = 'blockfront.settings.v1';
-export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: GAME.fov, volume: 0.6, showFps: true, fullscreen: true, graphics: 'high', bindings: {} };
+export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: GAME.fov, volume: 0.6, showFps: true, fullscreen: true, graphics: 'high', bindings: {}, map: 'foundry' };
 
 export function loadSettings(): Settings {
   try {
@@ -32,6 +34,7 @@ export function loadSettings(): Settings {
       const s = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } as Settings;
       if (!['low', 'medium', 'high'].includes(s.graphics)) s.graphics = DEFAULT_SETTINGS.graphics;
       if (!s.bindings || typeof s.bindings !== 'object') s.bindings = {};
+      if (typeof s.map !== 'string') s.map = DEFAULT_SETTINGS.map;
       return s;
     }
   } catch { /* private mode or bad JSON: defaults */ }

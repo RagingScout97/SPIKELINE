@@ -135,6 +135,12 @@
 .btn:hover { background: rgba(255,255,255,0.1); border-left-color: var(--atk); padding-left: 24px; }
 .btn.primary { background: var(--atk); border-color: var(--atk); color: #140600; }
 .btn.primary:hover { filter: brightness(1.1); border-left-color: #fff; }
+/* 5v5 map picker (main menu, under the 5v5 button). */
+.map-pick { display: flex; gap: 8px; margin: -2px 0 10px; }
+.map-chip { flex: 1; font: 700 13px var(--font); letter-spacing: 2px; text-transform: uppercase; color: var(--muted); cursor: pointer;
+  background: rgba(255,255,255,0.03); border: 1px solid var(--line); border-bottom: 3px solid transparent; padding: 8px 10px; transition: all 0.12s; }
+.map-chip:hover { color: var(--text); background: rgba(255,255,255,0.08); }
+.map-chip.sel { color: var(--text); background: rgba(61,200,255,0.12); border-bottom-color: var(--def); }
 .panel { background: var(--panel-solid); border: 1px solid var(--line); padding: 22px 26px; border-radius: 4px; max-height: 86vh; overflow: auto; }
 .panel h2 { margin: 0 0 14px; letter-spacing: 4px; font-size: 22px; text-transform: uppercase; }
 .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; font-size: 14px; }

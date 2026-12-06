@@ -3,6 +3,7 @@
  * not touch game state itself.
  */
 import { loadSettings, saveSettings, DEFAULT_SETTINGS, type Settings, type GraphicsQuality } from './Settings';
+import { MATCH_MAPS, matchMap } from '../map/maps';
 import { REBINDABLE, RESERVED_KEYS, actionLabel, rebind, resolveBindings, type Action, type Bindings } from '../data/controls';
 
 export interface MenuCallbacks {
@@ -74,10 +75,11 @@ export class MainMenu {
         <div class="tagline">tactical shooter · prototype</div>
         <button class="btn primary" data-act="online">1v1 Online</button>
         <button class="btn" data-act="play">5v5 vs bots</button>
+        <div class="map-pick" role="radiogroup" aria-label="5v5 map">${MATCH_MAPS.map(m => `<button class="map-chip ${matchMap(this.settings.map).id === m.id ? 'sel' : ''}" data-map="${m.id}" role="radio" aria-checked="${matchMap(this.settings.map).id === m.id}" title="${m.blurb}">${m.def.name}</button>`).join('')}</div>
         <button class="btn" data-act="training">Training (test abilities)</button>
         <button class="btn" data-act="controls">Controls</button>
         <button class="btn" data-act="settings">Settings</button>
-        <div class="note"><b>1v1 Online:</b> duel a friend (room code) or a random player on the small "Crucible" arena.<br><b>5v5:</b> you + 4 bots vs 5 bots on "Foundry".<br><b>Training:</b> dummies and unlimited abilities.</div>
+        <div class="note"><b>1v1 Online:</b> duel a friend (room code) or a random player on the small "Crucible" arena.<br><b>5v5:</b> you + 4 bots vs 5 bots on the map picked above (${matchMap(this.settings.map).def.name}: ${matchMap(this.settings.map).blurb.toLowerCase()}).<br><b>Training:</b> dummies and unlimited abilities.</div>
       </div>`;
     if (view === 'pause') return `
       <div class="menu">
@@ -150,6 +152,14 @@ export class MainMenu {
     if (bind) {
       this.listening = this.listening === bind ? null : bind;
       this.commitBindings();
+      return;
+    }
+    const mapId = (e.target as HTMLElement).closest<HTMLElement>('[data-map]')?.dataset.map;
+    if (mapId) {
+      this.settings.map = matchMap(mapId).id;
+      saveSettings(this.settings);
+      this.cb.onSettingsChanged(this.settings);
+      if (this.view === 'main') this.el.innerHTML = this.render('main');
       return;
     }
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;

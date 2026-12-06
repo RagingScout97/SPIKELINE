@@ -26,6 +26,10 @@ These events are also the audio hooks for Stage 4.
 - **Combatant = logic, CharacterView = visuals.** The human player and bots share Combatant, Movement,
   WeaponInstance and ShootingSystem; only the "brain" differs (PlayerController vs BotController).
 - **Viewmodel in its own scene** rendered after the world with depth cleared, so it never clips.
+- **Maps are pure data** (`src/map/maps/*.ts`). The selectable 5v5 maps (Foundry, Tidewater) are listed in
+  `src/map/maps/index.ts` (`MATCH_MAPS`); the choice is a persisted setting (`?map=<id>` overrides it for tests).
+  Bots, spike, minimap and abilities read everything from the `MapDef` (sites, spawns, nav tags, ult orbs).
+  Online 1v1 and training always use Crucible.
 - **Instanced map rendering**: one InstancedMesh per block kind with per-instance colour, plus a
   world-space grid shader for readability.
 - **Seeded RNG** (`src/utils/rng.ts`) for spread and AI, so test runs are deterministic.
