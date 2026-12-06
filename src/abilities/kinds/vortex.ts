@@ -72,11 +72,12 @@ registerKind('shockwave', {
       sys.damage(user.id, c, p.damage, def.id);
       sys.emit(c.id, def.id, 'hit', c.pos);
     }
-    const fx = -Math.sin(user.yaw), fz = -Math.cos(user.yaw);
+    // Blast visual along the full aim (the cone test above is already 3D).
+    const f = user.forward({ x: 0, y: 0, z: 0 });
     const width = 2 * p.range * Math.tan(Math.min(half, 75 * DEG)) * 0.6;
-    sys.spawn(user, 'shockwave', def.id, { x: user.pos.x + fx * p.range / 2, y: user.pos.y + 1, z: user.pos.z + fz * p.range / 2 }, {
+    sys.spawn(user, 'shockwave', def.id, { x: user.pos.x + f.x * p.range / 2, y: user.pos.y + 1 + f.y * p.range / 2, z: user.pos.z + f.z * p.range / 2 }, {
       life: 0.35, radius: p.range,
-      shape: { type: 'box', color: def.color, opacity: 0.6, size: { x: width, y: 1.6, z: p.range }, glow: true, yaw: user.yaw },
+      shape: { type: 'box', color: def.color, opacity: 0.6, size: { x: width, y: 1.6, z: p.range }, glow: true, yaw: user.yaw, pitch: user.pitch },
     });
     sys.emit(user.id, def.id, 'activate', user.pos);
     return true;

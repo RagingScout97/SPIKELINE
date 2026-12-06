@@ -71,6 +71,12 @@ export interface ShapeDesc {
   pulse?: number;
   /** Rotation about Y (radians) for boxes/beams. */
   yaw?: number;
+  /**
+   * Tilt up (radians, + = up) applied before `yaw`: a beam's length axis
+   * (local X) or a box's forward axis (local −Z, its `size.z` length) rises
+   * by this angle, so pitched beams/waves follow the caster's aim.
+   */
+  pitch?: number;
 }
 
 export interface AbilityEntity {

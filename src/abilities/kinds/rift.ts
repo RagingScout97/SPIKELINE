@@ -5,7 +5,7 @@ import type { AbilityDef, AbilityEntity } from '../types';
 import type { Combatant } from '../../entities/Combatant';
 import type { V3 } from '../../utils/math';
 import { MASK } from '../../physics/CollisionWorld';
-import { eyeSees, flatDist } from './common';
+import { beamHits, eyeSees, flatDist } from './common';
 
 const tmpA: V3 = { x: 0, y: 0, z: 0 };
 const tmpB: V3 = { x: 0, y: 0, z: 0 };
@@ -25,24 +25,29 @@ function knownEnemiesNear(sys: AbilitySystem, bot: Combatant, p: V3, range: numb
 // ---------------------------------------------------------------- rectangle waves
 
 /**
- * Spawns a ground rectangle starting at the user's feet along their flat aim
- * (`length` × `width`). It shows as a faint telegraph for `delay` s, then
- * triggers (through walls) once and flashes briefly. Data: ox/oz origin,
- * dx/dz direction, len, w, delay, plus `extra`.
+ * Spawns a wave: a wide 3D beam from the user's eye along their full aim
+ * (yaw and pitch), `length` long and `width` wide (a flat-ended capsule of
+ * radius width/2). It shows as a faint telegraph slab for `delay` s, then
+ * triggers once through walls and flashes briefly. Data: ox/oy/oz origin,
+ * dx/dy/dz direction, len, w, delay, plus `extra`.
  */
 function spawnWave(sys: AbilitySystem, user: Combatant, def: AbilityDef, kind: string, extra: Record<string, number>): AbilityEntity {
   const p = def.params;
-  const dx = -Math.sin(user.yaw), dz = -Math.cos(user.yaw);
-  const centre = { x: user.pos.x + dx * p.length / 2, y: user.pos.y + 0.5, z: user.pos.z + dz * p.length / 2 };
+  sys.aim(user, tmpA, tmpB);
+  const o = tmpA, d = tmpB;
+  const centre = { x: o.x + d.x * p.length / 2, y: o.y + d.y * p.length / 2, z: o.z + d.z * p.length / 2 };
   sys.emit(user.id, def.id, 'activate', user.pos);
   return sys.spawn(user, kind, def.id, centre, {
     life: p.delay + 0.35, state: 'charge', radius: p.length / 2,
-    data: { ox: user.pos.x, oy: user.pos.y, oz: user.pos.z, dx, dz, len: p.length, w: p.width, delay: p.delay, ...extra },
-    shape: { type: 'box', color: def.color, opacity: 0.25, size: { x: p.width, y: 0.1, z: p.length }, glow: true, yaw: user.yaw, pulse: 2 },
+    data: { ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z, len: p.length, w: p.width, delay: p.delay, ...extra },
+    shape: { type: 'box', color: def.color, opacity: 0.25, size: { x: p.width, y: 0.1, z: p.length }, glow: true, yaw: user.yaw, pitch: Math.asin(Math.max(-1, Math.min(1, d.y))), pulse: 2 },
   });
 }
 
-/** Steps a wave entity; on trigger calls `hit` for each enemy in its rectangle. Returns true on the trigger frame. */
+const waveO: V3 = { x: 0, y: 0, z: 0 };
+const waveD: V3 = { x: 0, y: 0, z: 0 };
+
+/** Steps a wave entity; on trigger calls `hit` for each enemy its beam touches. Returns true on the trigger frame. */
 function stepWave(sys: AbilitySystem, e: AbilityEntity, hit: (c: Combatant) => void): boolean {
   const d = e.data;
   if (e.state !== 'charge') {
@@ -54,17 +59,13 @@ function stepWave(sys: AbilitySystem, e: AbilityEntity, hit: (c: Combatant) => v
   if (e.age < d.delay) return false;
   e.state = 'done';
   sys.emit(e.ownerId, e.abilityId, 'impact', e.pos);
-  for (const c of sys.combatants()) {
-    if (!c.alive || c.squad === e.squad) continue;
-    const rx = c.pos.x - d.ox, rz = c.pos.z - d.oz;
-    const along = rx * d.dx + rz * d.dz;
-    const lat = Math.abs(rx * d.dz - rz * d.dx);
-    if (along < 0 || along > d.len || lat > d.w / 2 || Math.abs(c.pos.y - d.oy) > 4) continue;
-    hit(c);
-    sys.emit(c.id, e.abilityId, 'hit', c.pos);
+  waveO.x = d.ox; waveO.y = d.oy; waveO.z = d.oz;
+  waveD.x = d.dx; waveD.y = d.dy; waveD.z = d.dz;
+  for (const h of beamHits(sys, waveO, waveD, d.len, d.w / 2, { squad: e.squad, throughWalls: true })) {
+    hit(h.c);
+    sys.emit(h.c.id, e.abilityId, 'hit', h.c.pos);
   }
   if (e.shape) { e.shape.size.y = 2.2; e.shape.opacity = 0.75; e.shape.pulse = 0; }
-  e.pos.y = d.oy + 1.1;
   return true;
 }
 
@@ -79,8 +80,8 @@ function waveTarget(bot: Combatant, s: { enemy: Combatant | null; lastEnemyPos: 
 }
 
 /**
- * Breach Wave: after `delay` s, a `length` × `width` rectangle along the
- * user's flat aim passes through walls and blinds every enemy in it for `blind` s.
+ * Breach Wave: after `delay` s, a `length` × `width` beam along the user's
+ * aim (pitch included) passes through walls and blinds every enemy in it for `blind` s.
  */
 registerKind('breachWave', {
   activate(sys, user, def) {
@@ -96,8 +97,7 @@ registerKind('breachWave', {
     if (!s.live || sys.rng() > 0.3) return false;
     const t = waveTarget(bot, s, def.params.length);
     if (!t) return false;
-    sys.lookAt(bot, t);
-    bot.pitch = 0;
+    sys.lookAt(bot, { x: t.x, y: t.y + 1.2, z: t.z }); // waves follow pitch: aim at chest height
     return sys.activate(bot, def.slot) === 'ok';
   },
 });
@@ -179,8 +179,9 @@ registerKind('seeker', {
     }
     const b = e.colliders[0];
     if (b) {
-      b.minX = e.pos.x - SEEK_HALF; b.minY = e.pos.y - SEEK_HALF; b.minZ = e.pos.z - SEEK_HALF;
-      b.maxX = e.pos.x + SEEK_HALF; b.maxY = e.pos.y + SEEK_HALF; b.maxZ = e.pos.z + SEEK_HALF;
+      tmpA.x = e.pos.x - SEEK_HALF; tmpA.y = e.pos.y - SEEK_HALF; tmpA.z = e.pos.z - SEEK_HALF;
+      tmpB.x = e.pos.x + SEEK_HALF; tmpB.y = e.pos.y + SEEK_HALF; tmpB.z = e.pos.z + SEEK_HALF;
+      sys.moveCollider(b, tmpA, tmpB);
     }
   },
   botUse(sys, bot, def, s) {
@@ -262,8 +263,8 @@ registerKind('concussiveCharge', {
 // ---------------------------------------------------------------- earthbreaker
 
 /**
- * Earthbreaker (ultimate): a huge `length` × `width` rectangle along the
- * user's aim; after `delay` s it erupts through walls, concussing enemies in
+ * Earthbreaker (ultimate): a huge `length` × `width` beam along the
+ * user's aim (pitch included); after `delay` s it erupts through walls, concussing enemies in
  * it for `concuss` s and knocking them up at `knockUp` m/s.
  */
 registerKind('earthbreaker', {
@@ -288,8 +289,7 @@ registerKind('earthbreaker', {
     else if (s.side === 'defenders' && s.spikePlanted && flatDist(bot.pos, s.spikePos) < p.length * 0.8 && flatDist(bot.pos, s.spikePos) > 5) target = s.spikePos;
     else if (s.enemy && s.enemyDist < p.length * 0.8 && knownEnemiesNear(sys, bot, s.enemy.pos, p.width / 2) >= 2) target = s.enemy.pos;
     if (!target) return false;
-    sys.lookAt(bot, target);
-    bot.pitch = 0;
+    sys.lookAt(bot, { x: target.x, y: target.y + 1.2, z: target.z }); // waves follow pitch: aim at chest height
     return sys.activate(bot, def.slot) === 'ok';
   },
 });

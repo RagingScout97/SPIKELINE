@@ -84,6 +84,41 @@ export class CollisionWorld {
     if (i >= 0) this.boxes.splice(i, 1);
   }
 
+  /**
+   * Moves and/or resizes an existing box in place (dynamic colliders: drones,
+   * sliding walls). Keeps the same Box object, id and list slot, so every
+   * query (overlap, ground, raycast) sees the new bounds immediately and the
+   * old spot is free. There is no spatial index today: if one is added it must
+   * be updated here. Returns false if `box` is not in this world.
+   * Solid (MOVE) boxes moved onto a body can trap it: follow with ejectBodies.
+   */
+  moveBox(box: Box, min: V3, max: V3): boolean {
+    if (this.boxes.indexOf(box) < 0) return false;
+    box.minX = Math.min(min.x, max.x); box.minY = Math.min(min.y, max.y); box.minZ = Math.min(min.z, max.z);
+    box.maxX = Math.max(min.x, max.x); box.maxY = Math.max(min.y, max.y); box.maxZ = Math.max(min.z, max.z);
+    return true;
+  }
+
+  /**
+   * Pushes every body overlapping `box` out through the box's thinnest
+   * horizontal side, so a freshly placed or moved solid collider never traps
+   * anyone. Returns how many bodies were moved.
+   */
+  ejectBodies(box: Box, bodies: Iterable<Body>): number {
+    let n = 0;
+    const b = box;
+    for (const body of bodies) {
+      const p = body.pos, r = body.radius;
+      if (p.x + r <= b.minX || p.x - r >= b.maxX || p.z + r <= b.minZ || p.z - r >= b.maxZ) continue;
+      if (p.y + body.height <= b.minY || p.y >= b.maxY) continue;
+      const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+      if (b.maxX - b.minX <= b.maxZ - b.minZ) p.x = p.x < cx ? b.minX - r - 0.01 : b.maxX + r + 0.01;
+      else p.z = p.z < cz ? b.minZ - r - 0.01 : b.maxZ + r + 0.01;
+      n++;
+    }
+    return n;
+  }
+
   /** Removes every collider (map switch). */
   clear(): void { this.boxes.length = 0; this.ramps.length = 0; }
 
@@ -268,6 +303,35 @@ export function rayBox(o: V3, d: V3, minX: number, minY: number, minZ: number,
   }
   RAY_RESULT.t = tmin; RAY_RESULT.axis = axis < 0 ? 1 : axis; RAY_RESULT.sign = axis < 0 ? 1 : sign;
   return RAY_RESULT;
+}
+
+/**
+ * Closest approach of the segment o + d·t (t ∈ [0, len], `d` normalized) to an
+ * AABB: squared distance and the `t` where it occurs. A segment that pierces
+ * the box reports distance 0 at its entry point. Used for thick beams
+ * (capsule = segment + radius) against hitboxes.
+ */
+export function segmentBoxDist2(o: V3, d: V3, len: number, minX: number, minY: number, minZ: number,
+  maxX: number, maxY: number, maxZ: number): { dist2: number; t: number } {
+  const hit = rayBox(o, d, minX, minY, minZ, maxX, maxY, maxZ, len);
+  if (hit) return { dist2: 0, t: hit.t };
+  // Squared distance from a point on the line to a convex box is convex in t:
+  // golden-section search finds the minimum.
+  const f = (t: number): number => {
+    const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
+    const ex = x < minX ? minX - x : x > maxX ? x - maxX : 0;
+    const ey = y < minY ? minY - y : y > maxY ? y - maxY : 0;
+    const ez = z < minZ ? minZ - z : z > maxZ ? z - maxZ : 0;
+    return ex * ex + ey * ey + ez * ez;
+  };
+  const G = 0.6180339887498949;
+  let a = 0, b = len, c = b - G * (b - a), e = a + G * (b - a), fc = f(c), fe = f(e);
+  for (let i = 0; i < 48 && b - a > 1e-5; i++) {
+    if (fc < fe) { b = e; e = c; fe = fc; c = b - G * (b - a); fc = f(c); }
+    else { a = c; c = e; fc = fe; e = a + G * (b - a); fe = f(e); }
+  }
+  const t = (a + b) / 2;
+  return { dist2: f(t), t };
 }
 
 /** Reused result object for rayBox (read it before the next call). */

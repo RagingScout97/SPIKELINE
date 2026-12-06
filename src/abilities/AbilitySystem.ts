@@ -330,19 +330,19 @@ export class AbilitySystem {
   }
 
   /**
-   * Pushes any living body overlapping a freshly placed solid collider out
-   * through the box's thinnest horizontal side, so walls never trap players.
+   * Moves/resizes one of an entity's colliders in place (world.moveBox: no
+   * remove/re-add churn). Solid colliders push living bodies out of the new
+   * spot so nobody gets trapped.
    */
+  moveCollider(b: Box, min: V3, max: V3): void {
+    if (this.world.moveBox(b, min, max) && (b.mask & MASK.MOVE)) this.ejectBodies(b);
+  }
+
+  /** Pushes living bodies out of a solid collider (see CollisionWorld.ejectBodies). */
   private ejectBodies(b: Box): void {
-    for (const c of this.combatants()) {
-      if (!c.alive) continue;
-      const body = c.mover.body, p = body.pos, r = body.radius;
-      if (p.x + r <= b.minX || p.x - r >= b.maxX || p.z + r <= b.minZ || p.z - r >= b.maxZ) continue;
-      if (p.y + body.height <= b.minY || p.y >= b.maxY) continue;
-      const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
-      if (b.maxX - b.minX <= b.maxZ - b.minZ) p.x = p.x < cx ? b.minX - r - 0.01 : b.maxX + r + 0.01;
-      else p.z = p.z < cz ? b.minZ - r - 0.01 : b.maxZ + r + 0.01;
-    }
+    const bodies = [];
+    for (const c of this.combatants()) if (c.alive) bodies.push(c.mover.body);
+    this.world.ejectBodies(b, bodies);
   }
 
   /** Applies damage to a destructible entity. */

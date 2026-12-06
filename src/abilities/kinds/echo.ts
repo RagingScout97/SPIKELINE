@@ -1,9 +1,11 @@
 /** Echo (Initiator) behaviours: Scanner Pulse (+ Recon Drone, Tracking Dart, Surveillance Grid — see data/agents/echo.ts). */
 import { registerKind } from '../registry';
-import { flatDist } from './common';
+import { beamHits, beamPose, flatDist } from './common';
 import { MASK } from '../../physics/CollisionWorld';
-import { rayCombatant, type Combatant } from '../../entities/Combatant';
+import type { Combatant } from '../../entities/Combatant';
 import type { V3 } from '../../utils/math';
+import type { AbilitySystem } from '../AbilitySystem';
+import type { AbilityEntity } from '../types';
 
 /**
  * Scanner Pulse (Recon): a fast bolt that sticks to the first surface it hits,
@@ -72,12 +74,16 @@ const droneDir: V3 = { x: 0, y: 0, z: 0 };
 const droneEye: V3 = { x: 0, y: 0, z: 0 };
 const droneO: V3 = { x: 0, y: 0, z: 0 };
 
-/** Moves the drone's collider box with it (mutated in place: no remove/re-add churn). */
-function syncDroneBox(e: { pos: V3; colliders: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number }[] }): void {
+const droneMin: V3 = { x: 0, y: 0, z: 0 };
+const droneMax: V3 = { x: 0, y: 0, z: 0 };
+
+/** Moves the drone's collider box with it (world.moveBox: no remove/re-add churn). */
+function syncDroneBox(sys: AbilitySystem, e: AbilityEntity): void {
   const b = e.colliders[0];
   if (!b) return;
-  b.minX = e.pos.x - DRONE_R; b.minY = e.pos.y - DRONE_R; b.minZ = e.pos.z - DRONE_R;
-  b.maxX = e.pos.x + DRONE_R; b.maxY = e.pos.y + DRONE_R; b.maxZ = e.pos.z + DRONE_R;
+  droneMin.x = e.pos.x - DRONE_R; droneMin.y = e.pos.y - DRONE_R; droneMin.z = e.pos.z - DRONE_R;
+  droneMax.x = e.pos.x + DRONE_R; droneMax.y = e.pos.y + DRONE_R; droneMax.z = e.pos.z + DRONE_R;
+  sys.moveCollider(b, droneMin, droneMax);
 }
 
 /**
@@ -99,7 +105,7 @@ registerKind('reconDrone', {
       shape: { type: 'orb', color: def.color, opacity: 1, size: { x: 0.4, y: 0.4, z: 0.4 }, glow: true, pulse: 3 },
     });
     sys.addCollider(e, start, start, MASK.BULLET);
-    syncDroneBox(e);
+    syncDroneBox(sys, e);
     sys.emit(user.id, def.id, 'activate', start);
     return true;
   },
@@ -123,7 +129,7 @@ registerKind('reconDrone', {
             sys.emit(e.ownerId, e.abilityId, 'impact', e.pos);
           } else { const k = d.speed / sp; v.x *= k; v.y *= k; v.z *= k; }
         }
-        syncDroneBox(e);
+        syncDroneBox(sys, e);
       }
     }
     if (e.age < d.next) return;
@@ -162,24 +168,22 @@ registerKind('trackingDart', {
   activate(sys, user, def) {
     const p = def.params;
     sys.aim(user, dartO, dartD);
+    // Thin 3D beam along the full aim (pitch included), cut short by bullet-blocking walls.
     const wall = sys.world.raycast(dartO, dartD, p.range, MASK.BULLET);
     let dist = wall ? wall.distance : p.range;
-    let victim: Combatant | null = null;
-    for (const c of sys.combatants()) {
-      if (!c.alive || c.squad === user.squad) continue;
-      const h = rayCombatant(c, dartO, dartD, dist);
-      if (h && h.distance < dist) { dist = h.distance; victim = c; }
-    }
+    const first = beamHits(sys, dartO, dartD, dist, 0, { squad: user.squad })[0];
+    const victim: Combatant | null = first ? first.c : null;
+    if (first) dist = first.along;
     const end = { x: dartO.x + dartD.x * dist, y: dartO.y + dartD.y * dist, z: dartO.z + dartD.z * dist };
     if (victim) {
       victim.status.reveal = Math.max(victim.status.reveal, p.reveal);
       sys.emit(user.id, def.id, 'hit', victim.pos);
     } else sys.emit(user.id, def.id, 'impact', end);
-    // Beam visual (horizontal yaw only; centred on the path midpoint).
-    const mid = { x: (dartO.x + end.x) / 2, y: (dartO.y - 0.15 + end.y) / 2, z: (dartO.z + end.z) / 2 };
-    sys.spawn(user, 'trackingDart', def.id, mid, {
+    // Beam visual from just below the eye to the end point, following yaw and pitch.
+    const sx = dartO.x, sy = dartO.y - 0.15, sz = dartO.z;
+    sys.spawn(user, 'trackingDart', def.id, { x: (sx + end.x) / 2, y: (sy + end.y) / 2, z: (sz + end.z) / 2 }, {
       radius: 0.05, life: 0.3, state: victim ? 'hit' : 'miss',
-      shape: { type: 'beam', color: def.color, opacity: 0.9, size: { x: Math.max(0.1, Math.hypot(end.x - dartO.x, end.z - dartO.z)), y: 1, z: 1 }, glow: true, yaw: Math.atan2(-(end.z - dartO.z), end.x - dartO.x) },
+      shape: { type: 'beam', color: def.color, opacity: 0.9, glow: true, ...beamPose(sx, sy, sz, end.x, end.y, end.z), size: { x: Math.max(0.1, Math.hypot(end.x - sx, end.y - sy, end.z - sz)), y: 1, z: 1 } },
     });
     return true;
   },

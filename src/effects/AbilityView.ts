@@ -50,7 +50,10 @@ export class AbilityView {
       mat.opacity = s.opacity;
       const pulse = s.pulse ? 1 + Math.sin(this.time * s.pulse * Math.PI * 2) * 0.12 : 1;
       m.position.set(e.pos.x, e.pos.y, e.pos.z);
-      m.rotation.set(0, s.yaw ?? 0, 0);
+      // YXZ: tilt first (beam length = local X → about Z; box forward = local −Z → about X), then yaw.
+      const pitch = s.pitch ?? 0;
+      if (s.type === 'beam') m.rotation.set(0, s.yaw ?? 0, pitch, 'YXZ');
+      else m.rotation.set(pitch, s.yaw ?? 0, 0, 'YXZ');
       if (s.type === 'sphere' || s.type === 'orb') m.scale.setScalar(Math.max(0.01, s.size.x) * pulse);
       else if (s.type === 'ring') m.scale.set(s.size.x * pulse, 1, s.size.x * pulse);
       else if (s.type === 'cylinder') m.scale.set(s.size.x * pulse, s.size.y, s.size.x * pulse);
