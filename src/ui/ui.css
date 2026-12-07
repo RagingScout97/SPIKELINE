@@ -19,10 +19,18 @@
 
 /* ---- Crosshair ---- */
 #crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
-#crosshair .ch { position: absolute; background: #7dff9a; box-shadow: 0 0 0 1px rgba(0,0,0,0.6); }
-#crosshair .dot { width: 2px; height: 2px; left: -1px; top: -1px; }
-#crosshair .h { width: 7px; height: 2px; top: -1px; }
-#crosshair .v { width: 2px; height: 7px; left: -1px; }
+/* Custom crosshair: --ch-* come from Settings (applyCrosshair); --gap is the live spread gap from the HUD. */
+.xhair { --gap: 3px; }
+.xhair .ch { position: absolute; background: var(--ch-color, #7dff9a); box-shadow: var(--ch-outline, 0 0 0 1px rgba(0,0,0,0.6)); }
+.xhair .dot { display: var(--ch-dot, block); width: var(--ch-t, 2px); height: var(--ch-t, 2px); left: calc(var(--ch-t, 2px) / -2); top: calc(var(--ch-t, 2px) / -2); }
+.xhair .h { width: var(--ch-len, 7px); height: var(--ch-t, 2px); top: calc(var(--ch-t, 2px) / -2); }
+.xhair .v { width: var(--ch-t, 2px); height: var(--ch-len, 7px); left: calc(var(--ch-t, 2px) / -2); }
+.xhair .l { left: calc(-1 * (var(--gap) + var(--ch-off, 0px) + var(--ch-len, 7px))); }
+.xhair .r { left: calc(var(--gap) + var(--ch-off, 0px)); }
+.xhair .t { top: calc(-1 * (var(--gap) + var(--ch-off, 0px) + var(--ch-len, 7px))); }
+.xhair .b { top: calc(var(--gap) + var(--ch-off, 0px)); }
+.xhair-box { position: relative; width: 72px; height: 72px; background: #2a2f38; border-radius: 6px; flex: none; }
+.xhair-box .xhair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 #hitmarker { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; opacity: 0; transition: opacity 0.05s; }
 #hitmarker::before, #hitmarker::after { content: ''; position: absolute; left: 50%; top: 0; width: 2px; height: 100%; margin-left: -1px; background: currentColor;
   -webkit-mask: linear-gradient(#000 0 35%, transparent 35% 65%, #000 65%); mask: linear-gradient(#000 0 35%, transparent 35% 65%, #000 65%); }

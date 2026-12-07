@@ -237,3 +237,10 @@
 html.touch .mm-foot, html.touch .mm-hint { display: none; }
 .lv-error { color: var(--bad); font-weight: 700; }
 #lobby-view .mm-body { animation: none; } /* re-renders on every lobby update: no replayed fade */
+
+/* Settings: crosshair editor */
+.mm-subhead { margin: 18px 0 4px; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.7; }
+.xhair-row { display: flex; gap: 16px; align-items: flex-start; }
+.xhair-opts { flex: 1; }
+.xhair-opts .setting { margin: 6px 0; }
+.mm-panel .setting input[type="color"] { width: 48px; height: 26px; padding: 0; border: 0; background: none; cursor: pointer; }

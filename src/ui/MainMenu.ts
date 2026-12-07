@@ -11,7 +11,7 @@
  * touch: everything is a large button. The menu never touches game state itself.
  */
 import './menu.css';
-import { loadSettings, saveSettings, DEFAULT_SETTINGS, type Settings, type GraphicsQuality } from './Settings';
+import { loadSettings, saveSettings, applyCrosshair, DEFAULT_SETTINGS, type Settings, type GraphicsQuality } from './Settings';
 import { matchMap } from '../map/maps';
 import { REBINDABLE, RESERVED_KEYS, actionLabel, rebind, resolveBindings, type Action, type Bindings, type WheelMode } from '../data/controls';
 import { MODE_INFO, type GameMode, type MatchConfig, type TeamChoice } from '../core/matchConfig';
@@ -51,12 +51,11 @@ const MODE_COPY: Record<GameMode, { desc: string; tags: string; accent: string; 
   training: { desc: 'Dummies, sentries and unlimited abilities.', tags: 'Solo', accent: '#c8a2ff', icon: '' },
 };
 
-type PlayType = 'bots' | 'quick' | 'host' | 'join';
+type PlayType = 'bots' | 'quick' | 'host';
 const PLAY_TYPES: readonly { id: PlayType; label: string; desc: string; online: boolean }[] = [
   { id: 'bots', label: 'Play vs Bots', desc: 'Start right away against AI opponents.', online: false },
   { id: 'quick', label: 'Quick Match', desc: 'Search for online players; bots fill the empty slots.', online: true },
   { id: 'host', label: 'Host Room', desc: 'Get a room code to share, then pick teams in the lobby.', online: true },
-  { id: 'join', label: 'Join Room', desc: 'Enter the 5-character code a friend sent you.', online: true },
 ];
 
 /** Controls screen rows, built from the live bindings so rebinding shows up there too. */
@@ -82,10 +81,10 @@ const WHEEL: { id: WheelMode; label: string }[] = [
 export type MenuView = 'main' | 'pause' | 'controls' | 'settings' | 'keybinds' | 'modes' | 'maps' | 'playtype' | 'join' | 'team' | 'none';
 
 /** Where Back / Esc goes from each play-flow screen. */
-const PARENT: Partial<Record<MenuView, MenuView>> = { modes: 'main', maps: 'modes', playtype: 'maps', join: 'playtype', keybinds: 'settings' };
+const PARENT: Partial<Record<MenuView, MenuView>> = { modes: 'main', maps: 'modes', playtype: 'maps', join: 'main', keybinds: 'settings' };
 
 /** The choices made so far on the play flow. */
-interface Draft { mode: GameMode; mapId: string; play: PlayType; team: TeamChoice; code: string }
+interface Draft { mode: GameMode; mapId: string; play: PlayType | 'join'; team: TeamChoice; code: string }
 
 export class MainMenu {
   readonly el: HTMLElement;
@@ -113,12 +112,13 @@ export class MainMenu {
     this.el.addEventListener('click', this.onClick);
     this.el.addEventListener('input', this.onInput);
     this.el.addEventListener('change', this.onInput);
+    applyCrosshair(this.settings);
     addEventListener('keydown', this.onKeyCapture, true);
     addEventListener('keydown', this.onNavKey);
     // An invite link (?join=CODE) opens the 1v1 join screen with the code filled in.
     const join = params.get('join');
     if (join) {
-      this.draft = { mode: 'duel', mapId: this.mapFor('duel'), play: 'join', team: 'auto', code: join.toUpperCase().slice(0, 5) };
+      this.draft = { mode: 'spike', mapId: '', play: 'join', team: 'auto', code: join.toUpperCase().slice(0, 5) };
       this.show('join');
     } else this.show('main');
   }
@@ -190,9 +190,10 @@ export class MainMenu {
         <div class="mm-brand"><div class="logo"><span>SPIKE</span><span class="b2">LINE</span></div><div class="mm-tag">Tactical shooter</div></div>
         <nav class="mm-nav" aria-label="Main menu">
           ${this.item('play', '01', 'Play', 'Spike · Deathmatch · Free for all · 1v1', true)}
-          ${this.item('training', '02', 'Training', 'Targets, sentries, unlimited abilities')}
-          ${this.item('settings', '03', 'Settings', 'Mouse, video, audio, key bindings')}
-          ${this.item('controls', '04', 'Controls', 'Every key at a glance')}
+          ${this.item('joincode', '02', 'Join with code', 'Got a room code from a friend? Jump straight in')}
+          ${this.item('training', '03', 'Training', 'Targets, sentries, unlimited abilities')}
+          ${this.item('settings', '04', 'Settings', 'Mouse, video, audio, key bindings')}
+          ${this.item('controls', '05', 'Controls', 'Every key at a glance')}
         </nav>
         <div class="mm-foot"><span class="mm-kbd">↑↓</span> select <span class="mm-kbd">Enter</span> open <span class="mm-kbd">Esc</span> back</div>
       </div>
@@ -275,10 +276,10 @@ export class MainMenu {
   }
 
   private renderJoin(): string {
-    return `${this.head(['Play', MODE_INFO[this.draft.mode].label, 'Join room'])}
+    return `${this.head(['Join with code'])}
       <div class="mm-body narrow">
         <h1 class="mm-title">Join a room</h1>
-        <div class="mm-sub">Type the room code your friend sees on their screen.</div>
+        <div class="mm-sub">Type the room code your friend sees on their screen. You join whatever mode and map they are hosting.</div>
         <div class="mm-join">
           <input id="mm-code" maxlength="5" placeholder="CODE" value="${esc(this.draft.code)}" autocomplete="off" spellcheck="false" aria-label="Room code">
           <button class="mm-cta" data-act="join-go" data-nav>Join ›</button>
@@ -327,8 +328,18 @@ export class MainMenu {
         <label class="setting">Scroll wheel weapon switch<select data-key="wheel">${WHEEL.map(w => `<option value="${w.id}" ${s.wheel === w.id ? 'selected' : ''}>${w.label}</option>`).join('')}</select><span class="val"></span></label>
         <label class="setting">Graphics quality<select data-key="graphics">${QUALITY.map(q => `<option value="${q.id}" ${s.graphics === q.id ? 'selected' : ''}>${q.label}</option>`).join('')}</select><span class="val"></span></label>
         <label class="setting">Show FPS<input type="checkbox" data-key="showFps" ${s.showFps ? 'checked' : ''}><span></span></label>
+        <h3 class="mm-subhead">Crosshair</h3>
+        <div class="xhair-row"><div class="xhair-box" aria-hidden="true"><div class="xhair"><div class="ch dot"></div><div class="ch h l"></div><div class="ch h r"></div><div class="ch v t"></div><div class="ch v b"></div></div></div>
+        <div class="xhair-opts">
+        <label class="setting">Colour<input type="color" data-key="chColor" value="${s.chColor}"><span class="val"></span></label>
+        <label class="setting">Line length<input type="range" min="0" max="20" step="1" data-key="chLen" value="${s.chLen}"><span class="val">${s.chLen}</span></label>
+        <label class="setting">Thickness<input type="range" min="1" max="6" step="1" data-key="chThick" value="${s.chThick}"><span class="val">${s.chThick}</span></label>
+        <label class="setting">Gap<input type="range" min="0" max="20" step="1" data-key="chGap" value="${s.chGap}"><span class="val">${s.chGap}</span></label>
+        <label class="setting">Centre dot<input type="checkbox" data-key="chDot" ${s.chDot ? 'checked' : ''}><span></span></label>
+        <label class="setting">Outline<input type="checkbox" data-key="chOutline" ${s.chOutline ? 'checked' : ''}><span></span></label>
+        </div></div>
         <label class="setting" title="In fullscreen, Ctrl+W (crouch + forward) cannot close the tab">Fullscreen while playing<input type="checkbox" data-key="fullscreen" ${s.fullscreen ? 'checked' : ''}><span></span></label>
-        <div class="mm-row-btns"><button class="mm-cta ghost" data-act="keybinds" data-nav>Key bindings</button><button class="mm-cta" data-act="back" data-nav>Back</button></div>
+        <div class="mm-row-btns"><button class="mm-cta ghost" data-act="resetCrosshair" data-nav>Reset crosshair</button><button class="mm-cta ghost" data-act="keybinds" data-nav>Key bindings</button><button class="mm-cta" data-act="back" data-nav>Back</button></div>
       </div>`;
   }
 
@@ -384,7 +395,6 @@ export class MainMenu {
 
   private pickPlay(play: PlayType): void {
     this.draft.play = play;
-    if (play === 'join') { this.show('join'); return; }
     this.afterPlay();
   }
 
@@ -423,7 +433,7 @@ export class MainMenu {
     const config: MatchConfig = { mode: d.mode, mapId: d.mapId || this.mapFor(d.mode), agentId: this.agentId };
     if (d.mode !== 'training' && d.play !== 'bots') {
       config.online = { role: d.play, team: d.team };
-      if (d.play === 'join') config.online.code = d.code;
+      if (d.play === 'join') { config.online.code = d.code; config.online.anyMode = true; }
       if (d.play === 'quick') config.online.searchSeconds = QUICK_SEARCH_SECONDS;
     } else if (info.teams) config.team = d.team;
 
@@ -523,6 +533,7 @@ export class MainMenu {
     const act = t.closest<HTMLElement>('[data-act]')?.dataset.act;
     if (!act) return;
     if (act === 'play') this.show('modes');
+    else if (act === 'joincode') { this.draft = { ...this.draft, mode: 'spike', mapId: '', play: 'join', code: '' }; this.show('join'); }
     else if (act === 'training') this.startTraining();
     else if (act === 'next') this.show('playtype');
     else if (act === 'join-go') this.submitJoin();
@@ -531,6 +542,11 @@ export class MainMenu {
     else if (act === 'controls') this.show('controls');
     else if (act === 'settings') this.show('settings');
     else if (act === 'keybinds') this.show('keybinds');
+    else if (act === 'resetCrosshair') {
+      const d = DEFAULT_SETTINGS;
+      Object.assign(this.settings, { chColor: d.chColor, chLen: d.chLen, chThick: d.chThick, chGap: d.chGap, chDot: d.chDot, chOutline: d.chOutline });
+      saveSettings(this.settings); applyCrosshair(this.settings); this.show('settings');
+    }
     else if (act === 'resetKeys') { this.settings.bindings = { ...DEFAULT_SETTINGS.bindings }; this.listening = null; this.commitBindings(); }
     else if (act === 'back') this.goBack();
   };
@@ -545,11 +561,13 @@ export class MainMenu {
       if (this.settings.graphics === input.value) return;
       this.settings.graphics = input.value as GraphicsQuality;
     } else if (key === 'wheel') this.settings.wheel = input.value as WheelMode;
-    else if (key === 'showFps' || key === 'fullscreen') this.settings[key] = input.checked;
+    else if (key === 'chColor') this.settings.chColor = input.value;
+    else if (key === 'showFps' || key === 'fullscreen' || key === 'chDot' || key === 'chOutline') this.settings[key] = input.checked;
     else (this.settings[key] as number) = Number(input.value);
     const val = input.parentElement?.querySelector('.val');
-    if (val && key !== 'graphics' && key !== 'wheel') val.textContent = key === 'volume' ? `${Math.round(this.settings.volume * 100)}%` : key === 'sensitivity' ? this.settings.sensitivity.toFixed(2) : String(input.value);
+    if (val && key !== 'graphics' && key !== 'wheel' && key !== 'chColor') val.textContent = key === 'volume' ? `${Math.round(this.settings.volume * 100)}%` : key === 'sensitivity' ? this.settings.sensitivity.toFixed(2) : String(input.value);
     saveSettings(this.settings);
+    applyCrosshair(this.settings);
     this.cb.onSettingsChanged(this.settings);
   };
 }

@@ -26,10 +26,29 @@ export interface Settings {
   smallMap: string;
   /** Scroll-wheel weapon switch: down = next, inverted, or off. */
   wheel: WheelMode;
+  /** Custom crosshair: colour (#rrggbb), line length / thickness / extra gap (px), centre dot, black outline. */
+  chColor: string;
+  chLen: number;
+  chThick: number;
+  chGap: number;
+  chDot: boolean;
+  chOutline: boolean;
+}
+
+/** Writes the crosshair settings to CSS variables on <html> (read by .xhair in ui.css). */
+export function applyCrosshair(s: Settings): void {
+  const r = document.documentElement.style;
+  r.setProperty('--ch-color', s.chColor);
+  r.setProperty('--ch-len', `${s.chLen}px`);
+  r.setProperty('--ch-t', `${s.chThick}px`);
+  r.setProperty('--ch-off', `${s.chGap}px`);
+  r.setProperty('--ch-dot', s.chDot ? 'block' : 'none');
+  r.setProperty('--ch-outline', s.chOutline ? '0 0 0 1px rgba(0,0,0,0.6)' : 'none');
 }
 
 const KEY = 'blockfront.settings.v1';
-export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: GAME.fov, volume: 0.6, showFps: true, fullscreen: true, graphics: 'high', bindings: {}, map: 'foundry', smallMap: 'arena', wheel: 'normal' };
+export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: GAME.fov, volume: 0.6, showFps: true, fullscreen: true, graphics: 'high', bindings: {}, map: 'foundry', smallMap: 'arena', wheel: 'normal',
+  chColor: '#7dff9a', chLen: 7, chThick: 2, chGap: 0, chDot: true, chOutline: true };
 
 export function loadSettings(): Settings {
   try {
@@ -41,6 +60,8 @@ export function loadSettings(): Settings {
       if (typeof s.map !== 'string') s.map = DEFAULT_SETTINGS.map;
       if (typeof s.smallMap !== 'string') s.smallMap = DEFAULT_SETTINGS.smallMap;
       if (!['normal', 'inverted', 'off'].includes(s.wheel)) s.wheel = DEFAULT_SETTINGS.wheel;
+      if (!/^#[0-9a-f]{6}$/i.test(String(s.chColor))) s.chColor = DEFAULT_SETTINGS.chColor;
+      for (const k of ['chLen', 'chThick', 'chGap'] as const) if (typeof s[k] !== 'number' || !isFinite(s[k])) s[k] = DEFAULT_SETTINGS[k];
       return s;
     }
   } catch { /* private mode or bad JSON: defaults */ }

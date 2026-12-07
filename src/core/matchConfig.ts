@@ -11,6 +11,10 @@ export interface OnlineConfig {
   role: 'host' | 'join' | 'quick';
   code?: string;
   team?: TeamChoice;
+  /** join: the mode is not known yet — join whatever the host's room is (team room, FFA or 1v1). */
+  anyMode?: boolean;
+  /** host: fill empty slots with bots at start (default true). Off = teams play exactly as picked (3v2, 1v1…). */
+  bots?: boolean;
   /** quick match: how long to search before starting with bots (seconds) */
   searchSeconds?: number;
 }

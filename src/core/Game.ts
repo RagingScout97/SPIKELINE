@@ -1109,7 +1109,7 @@ export class Game {
     if (cfg.agentId) this.agentId = cfg.agentId;
     this.menu.show('none');
     this.agentSelect.show(false);
-    if (cfg.mode === 'duel') {
+    if (cfg.mode === 'duel' && !cfg.online?.anyMode) {
       this.lobby.openLobby();
       this.beginMatchmaking(role === 'quick' ? 'quick' : role === 'host' ? 'create' : 'join', name, cfg.online?.code ?? '');
       return;
@@ -1122,9 +1122,14 @@ export class Game {
     const lv = this.menu.lobbyView;
     lv.open(role === 'quick' ? 'search' : 'room', cfg, { isHost: role === 'host', mapName: this.menu.mapName(cfg.mode, cfg.mapId) });
     lv.setCanStart(role === 'host');
+    lv.setBots(s.bots, role === 'host' && MODE_INFO[cfg.mode].maxPlayers > 2);
+    lv.onBotsChange = (on) => s.setBots(on);
     lv.onTeamChange = (t) => s.setTeam(t);
     lv.onReady = (r) => s.setReady(r);
-    lv.onStart = () => s.start();
+    lv.onStart = () => {
+      const why = s.startBlocker();
+      if (why) lv.setStatus(why); else s.start();
+    };
     lv.onSearchExpired = null; // the session starts itself when the search ends
     lv.onCancel = () => { if (this.session === s) { s.leave(); this.session = null; } };
     const live = () => this.session === s && lv.isOpen;
@@ -1133,10 +1138,22 @@ export class Game {
       if (!live()) return;
       if (lv.config && lv.config.mode !== s.mode) lv.setMode(s.mode, this.menu.mapName(s.mode, s.mapId));
       if (s.code) lv.setCode(s.code);
+      lv.setBots(s.bots, role === 'host' && MODE_INFO[s.mode].maxPlayers > 2);
       lv.setPlayers(pl.map(p => ({ id: String(p.pid), name: p.name, team: MODE_INFO[s.mode].teams ? p.side : null, host: p.host, ready: p.ready, me: p.pid === s.localPid })));
     });
     s.on('search', (e) => { if (live()) lv.setSearch(e.secondsLeft, e.found); });
-    s.on('error', (t) => { if (this.session !== s) return; this.session = null; if (lv.isOpen) lv.setError(t); else this.lobby.setError(t); });
+    s.on('error', (t) => {
+      if (this.session !== s) return;
+      this.session = null;
+      // "Join with code": no team / FFA room with that code — try a 1v1 room.
+      if (role === 'join' && cfg.online?.anyMode && s.failKind === 'missing') {
+        lv.close();
+        this.lobby.openLobby();
+        this.beginMatchmaking('join', name, cfg.online.code ?? '');
+        return;
+      }
+      if (lv.isOpen) lv.setError(t); else this.lobby.setError(t);
+    });
     s.on('start', (st) => {
       if (this.session !== s) { st.link.close(); return; }
       this.session = null;

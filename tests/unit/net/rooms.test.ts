@@ -30,6 +30,14 @@ describe('team balancing', () => {
 });
 
 describe('roster', () => {
+  it('without bot fill keeps uneven custom teams (3v2) with humans only', () => {
+    const ps = balanceTeams([P(0, 'attackers'), P(1, 'attackers'), P(2, 'attackers'), P(3, 'defenders'), P(4, 'defenders')], 'tdm');
+    const r = buildRoster(ps, 'tdm', AGENTS, () => 0.3, false);
+    expect(r.length).toBe(5);
+    expect(r.filter(s => s.side === 'attackers').length).toBe(3);
+    expect(r.every(s => s.pid >= 0)).toBe(true);
+  });
+
   it('fills both sides to 5 with bots, humans first, distinct agents per side', () => {
     const ps = balanceTeams([P(0), P(1)], 'spike');
     const r = buildRoster(ps, 'spike', AGENTS, () => 0.3);

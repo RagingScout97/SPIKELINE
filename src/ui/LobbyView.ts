@@ -46,6 +46,10 @@ export interface LobbyView {
   setSearch(secondsLeft: number, found: number): void;
   /** A fatal error: shown in place of the status; only Leave is left. */
   setError(text: string): void;
+  /** Whether empty slots get bots at start; `editable` = the local player (host) may toggle it. */
+  setBots(on: boolean, editable: boolean): void;
+  /** Host toggled bot fill (off = custom teams such as 3v2 or 1v1). */
+  onBotsChange: ((on: boolean) => void) | null;
   /** The room's real mode / map (a joiner learns them from the host). */
   setMode(mode: GameMode, mapName?: string): void;
   /** The local player picked a team (team modes). */
@@ -70,6 +74,9 @@ export class LobbyScreen implements LobbyView {
   onTeamChange: ((team: TeamChoice) => void) | null = null;
   onReady: ((ready: boolean) => void) | null = null;
   onStart: (() => void) | null = null;
+  onBotsChange: ((on: boolean) => void) | null = null;
+  private bots = true;
+  private botsEditable = false;
   onCancel: (() => void) | null = null;
   onSearchExpired: (() => void) | null = null;
   private isHost = false;
@@ -132,6 +139,10 @@ export class LobbyScreen implements LobbyView {
     if (this.error) return;
     const s = this.el.querySelector('#lv-status');
     if (s) s.textContent = text; else this.render();
+  }
+  setBots(on: boolean, editable: boolean): void {
+    if (on === this.bots && editable === this.botsEditable) return;
+    this.bots = on; this.botsEditable = editable; this.render();
   }
   setCanStart(can: boolean): void { this.canStart = can; this.render(); }
   setSearch(secondsLeft: number, found: number): void {
@@ -215,6 +226,9 @@ export class LobbyScreen implements LobbyView {
             <button class="mm-chip def ${me?.team === 'defenders' ? 'sel' : ''}" data-lv-team="defenders">Defenders</button>
             <button class="mm-chip" data-lv-team="auto">Auto</button>
           </div>` : '<div></div>'}
+          ${info.maxPlayers > 2 ? (this.botsEditable
+            ? `<button class="mm-chip ${this.bots ? 'sel' : ''}" data-lv="bots" title="Off: no bots — teams play exactly as picked (3v2, 1v2, 5v1, 1v1…)">Fill with bots: ${this.bots ? 'On' : 'Off'}</button>`
+            : `<span class="lv-cap">${this.bots ? 'Empty slots: bots' : 'No bots · custom teams'}</span>`) : ''}
           <div class="lv-go">
             ${this.isHost ? `<button class="mm-cta" data-lv="start" ${this.canStart ? '' : 'disabled'}>Start match</button>`
               : `<button class="mm-cta ghost ${this.ready ? 'on' : ''}" data-lv="ready" ${this.error ? 'disabled' : ''}>${this.ready ? 'Ready ✓' : 'Ready'}</button>`}
@@ -255,6 +269,7 @@ export class LobbyScreen implements LobbyView {
     const a = act.dataset.lv;
     if (a === 'cancel') this.leave();
     else if (a === 'ready') { this.ready = !this.ready; const me = this.players.find(p => p.me); if (me) me.ready = this.ready; this.onReady?.(this.ready); this.render(); }
+    else if (a === 'bots') { this.bots = !this.bots; this.onBotsChange?.(this.bots); this.render(); }
     else if (a === 'start') { if (this.canStart) this.onStart?.(); }
     else if (a === 'copy') {
       void navigator.clipboard?.writeText(act.dataset.link ?? '').catch(() => { /* no clipboard */ });

@@ -71,8 +71,9 @@ const BOT_NAMES = ['Kestrel', 'Bastion', 'Moss', 'Ember', 'Viper', 'Granite', 'H
  * Full roster at match start: the humans on their sides, then bots filling
  * each side up to capacity (team modes) or up to maxPlayers (ffa / duel).
  * Attackers come first; `agents` is the pool bots draw from (shuffled by `rng`).
+ * `fillBots` false: humans only, so sides can be uneven (3v2, 1v2, 5v1, 1v1).
  */
-export function buildRoster(players: readonly LobbyPlayer[], mode: GameMode, agents: readonly string[], rng: () => number): RosterSlot[] {
+export function buildRoster(players: readonly LobbyPlayer[], mode: GameMode, agents: readonly string[], rng: () => number, fillBots = true): RosterSlot[] {
   const info = MODE_INFO[mode];
   const taken = new Set(players.map(p => p.name.toLowerCase()));
   const names = BOT_NAMES.filter(n => !taken.has(n.toLowerCase()));
@@ -87,7 +88,7 @@ export function buildRoster(players: readonly LobbyPlayer[], mode: GameMode, age
     const used = new Set(humans.map(h => h.agent));
     for (const h of humans) roster.push({ name: h.name, side, pid: h.pid, agent: h.agent });
     let k = 0;
-    for (let n = humans.length; n < cap; n++) {
+    for (let n = humans.length; fillBots && n < cap; n++) {
       let agent = pool[k++ % pool.length];
       for (let tries = 0; tries < pool.length && used.has(agent); tries++) agent = pool[k++ % pool.length];
       used.add(agent);

@@ -168,7 +168,8 @@ function holoSight(b: Builder, baseY: number, z: number, w: number, h: number, f
   b.box(w, t, d, 0, y0 + h - t / 2, z, frame); // top bar
   b.box(t, h, d, -w / 2 + t / 2, cy, z, frame); // left
   b.box(t, h, d, w / 2 - t / 2, cy, z, frame); // right
-  b.box(0.0035, 0.0035, 0.002, 0, cy, z, mat(dotColor, 1)); // reticle dot
+  // Reticle dot disabled for now: it drifted off the aim point (crouch / recoil). The HUD crosshair stays on while aiming.
+  void dotColor;
   return [0, cy, z];
 }
 

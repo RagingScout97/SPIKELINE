@@ -58,7 +58,7 @@ export class GameHUD {
       <div id="lowhp-vignette"></div>
       <div id="damage-vignette"></div>
       <div id="scope" class="hidden"></div>
-      <div id="crosshair">
+      <div id="crosshair" class="xhair">
         <div class="ch dot"></div>
         <div class="ch h l"></div><div class="ch h r"></div>
         <div class="ch v t"></div><div class="ch v b"></div>
@@ -178,8 +178,7 @@ export class GameHUD {
     const gk = String(gap);
     if (this.last.get('gap') !== gk) {
       this.last.set('gap', gk);
-      const l = this.q('#crosshair .l'), r = this.q('#crosshair .r'), t = this.q('#crosshair .t'), b = this.q('#crosshair .b');
-      l.style.left = `${-gap - 7}px`; r.style.left = `${gap}px`; t.style.top = `${-gap - 7}px`; b.style.top = `${gap}px`;
+      this.q('#crosshair').style.setProperty('--gap', `${gap}px`);
     }
     this.toggle('scope', this.q('#scope'), 'hidden', !s.scoped);
     this.toggle('ch', this.q('#crosshair'), 'hidden', s.scoped || !s.alive);

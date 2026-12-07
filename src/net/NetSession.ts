@@ -205,6 +205,10 @@ export class NetSession {
   mapId: string;
   started = false;
   closed = false;
+  /** Fill empty slots with bots at start. Host-set; joiners learn it from 'lobby'. Off = custom teams (3v2, 1v1…). */
+  bots = true;
+  /** Why the session failed ('missing' = no room with that code). */
+  failKind: string | null = null;
   /** Quick match: Date.now() when the host starts automatically (0 = no timer). */
   private deadline = 0;
   private quick = false;
@@ -229,6 +233,7 @@ export class NetSession {
   /** Creates a private room; the code arrives in `code` and in a 'status' event. */
   static host(cfg: MatchConfig, opts: SessionOptions): NetSession {
     const s = new NetSession(cfg, opts);
+    s.bots = cfg.online?.bots ?? true;
     void s.runHost();
     return s;
   }
@@ -347,7 +352,7 @@ export class NetSession {
   private publish(): void {
     balanceTeams(this.players, this.mode);
     const left = this.deadline ? Math.max(0, Math.ceil((this.deadline - Date.now()) / 1000)) : -1;
-    const msg = { t: 'lobby', mode: this.mode, map: this.mapId, code: this.code, players: this.players, left };
+    const msg = { t: 'lobby', mode: this.mode, map: this.mapId, code: this.code, players: this.players, left, bots: this.bots };
     for (const c of this.conns.values()) c.send(msg);
     this.emit('players', this.players.map(p => ({ ...p })));
     if (this.quick) this.emit('search', { secondsLeft: Math.max(0, left), found: this.players.length });
@@ -363,6 +368,7 @@ export class NetSession {
     try { conn = await this.opts.backend.connect(roomId(c)); }
     catch (e) {
       const kind = e instanceof NetError ? e.kind : 'network';
+      this.failKind = kind;
       this.fail(kind === 'missing' ? `Room ${c} not found. Check the code, and make sure the host is still in the lobby.`
         : kind === 'unreachable' ? `Found room ${c}, but could not connect to it. Your networks block a direct connection — try again, or swap who hosts.`
         : (e as Error).message);
@@ -390,6 +396,7 @@ export class NetSession {
         this.players = m.players as LobbyPlayer[];
         this.mode = (m.mode as GameMode) in MODE_INFO ? m.mode as GameMode : this.mode;
         this.mapId = String(m.map ?? this.mapId);
+        this.bots = m.bots !== false;
         this.emit('players', this.players.map(p => ({ ...p })));
         const left = typeof m.left === 'number' ? m.left : -1;
         if (left >= 0) this.emit('search', { secondsLeft: left, found: this.players.length });
@@ -453,6 +460,22 @@ export class NetSession {
     else this.hostConn?.send({ t: 'team', team });
   }
 
+  /** Host: bot fill on/off (custom-team rooms turn it off). */
+  setBots(on: boolean): void {
+    if (!this.isHost || this.quick || this.started) return;
+    this.bots = on;
+    this.publish();
+  }
+
+  /** Host: why Start would make an unplayable match (null = OK). Without bots, team modes need someone on each side and FFA needs two players. */
+  startBlocker(): string | null {
+    if (this.bots || this.quick) return null;
+    balanceTeams(this.players, this.mode);
+    if (!MODE_INFO[this.mode].teams) return this.players.length < 2 ? 'Without bots you need at least 2 players.' : null;
+    const sides = new Set(this.players.map(p => p.side));
+    return sides.size < 2 ? 'Without bots each team needs at least one player — pick a side or turn bots on.' : null;
+  }
+
   setReady(ready: boolean): void {
     if (this.isHost) return;
     this.hostConn?.send({ t: 'ready', r: ready });
@@ -466,7 +489,7 @@ export class NetSession {
     balanceTeams(this.players, this.mode);
     let s = seed;
     const rng = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-    const roster = buildRoster(this.players, this.mode, AGENTS.map(a => a.id), rng);
+    const roster = buildRoster(this.players, this.mode, AGENTS.map(a => a.id), rng, this.bots || this.quick);
     const msg = { t: 'start', mode: this.mode, map: this.mapId, seed, roster };
     for (const c of this.conns.values()) c.send(msg);
     const link = new HostGameLink(this.conns, this.listener);
