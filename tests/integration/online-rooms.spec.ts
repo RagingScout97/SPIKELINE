@@ -296,3 +296,41 @@ test('TDM online room: both see each other, a kill updates the score on both @on
   expect(errors).toEqual([]);
   await ctxA.close(); await ctxB.close();
 });
+
+test('custom TDM room without bots: 1v1 by code, match has only the two humans @online', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const host = await (await browser.newContext()).newPage(), guest = await (await browser.newContext()).newPage();
+  const router = new Router([host, guest]);
+  const errors: string[] = [];
+  for (const [i, p] of [host, guest].entries()) {
+    await p.exposeFunction('__relayOut', (j: string) => router.handle(i, j));
+    p.on('pageerror', e => errors.push(e.message));
+  }
+  const ready = (p: Page) => expect.poll(() => p.evaluate(() => typeof window.game?.step)).toBe('function');
+  await host.goto(build('manual=1&net=loopback&online=host&mode=tdm&bots=0&name=Alpha&agent=phantom'));
+  await ready(host);
+  let code = '';
+  for (let i = 0; i < 20 && !code; i++) { await router.deliver(); await host.waitForTimeout(20); code = (await state(host)).session?.code ?? ''; }
+  expect(code).toMatch(/^[A-Z2-9]{5}$/);
+  await expect(host.locator('#lobby-view [data-lv=bots]')).toContainText('Off');
+
+  // The guest does not know the mode: "Join with code" (any=1).
+  await guest.goto(build(`manual=1&net=loopback&online=join&any=1&code=${code}&name=Bravo&agent=mist`));
+  await ready(guest);
+  for (let i = 0; i < 30; i++) {
+    await router.deliver(); await host.waitForTimeout(20);
+    if ((await state(host)).session?.players.length === 2) break;
+  }
+  await expect(guest.locator('#lobby-view')).toContainText('Team Deathmatch');
+  await expect(guest.locator('#lobby-view')).toContainText('No bots');
+  await host.screenshot({ path: `${EVIDENCE}/custom-room-no-bots.png` });
+
+  await host.click('#lobby-view [data-lv=start]');
+  for (let i = 0; i < 10; i++) { await router.deliver(); await host.waitForTimeout(20); }
+  for (let f = 0; f < 40; f += 4) { await step(host, 4); await step(guest, 4); await router.deliver(); }
+  const hs = await state(host), gs = await state(guest);
+  expect(hs.mode).toBe('tdm');
+  expect(hs.players!.map(p => p.name).sort()).toEqual(['Alpha', 'Bravo']);
+  expect(gs.players!.length).toBe(2);
+  expect(errors).toEqual([]);
+});

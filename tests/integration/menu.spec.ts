@@ -29,16 +29,16 @@ const unlock = (page: Page) => page.evaluate(() => { if (document.pointerLockEle
 /** Runs fn against window.gameDebug.game (private fields are reachable at runtime). */
 const dbg = <T>(page: Page, fn: string) => page.evaluate(`(g => ${fn})(window.gameDebug.game)`) as Promise<T>;
 
-test('main menu: four entries, keyboard navigation, Esc goes back', async ({ page }) => {
+test('main menu: six entries (Play, Custom Game, Join with code, …), keyboard navigation, Esc goes back', async ({ page }) => {
   const errors = await open(page);
   await step(page, 20);
   const items = page.locator('#menu .mm-item');
-  await expect(items).toHaveText([/Play/, /Training/, /Settings/, /Controls/]);
+  await expect(items).toHaveText([/Play/, /Custom Game/, /Join with code/, /Training/, /Settings/, /Controls/]);
   await shot(page, 'main-desktop');
   // Keyboard: arrows move focus, Enter opens, Esc returns.
   await page.locator('#menu [data-act=play]').focus();
   await page.keyboard.press('ArrowDown');
-  await expect(page.locator('#menu [data-act=training]')).toBeFocused();
+  await expect(page.locator('#menu [data-act=host]')).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
   await expect(page.locator('#menu [data-mode]')).toHaveCount(4);
@@ -67,7 +67,7 @@ test('PLAY → 5v5 Spike → map → vs bots → team → agent starts a match o
   await shot(page, 'maps-desktop');
 
   await page.click('[data-act=next]');
-  await expect(page.locator('#menu [data-play]')).toHaveCount(4);
+  await expect(page.locator('#menu [data-play]')).toHaveCount(2); // vs bots, quick match (hosting is Custom Game)
   await expect(page.locator('#menu .mm-crumbs')).toContainText('Tidewater');
   await page.fill('#mm-name', 'Ace');
   await shot(page, 'playtype-desktop');
@@ -120,7 +120,7 @@ test('small-map modes: TDM / FFA list the small maps and start vs bots; 1v1 is o
   await page.click('[data-mode=duel]');
   await expect(page.locator('#menu [data-map] .map-name')).toHaveText(['Crucible']);
   await page.click('[data-act=next]');
-  await expect(page.locator('#menu [data-play]')).toHaveCount(3);
+  await expect(page.locator('#menu [data-play]')).toHaveCount(1);
   await expect(page.locator('#menu [data-play=bots]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -138,12 +138,15 @@ test('online: host room lobby (NetSession) with team columns, quick-match search
   test.setTimeout(90_000);
   await loopback(page);
   const errors = await open(page, 'manual=1&net=loopback');
-  // Host Room (TDM): the session's room code and players show in the LobbyView.
-  await page.click('[data-act=play]');
+  // Custom Game (TDM): room settings (bots default off), then the LobbyView with the room code.
+  await page.click('[data-act=host]');
   await page.click('[data-mode=tdm]');
   await page.click('[data-act=next]');
+  await expect(page.locator('#menu [data-bots=off]')).toHaveClass(/sel/);
   await page.fill('#mm-name', 'Host');
-  await page.click('[data-play=host]');
+  await shot(page, 'custom-game-settings-desktop');
+  await page.click('[data-bots=on]');
+  await page.click('[data-act=host-go]');
   await page.click('[data-lock]');
   const lobby = page.locator('#lobby-view');
   await expect(lobby).toBeVisible();
@@ -186,11 +189,12 @@ test('online: host room lobby (NetSession) with team columns, quick-match search
   await shot(page, 'search-desktop');
   await page.keyboard.press('Escape');
   await expect(lobby).toBeHidden();
-  await expect(page.locator('#menu [data-play]')).toHaveCount(4);
+  await expect(page.locator('#menu [data-play]')).toHaveCount(2);
   expect(await page.evaluate(() => (window as unknown as { gameDebug: { game: { session: unknown } } }).gameDebug.game.session)).toBeNull();
 
-  // Join Room: a bad code shows an error; a good one moves on to agent select.
-  await page.click('[data-play=join]');
+  // Join with code (main menu): a bad code shows an error; a good one moves on to agent select.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+  await page.click('[data-act=joincode]');
   await shot(page, 'join-desktop');
   await page.click('[data-act=join-go]');
   await expect(page.locator('.mm-error')).toBeVisible();
@@ -281,8 +285,11 @@ test('phone: menu screens fit and work by touch', async ({ browser }) => {
   await shot(page, 'playtype-phone');
   await page.tap('[data-play=bots]');
   await shot(page, 'team-phone');
-  await page.tap('[data-act=back]');
-  await page.tap('[data-play=host]');
+  for (let i = 0; i < 4; i++) await page.tap('[data-act=back]');
+  await page.tap('[data-act=host]');
+  await page.tap('[data-mode=spike]');
+  await page.tap('[data-act=next]');
+  await page.tap('[data-act=host-go]');
   await page.tap('[data-lock]');
   await expect(page.locator('#lobby-view .lv-col')).toHaveCount(2);
   await shot(page, 'lobby-room-phone');

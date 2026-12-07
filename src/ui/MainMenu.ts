@@ -1,8 +1,8 @@
 /**
  * Main menu, play flow, pause menu, controls and settings screens.
  *
- * Play flow: PLAY → mode (MODE_INFO) → map → play type (vs bots / quick match /
- * host / join) → [room code] → [team, offline team modes] → agent select →
+ * Play flow: PLAY → mode → map → play type (vs bots / quick match) · CUSTOM GAME → mode → map → room settings (bots on/off) · JOIN WITH CODE → code (any mode) ·
+ * [room code] → [team, offline team modes] → agent select →
  * MatchConfig → cb.onStartMatch(config). Online team/FFA modes open the
  * LobbyView shell (src/ui/LobbyView.ts) that the networking layer drives;
  * 1v1 online goes through the existing OnlineLobby flow in Game.
@@ -51,11 +51,10 @@ const MODE_COPY: Record<GameMode, { desc: string; tags: string; accent: string; 
   training: { desc: 'Dummies, sentries and unlimited abilities.', tags: 'Solo', accent: '#c8a2ff', icon: '' },
 };
 
-type PlayType = 'bots' | 'quick' | 'host';
+type PlayType = 'bots' | 'quick';
 const PLAY_TYPES: readonly { id: PlayType; label: string; desc: string; online: boolean }[] = [
   { id: 'bots', label: 'Play vs Bots', desc: 'Start right away against AI opponents.', online: false },
   { id: 'quick', label: 'Quick Match', desc: 'Search for online players; bots fill the empty slots.', online: true },
-  { id: 'host', label: 'Host Room', desc: 'Get a room code to share, then pick teams in the lobby.', online: true },
 ];
 
 /** Controls screen rows, built from the live bindings so rebinding shows up there too. */
@@ -78,13 +77,13 @@ const WHEEL: { id: WheelMode; label: string }[] = [
   { id: 'normal', label: 'Down = next' }, { id: 'inverted', label: 'Down = previous' }, { id: 'off', label: 'Off' },
 ];
 
-export type MenuView = 'main' | 'pause' | 'controls' | 'settings' | 'keybinds' | 'modes' | 'maps' | 'playtype' | 'join' | 'team' | 'none';
+export type MenuView = 'main' | 'pause' | 'controls' | 'settings' | 'keybinds' | 'modes' | 'maps' | 'playtype' | 'hostsetup' | 'join' | 'team' | 'none';
 
 /** Where Back / Esc goes from each play-flow screen. */
-const PARENT: Partial<Record<MenuView, MenuView>> = { modes: 'main', maps: 'modes', playtype: 'maps', join: 'main', keybinds: 'settings' };
+const PARENT: Partial<Record<MenuView, MenuView>> = { modes: 'main', maps: 'modes', playtype: 'maps', hostsetup: 'maps', join: 'main', keybinds: 'settings' };
 
 /** The choices made so far on the play flow. */
-interface Draft { mode: GameMode; mapId: string; play: PlayType | 'join'; team: TeamChoice; code: string }
+interface Draft { mode: GameMode; mapId: string; play: PlayType | 'host' | 'join'; team: TeamChoice; code: string; bots: boolean }
 
 export class MainMenu {
   readonly el: HTMLElement;
@@ -97,7 +96,7 @@ export class MainMenu {
   /** Action waiting for a key press on the key bindings screen. */
   private listening: Action | null = null;
   private back: 'main' | 'pause' = 'main';
-  private draft: Draft = { mode: 'spike', mapId: '', play: 'bots', team: 'auto', code: '' };
+  private draft: Draft = { mode: 'spike', mapId: '', play: 'bots', team: 'auto', code: '', bots: false };
   private agentId = AGENTS[0].id;
   private error = '';
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -108,7 +107,7 @@ export class MainMenu {
     this.el.id = 'menu';
     root.appendChild(this.el);
     this.agentSelect = new AgentSelect(root, (id) => { this.agentId = id; this.finish(); }, () => this.reveal());
-    this.lobbyView = new LobbyScreen(root, () => this.show('playtype'), () => this.playerName);
+    this.lobbyView = new LobbyScreen(root, () => this.show(this.draft.play === 'host' ? 'hostsetup' : this.draft.play === 'join' ? 'join' : 'playtype'), () => this.playerName);
     this.el.addEventListener('click', this.onClick);
     this.el.addEventListener('input', this.onInput);
     this.el.addEventListener('change', this.onInput);
@@ -118,7 +117,7 @@ export class MainMenu {
     // An invite link (?join=CODE) opens the 1v1 join screen with the code filled in.
     const join = params.get('join');
     if (join) {
-      this.draft = { mode: 'spike', mapId: '', play: 'join', team: 'auto', code: join.toUpperCase().slice(0, 5) };
+      this.draft = { mode: 'spike', mapId: '', play: 'join', team: 'auto', code: join.toUpperCase().slice(0, 5), bots: false };
       this.show('join');
     } else this.show('main');
   }
@@ -173,6 +172,7 @@ export class MainMenu {
       case 'maps': return this.renderMaps();
       case 'playtype': return this.renderPlayType();
       case 'join': return this.renderJoin();
+      case 'hostsetup': return this.renderHostSetup();
       case 'team': return this.renderTeam();
       default: return '';
     }
@@ -189,11 +189,12 @@ export class MainMenu {
       <div class="mm-side">
         <div class="mm-brand"><div class="logo"><span>SPIKE</span><span class="b2">LINE</span></div><div class="mm-tag">Tactical shooter</div></div>
         <nav class="mm-nav" aria-label="Main menu">
-          ${this.item('play', '01', 'Play', 'Spike · Deathmatch · Free for all · 1v1', true)}
-          ${this.item('joincode', '02', 'Join with code', 'Got a room code from a friend? Jump straight in')}
-          ${this.item('training', '03', 'Training', 'Targets, sentries, unlimited abilities')}
-          ${this.item('settings', '04', 'Settings', 'Mouse, video, audio, key bindings')}
-          ${this.item('controls', '05', 'Controls', 'Every key at a glance')}
+          ${this.item('play', '01', 'Play', 'Quick match or vs bots · Spike · Deathmatch · FFA · 1v1', true)}
+          ${this.item('host', '02', 'Custom Game', 'Host a private room for friends · no bots, any teams')}
+          ${this.item('joincode', '03', 'Join with code', 'Got a room code from a friend? Jump straight in')}
+          ${this.item('training', '04', 'Training', 'Targets, sentries, unlimited abilities')}
+          ${this.item('settings', '05', 'Settings', 'Mouse, video, audio, key bindings')}
+          ${this.item('controls', '06', 'Controls', 'Every key at a glance')}
         </nav>
         <div class="mm-foot"><span class="mm-kbd">↑↓</span> select <span class="mm-kbd">Enter</span> open <span class="mm-kbd">Esc</span> back</div>
       </div>
@@ -224,7 +225,7 @@ export class MainMenu {
   }
 
   private renderModes(): string {
-    return `${this.head(['Play', 'Mode'])}
+    return `${this.head([this.flowName, 'Mode'])}
       <div class="mm-body">
         <h1 class="mm-title">Choose a mode</h1>
         <div class="mm-cards modes">${PLAY_MODES.map((m, i) => {
@@ -246,7 +247,7 @@ export class MainMenu {
   private renderMaps(): string {
     const mode = this.draft.mode, maps = mapsForMode(mode);
     const sel = this.selectedMap();
-    return `${this.head(['Play', MODE_INFO[mode].label, 'Map'])}
+    return `${this.head([this.flowName, MODE_INFO[mode].label, 'Map'])}
       <div class="mm-body">
         <h1 class="mm-title">Choose a map</h1>
         <div class="mm-sub">${MODE_INFO[mode].smallMaps ? 'Small maps for fast fights.' : 'Full 5v5 maps with two spike sites.'}</div>
@@ -257,6 +258,28 @@ export class MainMenu {
             <span class="mc-desc">${esc(m.blurb)}</span>
           </button>`).join('')}</div>
         <div class="mm-actions"><button class="mm-cta" data-act="next" data-nav>Continue with ${esc(sel.name)} ›</button></div>
+      </div>`;
+  }
+
+  /** Breadcrumb root: matchmaking (Play) or a private room (Custom Game). */
+  private get flowName(): string { return this.draft.play === 'host' ? 'Custom Game' : 'Play'; }
+
+  /** Custom Game: room settings before agent select. Bots default to off (friends only). */
+  private renderHostSetup(): string {
+    const mode = this.draft.mode, info = MODE_INFO[mode], b = this.draft.bots;
+    const opt = (on: boolean, name: string, desc: string) => `
+          <button class="mm-card play ${b === on ? 'sel' : ''}" data-bots="${on ? 'on' : 'off'}" data-nav aria-pressed="${b === on}">
+            <span class="mc-badge">${b === on ? 'Selected' : 'Option'}</span>
+            <span class="mc-name">${name}</span>
+            <span class="mc-desc">${desc}</span>
+          </button>`;
+    return `${this.head(['Custom Game', info.label, this.selectedMap().name, 'Room'])}
+      <div class="mm-body">
+        <h1 class="mm-title">Room settings</h1>
+        <div class="mm-sub">You get a code to share. Friends use Join with code on the main menu${info.teams ? ' and pick their team in the room' : ''}.</div>
+        <label class="mm-field">Callsign<input id="mm-name" maxlength="16" value="${esc(this.playerName === 'Player' ? '' : this.playerName)}" placeholder="Player" autocomplete="off" spellcheck="false"></label>
+        ${info.maxPlayers > 2 ? `<div class="mm-cards plays">${opt(false, 'Friends only', info.teams ? 'No bots. Teams play exactly as picked: 1v1, 2v1, 3v2, 5v1…' : 'No bots. Just the players in the room.')}${opt(true, 'Fill with bots', 'Empty slots are filled with bots when the match starts.')}</div>` : ''}
+        <div class="mm-actions"><button class="mm-cta" data-act="host-go" data-nav>Create room ›</button></div>
       </div>`;
   }
 
@@ -434,6 +457,7 @@ export class MainMenu {
     if (d.mode !== 'training' && d.play !== 'bots') {
       config.online = { role: d.play, team: d.team };
       if (d.play === 'join') { config.online.code = d.code; config.online.anyMode = true; }
+      if (d.play === 'host') config.online.bots = d.bots;
       if (d.play === 'quick') config.online.searchSeconds = QUICK_SEARCH_SECONDS;
     } else if (info.teams) config.team = d.team;
 
@@ -528,14 +552,18 @@ export class MainMenu {
     if (mapId) { this.pickMap(mapId); return; }
     const play = t.closest<HTMLElement>('[data-play]')?.dataset.play as PlayType | undefined;
     if (play) { this.pickPlay(play); return; }
+    const bots = t.closest<HTMLElement>('[data-bots]')?.dataset.bots;
+    if (bots) { this.draft.bots = bots === 'on'; this.show('hostsetup'); return; }
     const team = t.closest<HTMLElement>('[data-team]')?.dataset.team as TeamChoice | undefined;
     if (team) { this.draft.team = team; this.pickAgent(); return; }
     const act = t.closest<HTMLElement>('[data-act]')?.dataset.act;
     if (!act) return;
-    if (act === 'play') this.show('modes');
+    if (act === 'play') { this.draft.play = 'bots'; this.show('modes'); }
+    else if (act === 'host') { this.draft = { ...this.draft, play: 'host', bots: false }; this.show('modes'); }
+    else if (act === 'host-go') this.pickAgent();
     else if (act === 'joincode') { this.draft = { ...this.draft, mode: 'spike', mapId: '', play: 'join', code: '' }; this.show('join'); }
     else if (act === 'training') this.startTraining();
-    else if (act === 'next') this.show('playtype');
+    else if (act === 'next') this.show(this.draft.play === 'host' ? 'hostsetup' : 'playtype');
     else if (act === 'join-go') this.submitJoin();
     else if (act === 'resume') this.cb.onResume();
     else if (act === 'quit') this.cb.onQuitToMenu();

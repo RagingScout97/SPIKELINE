@@ -39,7 +39,7 @@ Object.assign(window, {
     game,
   },
 });
-// Online test entry: ?online=host|join|quick&mode=spike&map=foundry[&code=K7QPM&name=A&agent=phantom&team=auto&search=20&net=loopback]
+// Online test entry: ?online=host|join|quick&mode=spike&map=foundry[&code=K7QPM&name=A&agent=phantom&team=auto&search=20&net=loopback&bots=0&any=1]
 const online = params.get('online');
 if (online === 'host' || online === 'join' || online === 'quick') {
   const mode = (params.get('mode') ?? 'spike') as MatchMode;
@@ -48,7 +48,7 @@ if (online === 'host' || online === 'join' || online === 'quick') {
     mode: mode in MODE_INFO ? mode : 'spike',
     mapId: mapForMode(mode in MODE_INFO ? mode : 'spike', params.get('map')).id,
     agentId: params.get('agent') ?? undefined,
-    online: { role: online, code: params.get('code') ?? undefined, team: team ?? 'auto', searchSeconds: Number(params.get('search')) || undefined },
+    online: { role: online, code: params.get('code') ?? undefined, team: team ?? 'auto', searchSeconds: Number(params.get('search')) || undefined, bots: params.get('bots') !== '0', anyMode: online === 'join' && params.get('any') === '1' },
   }, params.get('name') ?? undefined);
 }
 const startScene = params.get('scene');
