@@ -10,6 +10,10 @@ export interface Settings {
   sensitivity: number;
   fov: number;
   volume: number;
+  /** Group volumes 0..1 on top of the master: gunfire/abilities/world, movement sounds, interface cues. */
+  sfxVolume: number;
+  stepVolume: number;
+  uiVolume: number;
   showFps: boolean;
   /**
    * Go fullscreen when play starts. In fullscreen, Chrome/Edge let the game
@@ -52,7 +56,7 @@ export function applyCrosshair(s: Settings): void {
 }
 
 const KEY = 'blockfront.settings.v1';
-export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: GAME.fov, volume: 0.6, showFps: true, fullscreen: true, graphics: 'high', botDifficulty: 'normal', damageNumbers: true, bindings: {}, map: 'foundry', smallMap: 'arena', wheel: 'normal',
+export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: GAME.fov, volume: 0.6, sfxVolume: 1, stepVolume: 0.8, uiVolume: 0.8, showFps: true, fullscreen: true, graphics: 'high', botDifficulty: 'normal', damageNumbers: true, bindings: {}, map: 'foundry', smallMap: 'arena', wheel: 'normal',
   chColor: '#7dff9a', chLen: 7, chThick: 2, chGap: 0, chDot: true, chOutline: true };
 
 export function loadSettings(): Settings {
@@ -68,6 +72,7 @@ export function loadSettings(): Settings {
       if (typeof s.smallMap !== 'string') s.smallMap = DEFAULT_SETTINGS.smallMap;
       if (!['normal', 'inverted', 'off'].includes(s.wheel)) s.wheel = DEFAULT_SETTINGS.wheel;
       if (!/^#[0-9a-f]{6}$/i.test(String(s.chColor))) s.chColor = DEFAULT_SETTINGS.chColor;
+      for (const k of ['sfxVolume', 'stepVolume', 'uiVolume'] as const) if (typeof s[k] !== 'number' || !(s[k] >= 0 && s[k] <= 1)) s[k] = DEFAULT_SETTINGS[k];
       for (const k of ['chLen', 'chThick', 'chGap'] as const) if (typeof s[k] !== 'number' || !isFinite(s[k])) s[k] = DEFAULT_SETTINGS[k];
       return s;
     }

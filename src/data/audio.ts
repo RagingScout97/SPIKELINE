@@ -12,7 +12,7 @@ export const AUDIO = {
   ranges: {
     shot: { ref: 6, max: 160, gain: 0.9 },
     knife: { ref: 3, max: 18, gain: 0.7 },
-    footstep: { ref: 3, max: 30, gain: 0.8 },
+    footstep: { ref: 2, max: 26, gain: 0.42 },
     move: { ref: 3, max: 22, gain: 0.7 },
     reload: { ref: 3, max: 16, gain: 0.6 },
     impact: { ref: 3, max: 25, gain: 0.5 },
@@ -25,6 +25,16 @@ export const AUDIO = {
   muffleFull: 120,
   /** Stereo spread: 1 = hard left/right for a sound directly to the side. */
   panWidth: 0.8,
+  /** Sounds behind you lose this much extra high end (0..1 muffle) and this fraction of gain. */
+  rearMuffle: 0.35,
+  rearGainCut: 0.2,
+  /** A wall between you and the sound: extra muffle and a gain multiplier. */
+  occludedMuffle: 0.55,
+  occludedGain: 0.55,
+  /** Use the browser's HRTF 3D panner (left/right, front/back, up/down) when available. */
+  hrtf: true,
+  /** HRTF alone barely separates low frequencies; this much of the stereo pan is applied on top so left/right reads clearly. */
+  hrtfExtraPan: 0.6,
   /** Spike beeps are never quieter than this, so everyone on the map can hear the clock. */
   spikeMinGain: 0.12,
   /** Seconds between spike beeps when just planted / at detonation. */
@@ -33,7 +43,9 @@ export const AUDIO = {
   /** Curve of the beep speed-up (>1 = stays slow longer, then rushes). */
   beepCurve: 1.6,
   /** Own walking (shift / crouch) steps play at this fraction; others' quiet steps are silent. */
-  quietOwnStep: 0.22,
+  quietOwnStep: 0.1,
+  /** Your own running steps play at this fraction (you hear your feet close up; they should not drown out others). */
+  ownStepScale: 0.45,
   /** At most one bullet-impact sound per this many seconds. */
   impactMinGap: 0.035,
   /** Fraction of the reload time at which the magazine goes in / the weapon is racked. */

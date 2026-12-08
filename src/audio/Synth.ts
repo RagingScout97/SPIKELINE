@@ -8,7 +8,7 @@
  */
 import { AUDIO } from '../data/audio';
 import { masterGain } from './spatial';
-import type { PlayOpts, SoundId, SoundOut } from './GameAudio';
+import type { PlayOpts, SoundBus, SoundId, SoundOut } from './GameAudio';
 
 type Wave = OscillatorType;
 interface NoiseSpec { type: BiquadFilterType; f: number; f1?: number; q?: number; dur: number; peak: number; attack?: number; at?: number }
@@ -74,10 +74,94 @@ function lengthOf(layers: Layer[]): number {
   return end;
 }
 
+/** Loudness summary of an offline render (for checks): RMS per channel and of the high band. */
+export interface RenderStats { left: number; right: number; high: number }
+
+/** One 1-second buffer of deterministic white noise. */
+function makeNoise(ctx: BaseAudioContext): AudioBuffer {
+  const len = Math.floor(ctx.sampleRate * 1);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  let seed = 1;
+  for (let i = 0; i < len; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; d[i] = seed / 2147483648 - 1; }
+  return buf;
+}
+
+/**
+ * Builds one voice: layers → gain → muffle lowpass → panner (HRTF when a direction
+ * is given, stereo otherwise) → `dest`. Returns the latest-ending source and a cleanup.
+ */
+function buildVoice(ctx: BaseAudioContext, dest: AudioNode, noiseBuf: AudioBuffer, id: SoundId, o: PlayOpts, start: number, rand: () => number): { last: AudioScheduledSourceNode | null; dispose: () => void } {
+  const g = ctx.createGain();
+  g.gain.value = o.gain;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 20000 * Math.pow(0.05, o.muffle);
+  const bal = ctx.createStereoPanner();
+  let hrtf: PannerNode | null = null;
+  if (o.dir && AUDIO.hrtf) {
+    hrtf = ctx.createPanner();
+    hrtf.panningModel = 'HRTF';
+    hrtf.distanceModel = 'linear';
+    hrtf.rolloffFactor = 0; // distance gain is ours (spatial.place)
+    hrtf.positionX.value = o.dir.x; hrtf.positionY.value = o.dir.y; hrtf.positionZ.value = o.dir.z;
+    bal.pan.value = o.pan * AUDIO.hrtfExtraPan;
+    g.connect(lp).connect(hrtf).connect(bal).connect(dest);
+  } else {
+    bal.pan.value = o.pan;
+    g.connect(lp).connect(bal).connect(dest);
+  }
+  let last: AudioScheduledSourceNode | null = null, lastEnd = -1;
+  for (const l of RECIPES[id]) {
+    const { src, end } = 'noise' in l ? noise(ctx, g, noiseBuf, l.noise, start, o.rate, rand) : tone(ctx, g, l.tone, start, o.rate);
+    if (end > lastEnd) { lastEnd = end; last = src; }
+  }
+  return { last, dispose: () => { g.disconnect(); lp.disconnect(); hrtf?.disconnect(); bal.disconnect(); } };
+}
+
+function envelope(ctx: BaseAudioContext, dest: AudioNode, t0: number, dur: number, peak: number, attack: number): GainNode {
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, t0);
+  env.gain.linearRampToValueAtTime(peak, t0 + attack);
+  env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  env.connect(dest);
+  return env;
+}
+
+function noise(ctx: BaseAudioContext, dest: AudioNode, buf: AudioBuffer, s: NoiseSpec, start: number, rate: number, rand: () => number): { src: AudioScheduledSourceNode; end: number } {
+  const t0 = start + (s.at ?? 0), end = t0 + s.dur;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = rate;
+  const f = ctx.createBiquadFilter();
+  f.type = s.type;
+  f.Q.value = s.q ?? 0.7;
+  f.frequency.setValueAtTime(s.f * rate, t0);
+  if (s.f1) f.frequency.exponentialRampToValueAtTime(s.f1 * rate, end);
+  src.connect(f).connect(envelope(ctx, dest, t0, s.dur, s.peak, s.attack ?? 0.002));
+  src.start(t0, rand() * 0.5);
+  src.stop(end + 0.02);
+  return { src, end };
+}
+
+function tone(ctx: BaseAudioContext, dest: AudioNode, s: ToneSpec, start: number, rate: number): { src: AudioScheduledSourceNode; end: number } {
+  const t0 = start + (s.at ?? 0), end = t0 + s.dur;
+  const o = ctx.createOscillator();
+  o.type = s.wave;
+  o.frequency.setValueAtTime(s.f * rate, t0);
+  if (s.f1) o.frequency.exponentialRampToValueAtTime(s.f1 * rate, end);
+  o.connect(envelope(ctx, dest, t0, s.dur, s.peak, s.attack ?? 0.003));
+  o.start(t0);
+  o.stop(end + 0.02);
+  return { src: o, end };
+}
+
 /** The browser's sound output (implements SoundOut). */
 export class Synth implements SoundOut {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private buses: Record<SoundBus, GainNode> | null = null;
+  private busLevels: Record<SoundBus, number> = { sfx: 1, steps: 1, ui: 1 };
   private noiseBuf: AudioBuffer | null = null;
   private voices = 0;
   private volume = 0.6;
@@ -105,29 +189,20 @@ export class Synth implements SoundOut {
     if (this.ctx && this.master) this.master.gain.setTargetAtTime(masterGain(v), this.ctx.currentTime, 0.02);
   }
 
+  /** Volume of one group, 0..1 (Effects / Footsteps / Interface sliders), on top of the master volume. */
+  setBusVolume(bus: SoundBus, v: number): void {
+    this.busLevels[bus] = v;
+    if (this.ctx && this.buses) this.buses[bus].gain.setTargetAtTime(masterGain(v), this.ctx.currentTime, 0.02);
+  }
+
   play(id: SoundId, o: PlayOpts): void {
     const ctx = this.ctx;
-    if (!ctx || !this.master || ctx.state !== 'running' || this.voices >= AUDIO.maxVoices) return;
-    const layers = RECIPES[id];
+    if (!ctx || !this.master || !this.buses || !this.noiseBuf || ctx.state !== 'running' || this.voices >= AUDIO.maxVoices) return;
     const start = ctx.currentTime + 0.005 + o.delay;
-    // voice: gain → muffle lowpass → pan → master
-    const g = ctx.createGain();
-    g.gain.value = o.gain;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 20000 * Math.pow(0.05, o.muffle);
-    const pan = ctx.createStereoPanner();
-    pan.pan.value = o.pan;
-    g.connect(lp).connect(pan).connect(this.master);
-
-    let last: AudioScheduledSourceNode | null = null, lastEnd = -1;
-    for (const l of layers) {
-      const { src, end } = 'noise' in l ? this.noise(ctx, g, l.noise, start, o.rate) : this.tone(ctx, g, l.tone, start, o.rate);
-      if (end > lastEnd) { lastEnd = end; last = src; }
-    }
+    const { last, dispose } = buildVoice(ctx, this.buses[o.bus ?? 'sfx'], this.noiseBuf, id, o, start, Math.random);
     this.voices++;
     this.played++;
-    if (last) last.onended = () => { this.voices--; g.disconnect(); lp.disconnect(); pan.disconnect(); };
+    if (last) last.onended = () => { this.voices--; dispose(); };
   }
 
   /** Peak absolute sample level of the output right now (0 = silence). For checks. */
@@ -142,6 +217,26 @@ export class Synth implements SoundOut {
   /** Seconds a sound lasts (for tests / tooling). */
   static lengthOf(id: SoundId): number { return lengthOf(RECIPES[id]); }
 
+  /**
+   * Renders one sound offline through the same voice chain and measures it:
+   * RMS of the left and right channels and of the high band (first difference).
+   * Deterministic (fixed noise offsets). For checks that 3D placement is audible.
+   */
+  static async render(id: SoundId, o: PlayOpts, sampleRate = 44100): Promise<RenderStats> {
+    const len = Math.ceil((lengthOf(RECIPES[id]) / o.rate + 0.1) * sampleRate);
+    const ctx = new OfflineAudioContext(2, len, sampleRate);
+    buildVoice(ctx, ctx.destination, makeNoise(ctx), id, { ...o, delay: 0 }, 0.005, () => 0);
+    const buf = await ctx.startRendering();
+    const L = buf.getChannelData(0), R = buf.getChannelData(1);
+    let l = 0, r = 0, h = 0;
+    for (let i = 0; i < L.length; i++) {
+      l += L[i] * L[i]; r += R[i] * R[i];
+      if (i > 0) { const dl = L[i] - L[i - 1], dr = R[i] - R[i - 1]; h += dl * dl + dr * dr; }
+    }
+    const n = L.length;
+    return { left: Math.sqrt(l / n), right: Math.sqrt(r / n), high: Math.sqrt(h / (2 * n)) };
+  }
+
   private build(ctx: AudioContext): void {
     this.ctx = ctx;
     const comp = ctx.createDynamicsCompressor();
@@ -155,47 +250,13 @@ export class Synth implements SoundOut {
     this.master = ctx.createGain();
     this.master.gain.value = masterGain(this.volume);
     this.master.connect(comp);
-    const len = Math.floor(ctx.sampleRate * 1);
-    this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = this.noiseBuf.getChannelData(0);
-    let seed = 1;
-    for (let i = 0; i < len; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; d[i] = seed / 2147483648 - 1; }
-  }
-
-  private envelope(ctx: AudioContext, dest: AudioNode, t0: number, dur: number, peak: number, attack: number): GainNode {
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t0);
-    env.gain.linearRampToValueAtTime(peak, t0 + attack);
-    env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    env.connect(dest);
-    return env;
-  }
-
-  private noise(ctx: AudioContext, dest: AudioNode, s: NoiseSpec, start: number, rate: number): { src: AudioScheduledSourceNode; end: number } {
-    const t0 = start + (s.at ?? 0), end = t0 + s.dur;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuf;
-    src.playbackRate.value = rate;
-    const f = ctx.createBiquadFilter();
-    f.type = s.type;
-    f.Q.value = s.q ?? 0.7;
-    f.frequency.setValueAtTime(s.f * rate, t0);
-    if (s.f1) f.frequency.exponentialRampToValueAtTime(s.f1 * rate, end);
-    src.connect(f).connect(this.envelope(ctx, dest, t0, s.dur, s.peak, s.attack ?? 0.002));
-    src.start(t0, Math.random() * 0.5);
-    src.stop(end + 0.02);
-    return { src, end };
-  }
-
-  private tone(ctx: AudioContext, dest: AudioNode, s: ToneSpec, start: number, rate: number): { src: AudioScheduledSourceNode; end: number } {
-    const t0 = start + (s.at ?? 0), end = t0 + s.dur;
-    const o = ctx.createOscillator();
-    o.type = s.wave;
-    o.frequency.setValueAtTime(s.f * rate, t0);
-    if (s.f1) o.frequency.exponentialRampToValueAtTime(s.f1 * rate, end);
-    o.connect(this.envelope(ctx, dest, t0, s.dur, s.peak, s.attack ?? 0.003));
-    o.start(t0);
-    o.stop(end + 0.02);
-    return { src: o, end };
+    const bus = (b: SoundBus): GainNode => {
+      const g = ctx.createGain();
+      g.gain.value = masterGain(this.busLevels[b]);
+      g.connect(this.master!);
+      return g;
+    };
+    this.buses = { sfx: bus('sfx'), steps: bus('steps'), ui: bus('ui') };
+    this.noiseBuf = makeNoise(ctx);
   }
 }

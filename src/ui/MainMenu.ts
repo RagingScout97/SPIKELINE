@@ -355,6 +355,9 @@ export class MainMenu {
         <label class="setting">Mouse sensitivity<input type="range" min="0.1" max="4" step="0.05" data-key="sensitivity" value="${s.sensitivity}"><span class="val">${s.sensitivity.toFixed(2)}</span></label>
         <label class="setting">Field of view<input type="range" min="70" max="110" step="1" data-key="fov" value="${s.fov}"><span class="val">${s.fov}</span></label>
         <label class="setting">Volume<input type="range" min="0" max="1" step="0.05" data-key="volume" value="${s.volume}"><span class="val">${Math.round(s.volume * 100)}%</span></label>
+        ${pct('Effects volume', 'sfxVolume', s.sfxVolume)}
+        ${pct('Footsteps volume', 'stepVolume', s.stepVolume)}
+        ${pct('Interface volume', 'uiVolume', s.uiVolume)}
         <label class="setting">Scroll wheel weapon switch<select data-key="wheel">${WHEEL.map(w => `<option value="${w.id}" ${s.wheel === w.id ? 'selected' : ''}>${w.label}</option>`).join('')}</select><span class="val"></span></label>
         <label class="setting">Bot difficulty<select data-key="botDifficulty">${DIFFICULTY.map(d => `<option value="${d.id}" ${s.botDifficulty === d.id ? 'selected' : ''}>${d.label}</option>`).join('')}</select><span class="val"></span></label>
         <label class="setting">Graphics quality<select data-key="graphics">${QUALITY.map(q => `<option value="${q.id}" ${s.graphics === q.id ? 'selected' : ''}>${q.label}</option>`).join('')}</select><span class="val"></span></label>
@@ -603,9 +606,14 @@ export class MainMenu {
     else if (key === 'showFps' || key === 'fullscreen' || key === 'chDot' || key === 'chOutline' || key === 'damageNumbers') this.settings[key] = input.checked;
     else (this.settings[key] as number) = Number(input.value);
     const val = input.parentElement?.querySelector('.val');
-    if (val && key !== 'graphics' && key !== 'wheel' && key !== 'chColor' && key !== 'botDifficulty') val.textContent = key === 'volume' ? `${Math.round(this.settings.volume * 100)}%` : key === 'sensitivity' ? this.settings.sensitivity.toFixed(2) : String(input.value);
+    if (val && key !== 'graphics' && key !== 'wheel' && key !== 'chColor' && key !== 'botDifficulty') val.textContent = key === 'volume' || key === 'sfxVolume' || key === 'stepVolume' || key === 'uiVolume' ? `${Math.round(Number(input.value) * 100)}%` : key === 'sensitivity' ? this.settings.sensitivity.toFixed(2) : String(input.value);
     saveSettings(this.settings);
     applyCrosshair(this.settings);
     this.cb.onSettingsChanged(this.settings);
   };
+}
+
+/** A 0..1 percentage slider row for the settings panel. */
+function pct(label: string, key: string, v: number): string {
+  return `<label class="setting">${label}<input type="range" min="0" max="1" step="0.05" data-key="${key}" value="${v}"><span class="val">${Math.round(v * 100)}%</span></label>`;
 }

@@ -247,6 +247,7 @@ export class Game {
       posOf: (id) => this.combatants.find(c => c.id === id)?.pos ?? null,
       spike: () => this.match && this.mode === 'match' ? this.match.spike : null,
       spikeFuse: RULES.spikeTimer,
+      clear: (a, b) => this.world.lineClear(a, b, MASK.VISION),
     });
     const unlockAudio = (): void => this.synth.unlock();
     window.addEventListener('pointerdown', unlockAudio);
@@ -633,6 +634,9 @@ export class Game {
     this.sm.setBaseFov(s.fov);
     this.snapshot.fovDeg = s.fov;
     this.synth.setVolume(s.volume);
+    this.synth.setBusVolume('sfx', s.sfxVolume);
+    this.synth.setBusVolume('steps', s.stepVolume);
+    this.synth.setBusVolume('ui', s.uiVolume);
     (this.hud.el.querySelector('#fps') as HTMLElement).style.display = s.showFps ? '' : 'none';
     // A new 5v5 map picked on the main menu: rebuild the backdrop match on it.
     if (this.state === 'menu' && this.match && this.mapDef !== this.selectedMatchMap()) this.setupMatch();
@@ -842,6 +846,9 @@ export class Game {
     const cam = this.sm.camera, e = cam.matrixWorld.elements, l = this.audio.listener;
     l.pos.x = cam.position.x; l.pos.y = cam.position.y; l.pos.z = cam.position.z;
     l.right.x = e[0]; l.right.y = e[1]; l.right.z = e[2];
+    const f = l.forward ??= { x: 0, y: 0, z: -1 }, u = l.up ??= { x: 0, y: 1, z: 0 };
+    u.x = e[4]; u.y = e[5]; u.z = e[6];
+    f.x = -e[8]; f.y = -e[9]; f.z = -e[10];
   }
 
   private menuCamera(dt: number): void {

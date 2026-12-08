@@ -31,7 +31,17 @@ export interface PlayOpts {
   rate: number;
   /** Seconds from now. */
   delay: number;
+  /** Unit direction to the sound in listener space (+x right, +y up, -z ahead) for 3D panning; absent = centred. */
+  dir?: V3;
+  /** Volume group (settings sliders): world sounds, movement sounds or interface cues. Default 'sfx'. */
+  bus?: SoundBus;
 }
+
+/** Separate volume groups. */
+export type SoundBus = 'sfx' | 'steps' | 'ui';
+
+/** Sounds that belong to the movement ("Footsteps") volume group. */
+const STEP_SOUNDS: ReadonlySet<SoundId> = new Set<SoundId>(['footstep', 'jump', 'land']);
 
 /** Where sounds go. */
 export interface SoundOut {
@@ -50,6 +60,8 @@ export interface AudioWorld {
   spike(): { phase: string; timer: number; pos: V3 } | null;
   /** Full spike fuse in seconds. */
   spikeFuse: number;
+  /** True when nothing solid lies between the two points (for wall muffling). Absent = always clear. */
+  clear?(a: V3, b: V3): boolean;
 }
 
 const CENTER: Omit<PlayOpts, 'gain'> = { pan: 0, muffle: 0, rate: 1, delay: 0 };
@@ -80,7 +92,7 @@ export class GameAudio {
     on('footstep', (e) => {
       const mine = e.id === this.me();
       if (!e.loud && !mine) return; // walking is silent to others: that's the point of walking
-      this.at('footstep', e.pos, AUDIO.ranges.footstep, e.id, 0.12, e.loud ? 1 : AUDIO.quietOwnStep);
+      this.at('footstep', e.pos, AUDIO.ranges.footstep, e.id, 0.12, mine ? (e.loud ? AUDIO.ownStepScale : AUDIO.quietOwnStep) : 1);
     });
     on('jump', (e) => this.atId('jump', e.id, AUDIO.ranges.move));
     on('land', (e) => this.atId('land', e.id, AUDIO.ranges.move));
@@ -161,7 +173,7 @@ export class GameAudio {
   cue(id: SoundId, gain: number): void { this.flat(id, gain); }
 
   private flat(id: SoundId, gain: number, delay = 0): void {
-    this.out.play(id, { ...CENTER, gain, delay });
+    this.out.play(id, { ...CENTER, gain, delay, bus: 'ui' });
   }
 
   /** Plays at a combatant's position (centred and clear if it is the player). */
@@ -174,12 +186,21 @@ export class GameAudio {
   private at(id: SoundId, pos: V3, range: AudioRange, sourceId: number, jitter = 0, scale = 1, minGain = 0, rate = 1, delay = 0): void {
     const r = rate * this.jitter(jitter);
     if (sourceId >= 0 && sourceId === this.me()) {
-      this.out.play(id, { gain: range.gain * scale, pan: 0, muffle: 0, rate: r, delay });
+      this.out.play(id, { gain: range.gain * scale, pan: 0, muffle: 0, rate: r, delay, bus: busOf(id) });
       return;
     }
-    const p = place(this.listener, pos, range, minGain);
+    // Cheap range check first so far-off sounds skip the wall test.
+    const l = this.listener.pos;
+    if (minGain <= 0 && Math.hypot(pos.x - l.x, pos.y - l.y, pos.z - l.z) >= range.max) return;
+    const occluded = this.world.clear ? !this.world.clear(l, lifted(pos)) : false;
+    const p = place(this.listener, pos, range, minGain, occluded);
     const gain = p.gain * scale;
     if (gain < 0.005) return;
-    this.out.play(id, { gain, pan: p.pan, muffle: p.muffle, rate: r, delay });
+    this.out.play(id, { gain, pan: p.pan, muffle: p.muffle, rate: r, delay, dir: p.dir, bus: busOf(id) });
   }
 }
+
+function busOf(id: SoundId): SoundBus { return STEP_SOUNDS.has(id) ? 'steps' : 'sfx'; }
+
+/** Footsteps and impacts sit on the floor; test the wall line from just above it so the floor itself does not block. */
+function lifted(p: V3): V3 { return { x: p.x, y: p.y + 0.3, z: p.z }; }

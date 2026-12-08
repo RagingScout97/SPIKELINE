@@ -8,6 +8,11 @@ import { install, manual, params, seedFrom } from './hook';
 import { MODE_INFO, type TeamChoice } from './core/matchConfig';
 import { mapForMode } from './map/maps';
 import { botDifficulty } from './data/bots';
+import { AUDIO } from './data/audio';
+import { place, type Listener } from './audio/spatial';
+import { Synth } from './audio/Synth';
+import type { SoundId } from './audio/GameAudio';
+import type { V3 } from './utils/math';
 import type { GameMode as MatchMode, MatchConfig } from './core/matchConfig';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
@@ -38,6 +43,12 @@ Object.assign(window, {
     startMatch: (config: MatchConfig) => game.startMatch(config),
     look: (dx: number, dy: number) => game.input.addMouse(dx, dy),
     botDifficulty,
+    /** Offline-renders a gunshot at `src` heard by a listener at the origin facing -Z (left/right/behind checks). */
+    renderAt: (src: V3, occluded = false, id: SoundId = 'shot_rifle') => {
+      const ears: Listener = { pos: { x: 0, y: 0, z: 0 }, right: { x: 1, y: 0, z: 0 }, forward: { x: 0, y: 0, z: -1 }, up: { x: 0, y: 1, z: 0 } };
+      const p = place(ears, src, AUDIO.ranges.shot, 0, occluded);
+      return Synth.render(id, { gain: p.gain, pan: p.pan, muffle: p.muffle, rate: 1, delay: 0, dir: p.dir });
+    },
     game,
   },
 });
