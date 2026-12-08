@@ -1,6 +1,7 @@
 /** Player settings persisted to localStorage. */
 import { GAME } from '../data/game';
 import type { BindingOverrides, WheelMode } from '../data/controls';
+import { BOT_DIFFICULTIES, type BotDifficulty } from '../data/bots';
 
 /** Graphics preset: render resolution cap + shadow quality (see data/graphics.ts). */
 export type GraphicsQuality = 'low' | 'medium' | 'high';
@@ -18,6 +19,8 @@ export interface Settings {
   fullscreen: boolean;
   /** Graphics preset. */
   graphics: GraphicsQuality;
+  /** Bot skill (reaction, aim, hearing) in every offline and hosted match. */
+  botDifficulty: BotDifficulty;
   /** Rebound keys (only the actions that differ from data/controls DEFAULT_BINDINGS). */
   bindings: BindingOverrides;
   /** Id of the 5v5 map to play (see map/maps/index.ts MATCH_MAPS). */
@@ -47,7 +50,7 @@ export function applyCrosshair(s: Settings): void {
 }
 
 const KEY = 'blockfront.settings.v1';
-export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: GAME.fov, volume: 0.6, showFps: true, fullscreen: true, graphics: 'high', bindings: {}, map: 'foundry', smallMap: 'arena', wheel: 'normal',
+export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: GAME.fov, volume: 0.6, showFps: true, fullscreen: true, graphics: 'high', botDifficulty: 'normal', bindings: {}, map: 'foundry', smallMap: 'arena', wheel: 'normal',
   chColor: '#7dff9a', chLen: 7, chThick: 2, chGap: 0, chDot: true, chOutline: true };
 
 export function loadSettings(): Settings {
@@ -56,6 +59,7 @@ export function loadSettings(): Settings {
     if (raw) {
       const s = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } as Settings;
       if (!['low', 'medium', 'high'].includes(s.graphics)) s.graphics = DEFAULT_SETTINGS.graphics;
+      if (!BOT_DIFFICULTIES.includes(s.botDifficulty)) s.botDifficulty = DEFAULT_SETTINGS.botDifficulty;
       if (!s.bindings || typeof s.bindings !== 'object') s.bindings = {};
       if (typeof s.map !== 'string') s.map = DEFAULT_SETTINGS.map;
       if (typeof s.smallMap !== 'string') s.smallMap = DEFAULT_SETTINGS.smallMap;

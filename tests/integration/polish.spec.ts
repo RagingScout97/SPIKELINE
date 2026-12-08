@@ -114,3 +114,23 @@ test('a damaged character flashes briefly', async ({ page }) => {
   expect(after).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test('bot difficulty setting is saved and applied to bots', async ({ page }) => {
+  const errors = await open(page, 'manual=1');
+  await page.evaluate(() => localStorage.clear());
+  const skill = () => page.evaluate(() => (window as unknown as { gameDebug: { botDifficulty(): string } }).gameDebug.botDifficulty());
+  expect(await skill()).toBe('normal');
+  await page.click('[data-act="settings"]');
+  await page.selectOption('select[data-key="botDifficulty"]', 'easy');
+  expect(await skill()).toBe('easy');
+  await step(page, 3);
+  await page.screenshot({ path: `${EVIDENCE}/stage6-cp1-settings.png` });
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
+  expect(await skill()).toBe('easy');
+  await page.goto(build('manual=1&botskill=hard'));
+  await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
+  expect(await skill()).toBe('hard');
+  await page.evaluate(() => localStorage.clear());
+  expect(errors).toEqual([]);
+});

@@ -82,26 +82,36 @@ test('Tab shows the scoreboard in training, and leaving mid-game asks first', as
 test('menu leads to the 1v1 online options, code check and agent select', async ({ page }) => {
   const errors = await open(page, 'manual=1');
   await step(page, 5);
+  // Play → 1v1: online quick match only (no offline 1v1).
   await page.click('[data-act=play]');
   await page.click('[data-mode=duel]');
   await page.click('[data-act=next]');
   await expect(page.locator('[data-play=quick]')).toBeVisible();
-  await expect(page.locator('[data-play=host]')).toBeVisible();
+  await expect(page.locator('[data-play=bots]')).toHaveCount(0);
   await page.fill('#mm-name', 'Tester');
   await step(page, 2);
   await page.screenshot({ path: `${EVIDENCE}/online-lobby.png` });
-  await page.click('[data-play=join]');
-  await page.click('[data-act=join-go]'); // empty code → friendly error, no crash
+  const toMain = async () => {
+    for (let i = 0; i < 5 && !(await page.locator('#menu [data-act=play]').isVisible()); i++) await page.keyboard.press('Escape');
+  };
+  await toMain();
+  // Custom Game → 1v1: room settings with Create room (no bot options for two players).
+  await page.click('[data-act=host]');
+  await page.click('[data-mode=duel]');
+  await page.click('[data-act=next]');
+  await expect(page.locator('[data-act=host-go]')).toBeVisible();
+  await expect(page.locator('[data-bots]')).toHaveCount(0);
+  await toMain();
+  // Join with code: empty code → friendly error, no crash; a code moves on to agent select.
+  await page.click('[data-act=joincode]');
+  await page.click('[data-act=join-go]');
   await expect(page.locator('.mm-error')).toBeVisible();
   await page.fill('#mm-code', 'abcde');
   await page.click('[data-act=join-go]');
   await page.click('[data-agent=phantom]');
   await expect(page.locator('#agent-select')).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.click('[data-act=back]');
-  await page.click('[data-act=back]');
-  await page.click('[data-act=back]');
-  await page.click('[data-act=back]');
+  await toMain();
   await expect(page.locator('#menu [data-act=play]')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('spikeline.name'))).toBe('Tester');
   expect(errors).toEqual([]);
@@ -116,21 +126,16 @@ test('two players duel: hits, a kill and the score reach both sides', async ({ b
   await host.exposeFunction('__netOut', (j: string) => { toGuest.push(j); });
   await guest.exposeFunction('__netOut', (j: string) => { toHost.push(j); });
   const errA = await open(host, 'manual=1&net=relay');
-  const errB = await open(guest, 'manual=1&net=relay');
+  // Guest: the 1v1 join entry (menu "Join with code" tries a team room first, which needs the internet).
+  const errB = await open(guest, 'manual=1&net=relay&online=join&mode=duel&code=ABCDE&name=Bravo&agent=phantom');
 
   // Host creates a room, guest joins it (relay mode skips the internet).
-  for (const [p, name] of [[host, 'Alpha'], [guest, 'Bravo']] as const) {
-    await p.click('[data-act=play]');
-    await p.click('[data-mode=duel]');
-    await p.click('[data-act=next]');
-    await p.fill('#mm-name', name);
-  }
-  await host.click('[data-play=host]');
+  await host.click('[data-act=host]');
+  await host.click('[data-mode=duel]');
+  await host.click('[data-act=next]');
+  await host.fill('#mm-name', 'Alpha');
+  await host.click('[data-act=host-go]');
   await host.click('[data-lock]');
-  await guest.click('[data-play=join]');
-  await guest.fill('#mm-code', 'ABCDE'); // relay mode ignores the code
-  await guest.click('[data-act=join-go]');
-  await guest.click('[data-lock]');
 
   /** Steps both games and delivers queued messages, `frames` at a time. */
   const pump = async (frames: number, chunk = 4) => {

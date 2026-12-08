@@ -139,10 +139,11 @@ export function pickSpawn(spawns: readonly Vec3T[], self: Combatant, all: readon
     if (occupied) continue;
     let score = Math.min(minD, 30) + rng() * 2;
     if (minD < DEATHMATCH.spawnMinEnemyDist) score -= 100;
-    if (canSee && minD < 40) {
+    if (canSee && minD < DEATHMATCH.spawnSightRange) {
       tmpPt.x = p[0]; tmpPt.y = p[1] + MOVEMENT.standEye; tmpPt.z = p[2];
       for (const o of all) {
         if (!o.alive || o === self || !isHostile(o, self)) continue;
+        if (Math.hypot(o.pos.x - p[0], o.pos.z - p[2]) > DEATHMATCH.spawnSightRange) continue;
         if (canSee(o.eye(tmpEye), tmpPt)) { score -= DEATHMATCH.spawnSeenPenalty; break; }
       }
     }
@@ -239,6 +240,8 @@ export class DeathmatchController {
       phase: (): RoundPhase => (this.state.phase === 'live' ? 'live' : this.state.phase === 'countdown' ? 'buy' : 'matchEnd'),
       timeLeft: () => this.state.timeLeft,
       canSee: vision,
+      // Spawn-protected players are invisible to bots until they fire or protection runs out.
+      ignore: (e: Combatant) => (this.stat.get(e.id)?.protectedFor ?? 0) > 0,
     };
     this.nav = new BotNavigation(map, world);
     this.buildAi();
@@ -342,8 +345,14 @@ export class DeathmatchController {
       this.place(c, p, false);
     }
     for (const b of this.bots) b.resetForRound();
+    if (s.phase === 'live') this.protectAll();
     this.bus.emit('dmStart', { mode: this.mode, killLimit: this.rules.killLimit, timeLimit: this.rules.timeLimit });
     this.emitScore(-1);
+  }
+
+  /** Opening spawns get the same protection as respawns once the fight starts. */
+  private protectAll(): void {
+    for (const st of this.stat.values()) st.protectedFor = DEATHMATCH.spawnProtection;
   }
 
   get phase(): DmPhase { return this.state.phase; }
@@ -381,7 +390,7 @@ export class DeathmatchController {
       s.countdown -= dt;
       this.abilities.enabled = false;
       for (const b of this.bots) b.update(dt); // idle: keeps weapons ticking
-      if (s.countdown <= 0) { s.countdown = 0; s.phase = 'live'; }
+      if (s.countdown <= 0) { s.countdown = 0; s.phase = 'live'; this.protectAll(); }
       return;
     }
     s.timeLeft = Math.max(0, s.timeLeft - dt);

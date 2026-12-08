@@ -51,9 +51,6 @@ export const BOTS = {
   targetMemory: 3.0,
   /** Lost target this long (s) → aggressive bots go investigate. */
   chaseDelay: 1.0,
-  /** Re-acquiring a target lost for less than this keeps a short reaction. */
-  reacquireWindow: 1.2,
-  reacquireReaction: 0.1,
   /**
    * Bots travelling on a non-aggressive plan (rotating, staging) only report enemies
    * farther than this instead of stopping to fight them, unless hit within
@@ -66,17 +63,11 @@ export const BOTS = {
   /** Give up an investigation after this long. */
   investigateTimeout: 9,
 
-  // ---- Reaction + aim
-  reactionMin: 0.25,
-  reactionMax: 0.45,
-  /** Initial aim offset (m, per axis, random sign) at the target = base + perMetre * distance. */
-  aimErrorBase: 0.3,
-  aimErrorPerMetre: 0.014,
-  /** Rate (1/s) at which the aim offset shrinks while tracking a visible target. */
-  aimErrorShrink: 1.9,
-  /** The offset never shrinks below this fraction of its initial size... */
-  aimErrorMinFrac: 0.12,
-  /** ...nor below this many metres per metre of distance (no lasers at 40 m+). */
+  // ---- Reaction + aim (reaction times, aim error size/shrink, head chance and turn
+  // speed depend on difficulty: see BOT_SKILL below)
+  /** Re-acquiring a target lost for less than this keeps a short reaction (BotSkill.reacquireReaction). */
+  reacquireWindow: 1.2,
+  /** Aim error never shrinks below this many metres per metre of distance (no lasers at 40 m+). */
   aimErrorFloorPerMetre: 0.008,
   /** Initial offset magnitude is rolled in [this, 1] × the full size (never starts dead-on). */
   aimErrorMinRoll: 0.5,
@@ -88,15 +79,11 @@ export const BOTS = {
   /** Small wobble (m per metre of distance), re-rolled every `aimJitterPeriod`. */
   aimJitterPerMetre: 0.003,
   aimJitterPeriod: 0.25,
-  /** Max view turn rate (rad/s). */
-  aimTurnSpeed: 9,
   /** Exponential smoothing rate (1/s) of the view toward the desired aim. */
   aimSmoothing: 13,
   /** Smoothing / turn rate when just looking around (not fighting). */
   lookSmoothing: 6,
   lookTurnSpeed: 5,
-  /** Probability an engagement aims for the head (else chest). */
-  headAimChance: 0.35,
   /** Fire when the crosshair is within this many metres of the intended point. */
   fireTolerance: 0.22,
   /** Never fire more than this far off (rad), even at point-blank. */
@@ -196,6 +183,8 @@ export const BOTS = {
   /** Stuck check: progress window (s) and minimum distance moved in it (m). */
   stuckWindow: 0.8,
   stuckMinMove: 0.45,
+  /** After getting stuck, paths avoid ability walls (temporary colliders) for this long (s). */
+  avoidDynamicTime: 12,
   /** Duration of a jump + sidestep unstick manoeuvre. */
   unstickTime: 0.6,
   /** Teammates closer than this push each other apart (no body collision between bots). */
@@ -221,6 +210,44 @@ export const BOTS = {
   /** Spike pickup/defuse approach radius (must be < RULES.spikeInteractRange). */
   spikeApproachRadius: 0.7,
 } as const;
+
+/** Bot difficulty preset (main menu setting). */
+export type BotDifficulty = 'easy' | 'normal' | 'hard';
+export const BOT_DIFFICULTIES: readonly BotDifficulty[] = ['easy', 'normal', 'hard'];
+
+/**
+ * Skill numbers that change with difficulty (they replace the same-named BOTS
+ * values). Hard = the original Stage 3 tuning; normal and easy react later, start
+ * with wider aim error that tightens slower, aim for the head less and re-react
+ * slower when you peek back out.
+ */
+export interface BotSkill {
+  reactionMin: number;
+  reactionMax: number;
+  /** Reaction (s) when re-spotting a target lost for less than BOTS.reacquireWindow. */
+  reacquireReaction: number;
+  aimErrorBase: number;
+  aimErrorPerMetre: number;
+  aimErrorShrink: number;
+  aimErrorMinFrac: number;
+  headAimChance: number;
+  aimTurnSpeed: number;
+  /** Multiplier on hearing ranges (footsteps, shots). */
+  hearingMult: number;
+}
+
+export const BOT_SKILL: Record<BotDifficulty, BotSkill> = {
+  easy:   { reactionMin: 0.55, reactionMax: 0.85, reacquireReaction: 0.35, aimErrorBase: 0.65, aimErrorPerMetre: 0.03,  aimErrorShrink: 0.9, aimErrorMinFrac: 0.3,  headAimChance: 0.08, aimTurnSpeed: 5, hearingMult: 0.6 },
+  normal: { reactionMin: 0.38, reactionMax: 0.62, reacquireReaction: 0.22, aimErrorBase: 0.45, aimErrorPerMetre: 0.021, aimErrorShrink: 1.3, aimErrorMinFrac: 0.18, headAimChance: 0.2,  aimTurnSpeed: 7, hearingMult: 0.8 },
+  hard:   { reactionMin: 0.25, reactionMax: 0.45, reacquireReaction: 0.1,  aimErrorBase: 0.3,  aimErrorPerMetre: 0.014, aimErrorShrink: 1.9, aimErrorMinFrac: 0.12, headAimChance: 0.35, aimTurnSpeed: 9, hearingMult: 1 },
+};
+
+let activeDifficulty: BotDifficulty = 'normal';
+/** Sets the difficulty used by bots created or updated from now on. */
+export function setBotDifficulty(d: BotDifficulty): void { if (BOT_SKILL[d]) activeDifficulty = d; }
+export function botDifficulty(): BotDifficulty { return activeDifficulty; }
+/** Current skill numbers. */
+export function botSkill(): BotSkill { return BOT_SKILL[activeDifficulty]; }
 
 /** Team-tactics tuning used by BotDirector. */
 export const BOT_TACTICS = {

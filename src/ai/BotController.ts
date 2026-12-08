@@ -46,7 +46,7 @@ import type { BotPlanner, BotPlan } from './BotDirector';
 import { defuseTimeLeft } from './BotDirector';
 import { isHostile, type Combatant } from '../entities/Combatant';
 import { stepMover, horizontalSpeed, type MoveIntent } from '../player/Movement';
-import { BOTS, type BurstDef } from '../data/bots';
+import { BOTS, botSkill, type BurstDef } from '../data/bots';
 import { MOVEMENT } from '../data/movement';
 import type { WeaponSlot } from '../data/weapons';
 import { clamp, damp, wrapAngle, type V3 } from '../utils/math';
@@ -90,6 +90,8 @@ export class BotController {
   private targetHeadOnly = false;
   private readonly lastSeenPos = v();
   private lastSeenTime = -99;
+  /** Until this time, paths avoid temporary colliders (set after getting stuck). */
+  private avoidUntil = -99;
   private readonly alertPos = v();
   private alertTime = -99;
   private alertEnemy = false;
@@ -102,7 +104,7 @@ export class BotController {
   private errX = 0;
   private errY = 0;
   private errMult = 1;
-  private errFloor: number = BOTS.aimErrorMinFrac;
+  private errFloor: number = botSkill().aimErrorMinFrac;
   private jitX = 0;
   private jitY = 0;
   private jitterLeft = 0;
@@ -163,12 +165,12 @@ export class BotController {
     this.unsub.push(ctx.bus.on('footstep', (e) => {
       if (!e.loud || e.id === c.id) return;
       const src = this.byId(e.id);
-      if (src && isHostile(src, c)) this.hear(e.pos, MOVEMENT.standEye, BOTS.hearingFootstep, e.id);
+      if (src && isHostile(src, c)) this.hear(e.pos, MOVEMENT.standEye, BOTS.hearingFootstep * botSkill().hearingMult, e.id);
     }));
     this.unsub.push(ctx.bus.on('shot', (e) => {
       if (e.shooterId === c.id) return;
       const src = this.byId(e.shooterId);
-      if (src && isHostile(src, c)) this.hear(e.origin, 0, BOTS.hearingShot, e.shooterId);
+      if (src && isHostile(src, c)) this.hear(e.origin, 0, BOTS.hearingShot * botSkill().hearingMult, e.shooterId);
     }));
     this.unsub.push(ctx.bus.on('hit', (e) => {
       if (e.victimId !== c.id || e.attackerId < 0) return;
@@ -274,7 +276,7 @@ export class BotController {
     // out to the team but not fought — no stopping mid-route for 60 m coin flips.
     const transit = this._state === 'MOVE' && !this.plan().aggressive && this.time - this.lastHitTime > BOTS.transitHitMemory;
     for (const e of this.ctx.combatants()) {
-      if (!e.alive || !isHostile(e, c)) continue;
+      if (!e.alive || !isHostile(e, c) || this.ctx.ignore?.(e)) continue;
       const dx = e.pos.x - c.pos.x, dz = e.pos.z - c.pos.z;
       const dist = Math.hypot(dx, dz);
       if (dist > visionRange) continue;
@@ -317,20 +319,21 @@ export class BotController {
       // Holding an angle where the enemy appears = faster, tighter first reaction.
       const ang = Math.abs(wrapAngle(Math.atan2(-(e.pos.x - this.c.pos.x), -(e.pos.z - this.c.pos.z)) - this.c.yaw));
       const preAimed = ang < BOTS.preAimAngle && this._state === 'HOLD';
-      this.reactionLeft = (BOTS.reactionMin + rng() * (BOTS.reactionMax - BOTS.reactionMin)) * (preAimed ? BOTS.preAimReactionMult : 1);
-      const mag = (BOTS.aimErrorBase + BOTS.aimErrorPerMetre * dist) * (preAimed ? BOTS.preAimErrorMult : 1);
+      const sk = botSkill();
+      this.reactionLeft = (sk.reactionMin + rng() * (sk.reactionMax - sk.reactionMin)) * (preAimed ? BOTS.preAimReactionMult : 1);
+      const mag = (sk.aimErrorBase + sk.aimErrorPerMetre * dist) * (preAimed ? BOTS.preAimErrorMult : 1);
       const a = rng() * Math.PI * 2, r = mag * (BOTS.aimErrorMinRoll + rng() * (1 - BOTS.aimErrorMinRoll));
       this.errX = Math.cos(a) * r;
       this.errY = Math.sin(a) * r * 0.7;
-      this.errFloor = Math.min(1, Math.max(BOTS.aimErrorMinFrac, (BOTS.aimErrorFloorPerMetre * dist) / Math.max(1e-3, r)));
+      this.errFloor = Math.min(1, Math.max(sk.aimErrorMinFrac, (BOTS.aimErrorFloorPerMetre * dist) / Math.max(1e-3, r)));
       this.errMult = 1;
-      this.aimHead = rng() < BOTS.headAimChance;
+      this.aimHead = rng() < sk.headAimChance;
       this.settleLeft = this.burstDef().settleTime;
       const roll = rng(), P = BOTS.peek;
       this.peekStyle = roll < P.crouchChance ? 'crouch' : roll < P.crouchChance + P.strafeShootChance ? 'strafe' : 'stand';
       this.crouchUsed = 0; this.jumpPeeks = 0;
     } else {
-      this.reactionLeft = Math.max(this.reactionLeft, BOTS.reacquireReaction);
+      this.reactionLeft = Math.max(this.reactionLeft, botSkill().reacquireReaction);
       this.errMult = Math.min(1, this.errMult + 0.3);
     }
     this.burstLeft = 0;
@@ -567,7 +570,7 @@ export class BotController {
     if (visible) {
       this.reactionLeft -= dt;
       if (this.reactionLeft <= 0) this.settleLeft -= dt;
-      this.errMult = Math.max(this.errFloor, this.errMult * Math.exp(-BOTS.aimErrorShrink * dt));
+      this.errMult = Math.max(this.errFloor, this.errMult * Math.exp(-botSkill().aimErrorShrink * dt));
       // Concussed: aim stops tightening (keeps the full initial error).
       if (c.status.concuss > 0) this.errMult = Math.max(this.errMult, BOTS.concussErrorFloor);
       this.jitterLeft -= dt;
@@ -583,7 +586,7 @@ export class BotController {
     tmpPt.x = src.x + (dz / dist) * ex;
     tmpPt.z = src.z - (dx / dist) * ex;
     tmpPt.y = src.y + partH + ey;
-    this.lookAt(tmpPt, dt, BOTS.aimSmoothing, BOTS.aimTurnSpeed);
+    this.lookAt(tmpPt, dt, BOTS.aimSmoothing, botSkill().aimTurnSpeed);
 
     // ADS: snipers always when fighting, rifles at range when standing.
     const cat = w?.def.category;
@@ -724,7 +727,7 @@ export class BotController {
     this.repathLeft -= dt;
     const goalMoved = Math.hypot(goal.x - this.pathGoal.x, goal.z - this.pathGoal.z) > BOTS.repathGoalMove || Math.abs(goal.y - this.pathGoal.y) > 1;
     if (!this.hasPath || this.forceRepath || (goalMoved && this.repathLeft <= 0)) {
-      this.path = this.nav.findPath(p, goal);
+      this.path = this.nav.findPath(p, goal, this.time < this.avoidUntil);
       this.pathIdx = 0; this.hasPath = true; this.forceRepath = false;
       this.pathGoal.x = goal.x; this.pathGoal.y = goal.y; this.pathGoal.z = goal.z;
       this.repathLeft = BOTS.repathMinInterval;
@@ -869,14 +872,16 @@ export class BotController {
       this.unstickLeft = BOTS.unstickTime;
       this.intent.jump = true;
     } else if (this.stuckLevel % 3 === 2) {
+      // Probably an ability wall the nav graph does not know: route around it for a while.
       this.forceRepath = true;
+      this.avoidUntil = this.time + BOTS.avoidDynamicTime;
     } else {
       // Detour: walk to a random neighbour of the nearest node, then repath.
       const n = this.nav.nearestNode(p, false);
       const links = this.nav.nodes[n].links;
       const t = links.length ? links[Math.floor(rng() * links.length) % links.length] : n;
       const a = this.nav.nodePos(n), b = this.nav.nodePos(t);
-      this.path = [{ x: a.x, y: a.y, z: a.z }, { x: b.x, y: b.y, z: b.z }, ...this.nav.findPath(b, this.pathGoal)];
+      this.path = [{ x: a.x, y: a.y, z: a.z }, { x: b.x, y: b.y, z: b.z }, ...this.nav.findPath(b, this.pathGoal, this.time < this.avoidUntil)];
       this.pathIdx = 0;
     }
   }

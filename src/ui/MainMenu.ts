@@ -21,6 +21,7 @@ import { mapsForMode, type MapChoice } from './menuMaps';
 import { normaliseCode } from '../net/PeerMatchmaker';
 import { AGENTS } from '../data/agents';
 import { params } from '../hook';
+import { BOT_DIFFICULTIES, setBotDifficulty, type BotDifficulty } from '../data/bots';
 
 export interface MenuCallbacks {
   /** Start (or, online, set up) a match. Return false when the mode is not available yet. */
@@ -73,6 +74,9 @@ function controlRows(b: Bindings): [string, string][] {
 const QUALITY: { id: GraphicsQuality; label: string }[] = [
   { id: 'low', label: 'Low' }, { id: 'medium', label: 'Medium' }, { id: 'high', label: 'High' },
 ];
+const DIFFICULTY: { id: BotDifficulty; label: string }[] = [
+  { id: 'easy', label: 'Easy' }, { id: 'normal', label: 'Normal' }, { id: 'hard', label: 'Hard' },
+];
 const WHEEL: { id: WheelMode; label: string }[] = [
   { id: 'normal', label: 'Down = next' }, { id: 'inverted', label: 'Down = previous' }, { id: 'off', label: 'Off' },
 ];
@@ -102,6 +106,9 @@ export class MainMenu {
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(root: HTMLElement, private cb: MenuCallbacks) {
+    // `?botskill=easy|normal|hard` overrides the saved difficulty (tests, quick checks).
+    const skill = params.get('botskill') as BotDifficulty | null;
+    setBotDifficulty(skill && BOT_DIFFICULTIES.includes(skill) ? skill : this.settings.botDifficulty);
     this.el = document.createElement('div');
     this.el.className = 'screen mm-screen';
     this.el.id = 'menu';
@@ -349,6 +356,7 @@ export class MainMenu {
         <label class="setting">Field of view<input type="range" min="70" max="110" step="1" data-key="fov" value="${s.fov}"><span class="val">${s.fov}</span></label>
         <label class="setting">Volume<input type="range" min="0" max="1" step="0.05" data-key="volume" value="${s.volume}"><span class="val">${Math.round(s.volume * 100)}%</span></label>
         <label class="setting">Scroll wheel weapon switch<select data-key="wheel">${WHEEL.map(w => `<option value="${w.id}" ${s.wheel === w.id ? 'selected' : ''}>${w.label}</option>`).join('')}</select><span class="val"></span></label>
+        <label class="setting">Bot difficulty<select data-key="botDifficulty">${DIFFICULTY.map(d => `<option value="${d.id}" ${s.botDifficulty === d.id ? 'selected' : ''}>${d.label}</option>`).join('')}</select><span class="val"></span></label>
         <label class="setting">Graphics quality<select data-key="graphics">${QUALITY.map(q => `<option value="${q.id}" ${s.graphics === q.id ? 'selected' : ''}>${q.label}</option>`).join('')}</select><span class="val"></span></label>
         <label class="setting">Show FPS<input type="checkbox" data-key="showFps" ${s.showFps ? 'checked' : ''}><span></span></label>
         <h3 class="mm-subhead">Crosshair</h3>
@@ -589,11 +597,12 @@ export class MainMenu {
       if (this.settings.graphics === input.value) return;
       this.settings.graphics = input.value as GraphicsQuality;
     } else if (key === 'wheel') this.settings.wheel = input.value as WheelMode;
+    else if (key === 'botDifficulty') { this.settings.botDifficulty = input.value as BotDifficulty; setBotDifficulty(this.settings.botDifficulty); }
     else if (key === 'chColor') this.settings.chColor = input.value;
     else if (key === 'showFps' || key === 'fullscreen' || key === 'chDot' || key === 'chOutline') this.settings[key] = input.checked;
     else (this.settings[key] as number) = Number(input.value);
     const val = input.parentElement?.querySelector('.val');
-    if (val && key !== 'graphics' && key !== 'wheel' && key !== 'chColor') val.textContent = key === 'volume' ? `${Math.round(this.settings.volume * 100)}%` : key === 'sensitivity' ? this.settings.sensitivity.toFixed(2) : String(input.value);
+    if (val && key !== 'graphics' && key !== 'wheel' && key !== 'chColor' && key !== 'botDifficulty') val.textContent = key === 'volume' ? `${Math.round(this.settings.volume * 100)}%` : key === 'sensitivity' ? this.settings.sensitivity.toFixed(2) : String(input.value);
     saveSettings(this.settings);
     applyCrosshair(this.settings);
     this.cb.onSettingsChanged(this.settings);

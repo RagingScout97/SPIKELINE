@@ -6,24 +6,24 @@
     "simStepMs": 4
   },
   "attacker-spawn": {
-    "calls": 177,
-    "triangles": 12420
+    "calls": 174,
+    "triangles": 12300
   },
   "mid": {
-    "calls": 180,
-    "triangles": 12460
+    "calls": 177,
+    "triangles": 12340
   },
   "a-site": {
-    "calls": 224,
-    "triangles": 14490
+    "calls": 220,
+    "triangles": 14358
   },
   "b-site": {
-    "calls": 227,
-    "triangles": 14544
+    "calls": 302,
+    "triangles": 25520
   },
-  "simStepMs": 0.583,
+  "simStepMs": 0.534,
   "during": {
-    "phase": "live",
-    "alive": 6
+    "phase": "buy",
+    "alive": 10
   }
 }

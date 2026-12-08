@@ -6,6 +6,7 @@
  * fight, plant, and never get stuck or leave the map.
  */
 import { describe, expect, it } from 'vitest';
+import { setBotDifficulty } from '../../../src/data/bots';
 import { TIDEWATER as MAP } from '../../../src/map/maps/tidewater';
 import { EventBus } from '../../../src/core/EventBus';
 import type { GameEvents } from '../../../src/core/events';
@@ -156,7 +157,10 @@ function simulate(seed: number): Summary {
 describe('Bot 5v5 simulation (Tidewater)', () => {
   const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
   const seeds = env.SIM_SEEDS ? env.SIM_SEEDS.split(',').map(Number) : [1, 2, 3, 4, 5, 6];
+  // Team-tactics checks, tuned with full-skill aim (Hard). Normal/easy are covered by deathmatch + skill tests.
+  setBotDifficulty('hard');
   const results = seeds.map(simulate);
+  setBotDifficulty('normal');
   for (const r of results) {
     console.log(`seed ${r.seed}: ${r.winner ?? 'none'} by ${r.reason} at ${r.time}s, kills=${r.kills}, target=${r.target}, planted=${r.planted ?? '-'}, ai=${r.aiMs.toFixed(3)}ms/frame` +
       (r.stuck.length ? ` STUCK ${r.stuck.join(' ')}` : '') + (r.outOfMap.length ? ` OUT ${r.outOfMap.join(' ')}` : ''));

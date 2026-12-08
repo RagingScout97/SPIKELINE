@@ -14,7 +14,7 @@ export const DEATHMATCH = {
   /** Seconds from death to respawn. */
   respawnDelay: 3,
   /** Seconds of invulnerability after a respawn (ends early when the player fires). */
-  spawnProtection: 2,
+  spawnProtection: 3,
   /** Seconds of countdown before the first fight (everyone frozen at spawn). */
   countdown: 3,
   /** Armor given at every spawn. */
@@ -27,12 +27,12 @@ export const DEATHMATCH = {
   abilityRecharge: [20, 25, 30] as readonly number[],
   /** Spawn selection: candidates closer than this to a living enemy are only used as a last resort. */
   spawnMinEnemyDist: 10,
-  /** Spawn selection: penalty (metres) for a candidate an enemy can see. */
-  spawnSeenPenalty: 12,
+  /** Spawn selection: penalty for a candidate a living enemy can see (outweighs any distance, so seen spots are a last resort). */
+  spawnSeenPenalty: 60,
+  /** Spawn selection: enemies farther than this are not checked for line of sight (BOTS.visionRange). */
+  spawnSightRange: 60,
   /** Bots: seconds between re-picking a hunt target. */
   botRetarget: [2.5, 5] as readonly [number, number],
-  /** Bots: chance to roam to a random spot instead of hunting the nearest enemy. */
-  botRoamChance: 0.25,
   /** Bots: sightings / sounds younger than this (s) are chased first. */
   botIntelAge: 6,
 } as const;

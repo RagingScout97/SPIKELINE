@@ -23,6 +23,20 @@ const MAX_STRAIGHT_DY = 0.6;
 /** Half-width offset for the clearance test of a straight walk (> body radius, so corners are not clipped). */
 const CLEARANCE = 0.4;
 
+/** 2D segment (x0,z0)→(x1,z1) vs axis-aligned rectangle (slab test). */
+function segHitsRect(x0: number, z0: number, x1: number, z1: number, minX: number, minZ: number, maxX: number, maxZ: number): boolean {
+  let t0 = 0, t1 = 1;
+  const dx = x1 - x0, dz = z1 - z0;
+  for (const [p, d, lo, hi] of [[x0, dx, minX, maxX], [z0, dz, minZ, maxZ]] as const) {
+    if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) return false; continue; }
+    let a = (lo - p) / d, b = (hi - p) / d;
+    if (a > b) { const t = a; a = b; b = t; }
+    t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
 const tmpA: V3 = { x: 0, y: 0, z: 0 };
 const tmpB: V3 = { x: 0, y: 0, z: 0 };
 
@@ -140,7 +154,29 @@ export class BotNavigation {
     return res;
   }
 
-  private astar(start: number, goal: number): number[] | null {
+  /**
+   * True when the link a→b crosses a temporary MOVE collider (ability walls etc.;
+   * boxes with an owner), widened by the body clearance. The static map is already
+   * baked into the links, so only owned boxes are checked.
+   */
+  linkBlockedByDynamic(a: V3, b: V3): boolean {
+    if (!this.world) return false;
+    const y = Math.min(a.y, b.y) + KNEE;
+    for (const bx of this.world.boxes) {
+      if (bx.owner === undefined || bx.owner === null || !(bx.mask & MASK.MOVE)) continue;
+      if (bx.maxY < y || bx.minY > y + 1) continue;
+      if (segHitsRect(a.x, a.z, b.x, b.z, bx.minX - CLEARANCE, bx.minZ - CLEARANCE, bx.maxX + CLEARANCE, bx.maxZ + CLEARANCE)) return true;
+    }
+    return false;
+  }
+
+  private hasDynamicBoxes(): boolean {
+    if (!this.world) return false;
+    for (const bx of this.world.boxes) if (bx.owner !== undefined && bx.owner !== null && (bx.mask & MASK.MOVE)) return true;
+    return false;
+  }
+
+  private astar(start: number, goal: number, avoidDynamic = false): number[] | null {
     if (start === goal) return [start];
     const n = this.nodes.length, g = this.g, f = this.f, came = this.came, st = this.state;
     g.fill(Infinity); st.fill(0); came.fill(-1);
@@ -163,6 +199,7 @@ export class BotNavigation {
       for (const nb of this.nodes[cur].links) {
         if (nb < 0 || nb >= n || st[nb] === 2) continue;
         const a = P[cur], b = P[nb];
+        if (avoidDynamic && this.linkBlockedByDynamic(a, b)) continue;
         const ng = g[cur] + Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
         if (ng < g[nb]) {
           g[nb] = ng; f[nb] = ng + h(nb); came[nb] = cur;
@@ -187,10 +224,12 @@ export class BotNavigation {
    * World path from `from` to `to`: the nearest reachable node at each end (clear
    * line preferred), the A* route between them, then `to` itself. Returns [] when
    * no route exists. Allocates a new array (call on re-plan, not every frame).
+   * `avoidDynamic`: route around temporary colliders (ability walls) — uncached,
+   * used after a bot got stuck; falls back to the normal route when walled in.
    */
-  findPath(from: V3, to: V3): V3[] {
+  findPath(from: V3, to: V3, avoidDynamic = false): V3[] {
     const a = this.nearestNode(from), b = this.nearestNode(to);
-    const ids = this.findNodePath(a, b);
+    const ids = (avoidDynamic && this.hasDynamicBoxes() ? this.astar(a, b, true) : null) ?? this.findNodePath(a, b);
     if (!ids) return [];
     const out: V3[] = ids.map((i) => ({ x: this.points[i].x, y: this.points[i].y, z: this.points[i].z }));
     const last = this.points[ids[ids.length - 1]];

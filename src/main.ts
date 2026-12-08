@@ -7,6 +7,7 @@ import { Game } from './core/Game';
 import { install, manual, params, seedFrom } from './hook';
 import { MODE_INFO, type TeamChoice } from './core/matchConfig';
 import { mapForMode } from './map/maps';
+import { botDifficulty } from './data/bots';
 import type { GameMode as MatchMode, MatchConfig } from './core/matchConfig';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
@@ -36,6 +37,7 @@ Object.assign(window, {
     play: (mode: 'match' | 'training' | 'tdm' | 'ffa' = 'match', agent?: string) => game.play(mode, agent),
     startMatch: (config: MatchConfig) => game.startMatch(config),
     look: (dx: number, dy: number) => game.input.addMouse(dx, dy),
+    botDifficulty,
     game,
   },
 });

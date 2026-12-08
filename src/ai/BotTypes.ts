@@ -32,4 +32,6 @@ export interface BotContext {
    * adds smoke volumes here, so bots must use this (never world.lineClear directly) for sight.
    */
   canSee(from: V3, to: V3): boolean;
+  /** Enemies bots must not notice or shoot right now (deathmatch spawn protection). */
+  ignore?(e: Combatant): boolean;
 }

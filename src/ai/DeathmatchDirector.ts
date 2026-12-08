@@ -5,9 +5,9 @@
  *
  * Per bot, every few seconds (DEATHMATCH.botRetarget) the goal is re-picked:
  *   1. the freshest sighting / sound reported by this director's bots, if recent;
- *   2. otherwise (botRoamChance) a random nav node — roaming keeps the map alive;
- *   3. otherwise the nearest living enemy's position (a deathmatch bot always
- *      roughly knows where the fight is — the small maps make this fair enough).
+ *   2. otherwise a random nav node (roaming). Bots never get enemy positions they
+ *      did not see or hear — no wallhack. Gunfire carries far (BOTS.hearingShot),
+ *      so fights still pull bots in.
  * A goal that would not move the bot (already there) becomes a roam instead.
  * Plans are aggressive, so bots chase enemies that break line of sight.
  *
@@ -17,7 +17,7 @@
 import type { BotContext } from './BotTypes';
 import type { BotNavigation } from './BotNavigation';
 import type { BotPlan, BotPlanner } from './BotDirector';
-import { isHostile, type Combatant } from '../entities/Combatant';
+import type { Combatant } from '../entities/Combatant';
 import type { MapSiteDef } from '../map/MapTypes';
 import { DEATHMATCH } from '../data/deathmatch';
 import type { V3 } from '../utils/math';
@@ -69,7 +69,6 @@ export class DeathmatchDirector implements BotPlanner {
     let goal: V3 | null = null;
     const intel = this.intel;
     if (intel && this.time - intel.time <= DEATHMATCH.botIntelAge && intel.id !== c.id) goal = intel.pos;
-    else if (rng() >= DEATHMATCH.botRoamChance) goal = this.nearestEnemy(c)?.pos ?? null;
     if (goal && Math.hypot(goal.x - c.pos.x, goal.z - c.pos.z) < 3) goal = null;
     if (!goal) goal = this.nav.size ? this.nav.nodePos(Math.floor(rng() * this.nav.size) % this.nav.size) : c.pos;
     const p = h.plan.pos;
@@ -77,16 +76,6 @@ export class DeathmatchDirector implements BotPlanner {
       p.x = goal.x; p.y = goal.y; p.z = goal.z;
       h.plan.version++;
     }
-  }
-
-  private nearestEnemy(c: Combatant): Combatant | null {
-    let best: Combatant | null = null, bestD = Infinity;
-    for (const e of this.ctx.combatants()) {
-      if (!e.alive || !isHostile(e, c)) continue;
-      const d = Math.hypot(e.pos.x - c.pos.x, e.pos.y - c.pos.y, e.pos.z - c.pos.z);
-      if (d < bestD) { bestD = d; best = e; }
-    }
-    return best;
   }
 
   dispose(): void { this.hunters.clear(); }
