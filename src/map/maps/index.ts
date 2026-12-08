@@ -54,7 +54,7 @@ export const DEFAULT_MATCH_MAP = MATCH_MAPS[0].id;
 /** The 5v5 map with this id (case-insensitive), or the default one for unknown ids. */
 export function matchMap(id: string | null | undefined): MatchMapEntry {
   const key = (id ?? '').toLowerCase();
-  return MATCH_MAPS.find((m) => m.id === key) ?? MATCH_MAPS[0];
+  return MATCH_MAPS.find((m) => m.id === key) ?? CUSTOM_MAPS.find((m) => m.id === key && m.modes?.includes('spike')) ?? MATCH_MAPS[0];
 }
 
 /** Every map listed for `mode` (spike → MATCH_MAPS, tdm / ffa → SMALL_MAPS, others → none). */

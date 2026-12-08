@@ -227,7 +227,7 @@ crate('B', -33.2, -30, 1.5, 1.5, 1.0); crate('B', -38.8, -24, 1.5, 2, 1.8, true)
 crate('B', -48, -16, 2, 2, 1.4);
 // B Site
 crate('B', -39, 3, 2, 2, 1.0, true);            // default plant box
-crate('B', -47, 1, 2, 3, 1.6);
+crate('B', -47, 1, 2, 3, 1.3); // 1.3 m: jumpable (was 1.6, Stage 6 CP7)
 crate('B', -33, -6, 2, 2, 1.0, true);
 crate('B', -36, 12, 3, 1, 1.0);                 // barrier facing B Garden
 crate('B', -51, 13, 2, 2, 1.2, true);
@@ -251,7 +251,7 @@ crate('A', 46.5, -36, 2, 6, 2.6); crate('A', 54, -24, 2, 4, 2.6, true);
 crate('A', 48, -14, 2, 2, 1.0); crate('A', 53.5, -6, 2, 3, 1.8, true);
 // A Site
 crate('A', 43, 21, 2, 2, 1.0, true);            // default plant box
-crate('A', 35, 19, 2, 2, 1.6);
+crate('A', 35, 19, 2, 2, 1.3); // 1.3 m: jumpable (Stage 6 CP7)
 crate('A', 50, 14, 2, 1, 1.0, true);            // barrier inside the gate
 pillar('A', 34, 28);
 crate('A', 47, 30, 1.5, 1.5, 2.0, true);

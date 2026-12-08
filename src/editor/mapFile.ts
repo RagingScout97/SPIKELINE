@@ -223,6 +223,7 @@ export function compileMap(f: MapFile): MapDef {
     { tag: 'mid', min: [cx - mw, cz - md] as Vec2T, max: [cx + mw, cz + md] as Vec2T },
   ];
   const nav: NavNodeDef[] = generateNav(blocks, f.ramps, f.bounds, { step: EDITOR.navStep, tagZones });
+  if (f.sites.length) tagChokes(nav, f.sites, spawns.attackers[0]);
   return {
     name: f.name, skyColor: f.sky, fogColor: f.fog, bounds: f.bounds,
     ...(f.surfaces ? { surfaces: f.surfaces } : {}),
@@ -239,13 +240,79 @@ export function compileMap(f: MapFile): MapDef {
   };
 }
 
+/** Shortest node path (Dijkstra over link lengths), skipping `blocked` nodes; null if none. */
+function navPath(nav: NavNodeDef[], from: number, to: number, blocked: Set<number> = new Set()): number[] | null {
+  const dist = new Float64Array(nav.length).fill(Infinity), prev = new Int32Array(nav.length).fill(-1), done = new Uint8Array(nav.length);
+  dist[from] = 0;
+  for (;;) {
+    let u = -1, best = Infinity;
+    for (let i = 0; i < nav.length; i++) if (!done[i] && dist[i] < best) { best = dist[i]; u = i; }
+    if (u < 0) return null;
+    if (u === to) break;
+    done[u] = 1;
+    const a = nav[u].pos;
+    for (const v of nav[u].links) {
+      if (done[v] || blocked.has(v)) continue;
+      const b = nav[v].pos, d = best + Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      if (d < dist[v]) { dist[v] = d; prev[v] = u; }
+    }
+  }
+  const out: number[] = [];
+  for (let n = to; n >= 0; n = prev[n]) out.unshift(n);
+  return out;
+}
+
+const nearestNode = (nav: NavNodeDef[], p: readonly number[]): number => {
+  let best = 0, bd = Infinity;
+  nav.forEach((n, i) => { const d = Math.hypot(n.pos[0] - p[0], (n.pos[1] - p[1]) * 2, n.pos[2] - p[2]); if (d < bd) { bd = d; best = i; } });
+  return best;
+};
+
+/**
+ * Tags each site's entrances as 'choke' (bot tactics use them for lanes and holds):
+ * the main one where the shortest attacker route first comes within EDITOR.chokeDist
+ * of the site centre, and a flank one on the best route that avoids the main entrance.
+ */
+function tagChokes(nav: NavNodeDef[], sites: readonly MapSiteDef[], atkSpawn: Vec3T | undefined): void {
+  if (!atkSpawn || nav.length < 4) return;
+  const start = nearestNode(nav, atkSpawn);
+  const tag = (i: number) => { const t = (nav[i].tags ??= []); if (!t.includes('choke')) t.push('choke'); };
+  for (const s of sites) {
+    const c = [(s.min[0] + s.max[0]) / 2, s.y, (s.min[1] + s.max[1]) / 2];
+    const goal = nearestNode(nav, c);
+    const entry = (path: number[] | null): number => {
+      if (!path) return -1;
+      for (const i of path) {
+        const p = nav[i].pos;
+        const inSite = p[0] >= s.min[0] && p[0] <= s.max[0] && p[2] >= s.min[1] && p[2] <= s.max[1];
+        if (!inSite && Math.hypot(p[0] - c[0], p[2] - c[2]) <= EDITOR.chokeDist) return i;
+      }
+      return -1;
+    };
+    const main = entry(navPath(nav, start, goal));
+    if (main < 0) continue;
+    tag(main);
+    const m = nav[main].pos;
+    const block = new Set(nav.map((n, i) => (Math.hypot(n.pos[0] - m[0], n.pos[2] - m[2]) < EDITOR.flankSeparation ? i : -1)).filter(i => i >= 0 && i !== goal && i !== start));
+    const flank = entry(navPath(nav, start, goal, block));
+    if (flank >= 0 && Math.hypot(nav[flank].pos[0] - m[0], nav[flank].pos[2] - m[2]) >= EDITOR.flankSeparation) tag(flank);
+  }
+}
+
 // ---------------------------------------------------------------- validation
+
+/** 5v5 Spike needs sites A and B and enough spawns for both teams. */
+export function canSpike(f: MapFile): boolean {
+  return f.sites.some(s => s.id === 'A') && f.sites.some(s => s.id === 'B')
+    && f.spawns.attackers.length >= EDITOR.spikeSpawns && f.spawns.defenders.length >= EDITOR.spikeSpawns;
+}
 
 /** Modes a map can be played in (no errors needed: see validateMap). */
 export function modesFor(f: MapFile): GameMode[] {
   const out: GameMode[] = [];
   if (f.dmSpawns.length >= EDITOR.minDmSpawns || (f.spawns.attackers.length && f.spawns.defenders.length)) out.push('tdm');
   if (f.dmSpawns.length >= EDITOR.minDmSpawns) out.push('ffa');
+  if (canSpike(f)) out.push('spike');
   return out;
 }
 
@@ -281,9 +348,11 @@ export function validateMap(f: MapFile): { issues: MapIssue[]; def: MapDef } {
   f.ultOrbs.forEach((p, i) => { if (def.nav.length >= 4 && !reachable(p)) warn(`Orb ${i + 1} cannot be reached`, p); });
   for (const s of f.sites) {
     const c: Vec3T = [(s.min[0] + s.max[0]) / 2, s.y, (s.min[1] + s.max[1]) / 2];
-    if (def.nav.length >= 4 && !reachable(c)) warn(`Site ${s.id} cannot be reached`, c);
+    const inSite = def.nav.some(n => Math.abs(n.pos[1] - s.y) < 0.6 && n.pos[0] >= s.min[0] && n.pos[0] <= s.max[0] && n.pos[2] >= s.min[1] && n.pos[2] <= s.max[1]);
+    if (def.nav.length >= 4 && !inSite && !reachable(c)) warn(`Site ${s.id} cannot be reached`, c);
   }
   if (f.sites.length === 1) warn('Only one bomb site: 5v5 Spike needs sites A and B');
+  if (f.sites.length === 2 && !canSpike(f)) warn(`5v5 Spike needs ${EDITOR.spikeSpawns} attacker and ${EDITOR.spikeSpawns} defender spawns (has ${f.spawns.attackers.length}/${f.spawns.defenders.length})`);
 
   for (const r of f.ramps) {
     const len = r.axis === 'x' ? r.max[0] - r.min[0] : r.max[1] - r.min[1];
@@ -296,13 +365,21 @@ export function validateMap(f: MapFile): { issues: MapIssue[]; def: MapDef } {
 
   for (const b of f.blocks) {
     const top: Vec3T = [(b.min[0] + b.max[0]) / 2, b.max[1], (b.min[2] + b.max[2]) / 2];
-    if (!inside(b.min[0], b.min[2]) || !inside(b.max[0], b.max[2])) warn('Block sticks out of the map bounds', top);
-    if ((b.mask ?? 0xff) === 0 || b.kind === 'trim' || b.kind === 'ceiling' || b.kind === 'glass') continue;
+    if (b.kind !== 'boundary' && (!inside(b.min[0], b.min[2]) || !inside(b.max[0], b.max[2]))) warn('Block sticks out of the map bounds', top);
+    if ((b.mask ?? 0xff) === 0 || b.kind === 'trim' || b.kind === 'ceiling' || b.kind === 'glass' || b.kind === 'boundary') continue;
     const w = b.max[0] - b.min[0], d = b.max[2] - b.min[2];
     if (w < 0.6 || d < 0.6) continue; // thin railings / posts: nobody tries to stand on them
-    // Height above whatever the block stands on (floor directly below its base).
+    // Climb needed: from the highest surface you can stand on right next to it (a stair step,
+    // a platform) or, failing that, from what it stands on.
     const base = world.groundBelow({ x: top[0], y: b.min[1] + 0.01, z: top[2] }, 0.05, 0.6, 0.02) ?? b.min[1];
-    const h = b.max[1] - base;
+    let from = base;
+    const pad = MOVEMENT.radius + 0.1;
+    for (const [px, pz] of [[b.min[0] - pad, top[2]], [b.max[0] + pad, top[2]], [top[0], b.min[2] - pad], [top[0], b.max[2] + pad]]) {
+      const g = world.groundBelow({ x: px, y: b.max[1] + 0.02, z: pz }, 0.05, b.max[1] - base + 0.1, 0);
+      if (g !== null && g > from && !world.overlapsAt({ x: px, y: g + 0.05, z: pz }, MOVEMENT.radius * 0.8, MOVEMENT.standHeight)
+        && (g - base <= JUMP_REACH || reachable([px, g, pz]))) from = g;
+    }
+    const h = b.max[1] - from;
     if (h > JUMP_REACH + 0.02 && h < EDITOR.fullCover) warn(`Awkward height ${h.toFixed(2)} m: too high to jump on (max ${JUMP_REACH.toFixed(2)}), too low to hide behind (${EDITOR.fullCover}+)`, top);
   }
   return { issues, def };

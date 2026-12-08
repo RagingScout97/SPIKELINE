@@ -183,3 +183,30 @@ test('import rejects bad files and accepts an exported map; built-in maps open a
   expect(json.length).toBeGreaterThan(1000);
   expect(errors).toEqual([]);
 });
+
+for (const id of ['arena', 'lanternyard', 'coralpoint', 'foundry', 'tidewater']) {
+  test(`built-in map ${id}: opens in the editor, validates clean, walk test works`, async ({ page }) => {
+    const errors = await open(page, 'manual=1&editor');
+    await page.click('[data-act="open"]');
+    await page.click(`[data-copy="${id}"]`);
+    await page.click('[data-act="validate"]');
+    await expect(page.locator('.ed-side h3 .good')).toHaveText('0 errors · 0 warnings');
+    await page.click('[data-act="walk"]');
+    const s0 = await state(page);
+    expect(s0.mode).toBe('training');
+    await page.evaluate(() => { window.game!.hold('KeyW', true); window.game!.hold('KeyD', true); });
+    await step(page, 60);
+    await page.evaluate(() => { window.game!.hold('KeyW', false); window.game!.hold('KeyD', false); window.game!.hold('Space', true); });
+    await step(page, 30);
+    await page.evaluate(() => window.game!.hold('Space', false));
+    await step(page, 30);
+    const s1 = await state(page);
+    expect(Math.hypot(s1.pos.x - s0.pos.x, s1.pos.z - s0.pos.z)).toBeGreaterThan(2);
+    expect(s1.pos.y).toBeGreaterThan(-0.5); // never through the floor
+    await page.screenshot({ path: `${EVIDENCE}/stage6-cp7-walk-${id}.png` });
+    await pause(page);
+    await page.click('#menu [data-act="quit"]');
+    await expect(page.locator('#editor')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}

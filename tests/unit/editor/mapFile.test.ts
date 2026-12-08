@@ -5,6 +5,8 @@ import { EDITOR } from '../../../src/data/editor';
 import { ARENA } from '../../../src/map/maps/arena';
 import { CORALPOINT } from '../../../src/map/maps/coralpoint';
 import { LANTERNYARD } from '../../../src/map/maps/lanternyard';
+import { FOUNDRY } from '../../../src/map/maps/foundry';
+import { TIDEWATER } from '../../../src/map/maps/tidewater';
 import { mapsForMode, setCustomMaps } from '../../../src/map/maps';
 
 const errors = (f: MapFile) => validateMap(f).issues.filter(i => i.level === 'error').map(i => i.msg);
@@ -114,12 +116,20 @@ describe('map file: validation', () => {
     expect(warns(f).filter(m => m.startsWith('Awkward height')).length).toBe(1);
   });
 
-  it.each([['Crucible', ARENA], ['Lantern Yard', LANTERNYARD], ['Coralpoint', CORALPOINT]])('built-in map %s imports, compiles and has no spawn errors', (_n, def) => {
-    const f = fromMapDef(def);
-    expect(parseMapFile(serializeMapFile(f))).toEqual(f);
-    const { def: out } = validateMap(f);
-    expect(out.nav.length).toBeGreaterThan(50);
-    expect(errors(f).filter(m => m.includes('pawn'))).toEqual([]);
+  it.each([['Crucible', ARENA], ['Foundry', FOUNDRY], ['Tidewater', TIDEWATER], ['Lantern Yard', LANTERNYARD], ['Coralpoint', CORALPOINT]])(
+    'built-in map %s imports, compiles and passes validation with no errors or warnings', (_n, def) => {
+      const f = fromMapDef(def);
+      expect(parseMapFile(serializeMapFile(f))).toEqual(f);
+      const { def: out, issues } = validateMap(f);
+      expect(out.nav.length).toBeGreaterThan(50);
+      expect(issues.map(i => `${i.level}: ${i.msg} @ ${i.at?.join(',')}`)).toEqual([]);
+    });
+
+  it('a block reached from a neighbouring stair step or platform is not "awkward"', () => {
+    const f = newMapFile();
+    f.blocks.push({ min: [6, 0, -10], max: [10, 1.2, -6], color: '#777777', kind: 'floor' }); // 1.2 m platform (jumpable)
+    f.blocks.push({ min: [10, 0, -10], max: [12, 1.6, -6], color: '#777777', kind: 'cover' }); // 1.6 m, but only 0.4 above the platform
+    expect(warns(f).filter(m => m.startsWith('Awkward height'))).toEqual([]);
   });
 });
 

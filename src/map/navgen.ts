@@ -8,6 +8,7 @@
  */
 import { CollisionWorld, MASK } from '../physics/CollisionWorld';
 import type { MapBlockDef, MapRampDef, NavNodeDef, Vec2T, Vec3T } from './MapTypes';
+import { MOVEMENT } from '../data/movement';
 
 export interface NavGenOptions {
   /** Grid spacing in metres. */
@@ -91,6 +92,37 @@ export function generateNav(blocks: readonly MapBlockDef[], ramps: readonly MapR
         if (j <= i) continue;
         const b = nodes[j].pos;
         if (Math.hypot(a[0] - b[0], a[2] - b[2]) <= maxD && walkable(a, b)) link(nodes[i], nodes[j]);
+      }
+    }
+  }
+  // Block stairs: nodes on different levels are linked when the floor between them rises in
+  // steps a player walks up (each ≤ stepHeight, no drops, standing headroom all the way).
+  const stairWalk = (a: Vec3T, b: Vec3T): boolean => {
+    const [lo, hi] = a[1] < b[1] ? [a, b] : [b, a];
+    const rise = hi[1] - lo[1];
+    if (rise < 0.05 || rise > 6) return false;
+    const dx = hi[0] - lo[0], dz = hi[2] - lo[2], len = Math.hypot(dx, dz), k = Math.ceil(len / 0.2);
+    let prev = lo[1];
+    for (let i = 1; i <= k; i++) {
+      const t = i / k, x = lo[0] + dx * t, z = lo[2] + dz * t;
+      if (inRamp(ramps, x, z, 0.1)) return false;
+      const g = world.groundBelow({ x, y: hi[1] + 0.02, z }, 0.05, rise + 0.1, 0);
+      if (g === null || g < prev - 0.02 || g - prev > MOVEMENT.stepHeight + 0.01) return false;
+      // Headroom (from above the next riser, so the step in front does not count as a wall).
+      if (world.overlapsAt({ x, y: g + MOVEMENT.stepHeight + 0.02, z }, MOVEMENT.radius, MOVEMENT.standHeight - MOVEMENT.stepHeight - 0.1)) return false;
+      prev = g;
+    }
+    return Math.abs(prev - hi[1]) < 0.05;
+  };
+  const maxStair = step * 3.5, reach = Math.ceil(maxStair / maxD);
+  for (let i = 0; i < nodes.length; i++) {
+    const a = nodes[i].pos, cx = Math.floor(a[0] / maxD), cz = Math.floor(a[2] / maxD);
+    for (let ox = -reach; ox <= reach; ox++) for (let oz = -reach; oz <= reach; oz++) {
+      for (const j of buckets.get(`${cx + ox},${cz + oz}`) ?? []) {
+        if (j <= i) continue;
+        const b = nodes[j].pos;
+        if (Math.abs(a[1] - b[1]) < 0.05 || Math.hypot(a[0] - b[0], a[2] - b[2]) > maxStair) continue;
+        if (stairWalk(a, b)) link(nodes[i], nodes[j]);
       }
     }
   }

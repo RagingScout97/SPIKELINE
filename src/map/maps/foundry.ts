@@ -204,7 +204,7 @@ crate('B', -37, 27, 2, 2, 1.0, true);           // default plant box
 crate('B', -33.5, 31, 1.5, 1.5, 2.0);
 crate('B', -43.5, 21, 3, 1, 1.0);                 // barrier facing B Main
 pillar('B', -28, 24);
-crate('B', -25.5, 33, 2, 3, 1.6, true);
+crate('B', -25.5, 33, 2, 3, 1.3, true); // 1.3 m: jumpable (was 1.6: too high to climb, too low to hide behind)
 crate('B', -32, 38.5, 2, 2, 1.0);
 // B Link room
 crate('B', -32, -4, 2, 2, 1.4); crate('B', -26, 9, 2, 2, 1.0, true); pillar('B', -31, 5);
@@ -226,7 +226,7 @@ crate('A', 39, 27, 2, 2, 1.0, true);            // default plant box
 crate('A', 43, 31, 1.5, 1.5, 2.0);
 crate('A', 35, 30, 2, 1, 1.2);
 pillar('A', 48, 30);
-crate('A', 32, 21, 2, 2, 1.6, true);
+crate('A', 32, 21, 2, 2, 1.3, true); // 1.3 m: jumpable (Stage 6 CP7)
 crate('A', 48, 19, 2, 2, 1.0);
 // Rotates / defender spawn
 crate('A', 43.1, 47, 1.4, 1.4, 1.0); crate('B', -43.1, 47, 1.4, 1.4, 1.0);

@@ -22,12 +22,17 @@ export const EDITOR = {
   shellHeight: 7,
   /** Nav-graph grid spacing for custom maps. */
   navStep: 2,
-  /** Tops in (jump reach, this) above the floor are flagged: too high to jump on, too low to hide behind. */
-  fullCover: 1.9,
+  /** Tops in (jump reach, this) above the floor are flagged: too high to jump on, too low to hide behind (= standing height). */
+  fullCover: 1.8,
   /** Steepest ramp a player can walk up (rise / run). */
   maxRampSlope: 0.75,
   /** Fewest spawn points for Free for All (fewer: players spawn on each other). */
   minDmSpawns: 4,
+  /** 5v5 Spike on an editor map: spawns needed per team, and how far from a site centre its entrances (auto "choke" nodes) sit. */
+  spikeSpawns: 5,
+  chokeDist: 12,
+  /** A second (flank) entrance must be at least this far from the main one. */
+  flankSeparation: 8,
   /** A spawn / orb / site counts as reachable when a nav node on its level is this close (horizontal). */
   reachRadius: 2.2,
   /** Camera: pan speed (m/s at height 30), zoom limits. */
