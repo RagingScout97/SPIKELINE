@@ -6,6 +6,7 @@
 import type { EventBus } from '../core/EventBus';
 import type { GameEvents } from '../core/events';
 import type { TeamId } from '../data/teams';
+import { FEEDBACK } from '../data/feedback';
 
 /** What the HUD needs each frame. */
 export interface HudSnapshot {
@@ -42,13 +43,20 @@ export class GameHUD {
   private last = new Map<string, string>();
   private hitTimer = 0;
   private dmgTimer = 0;
+  /** Peak vignette opacity of the current damage flash (scales with damage). */
+  private dmgPeak = 0;
+  private armorTimer = 0;
+  private hitMax = 0.15;
+  /** Pooled floating damage numbers. */
+  private nums: { el: HTMLElement; t: number; x: number; y: number }[] = [];
+  private numIdx = 0;
   private killNoticeTimer = 0;
   /** Seconds until the announcement hides (0 = stays until replaced). */
   private announceTimer = 0;
   /** Last parsed top-bar clock in seconds (-1 = not a clock), to tell countdowns from count-ups. */
   private timerSecs = -1;
   private fpsAcc = 0; private fpsFrames = 0;
-  private dirs: { el: HTMLElement; x: number; z: number; t: number }[] = [];
+  private dirs: { el: HTMLElement; x: number; z: number; t: number; id: number }[] = [];
   private unsub: (() => void)[] = [];
 
   constructor(root: HTMLElement, private bus: EventBus<GameEvents>, private localId: () => number, private lookup: NameLookup) {
@@ -65,6 +73,8 @@ export class GameHUD {
       </div>
       <div id="hitmarker"></div>
       <div id="damage-dirs"></div>
+      <div id="damage-nums"></div>
+      <div id="armor-break"></div>
       <div id="topbar" class="hud-panel">
         <div class="score atk" id="score-atk">0</div>
         <div class="timer" id="round-timer">--:--</div>
@@ -92,7 +102,7 @@ export class GameHUD {
 
     this.unsub.push(bus.on('hit', (e) => {
       if (e.attackerId === this.localId() && e.victimId !== this.localId()) this.showHitmarker(e.zone === 'head', e.killed);
-      if (e.victimId === this.localId()) this.showDamage(e.attackerId);
+      if (e.victimId === this.localId()) this.showDamage(e.attackerId, e.damage);
     }));
     this.unsub.push(bus.on('kill', (e) => {
       this.addKillFeed(e.killerId, e.victimId, e.weaponId, e.headshot);
@@ -193,8 +203,31 @@ export class GameHUD {
 
     // Timers for transient feedback
     if (this.announceTimer > 0) { this.announceTimer -= dt; if (this.announceTimer <= 0) this.announce(null); }
-    if (this.hitTimer > 0) { this.hitTimer -= dt; if (this.hitTimer <= 0) this.q('#hitmarker').style.opacity = '0'; }
-    if (this.dmgTimer > 0) { this.dmgTimer -= dt; this.q('#damage-vignette').style.opacity = String(Math.max(0, this.dmgTimer / 0.5) * 0.8); }
+    if (this.hitTimer > 0) {
+      this.hitTimer -= dt;
+      const h = this.q('#hitmarker'), k = Math.max(0, this.hitTimer / this.hitMax);
+      h.style.opacity = String(Math.min(1, k * 1.6));
+      // Pops in big, settles to normal size.
+      const pop = this.hitPop, sc = 1 + (pop - 1) * Math.max(0, (k - 0.6) / 0.4);
+      h.style.transform = `scale(${sc.toFixed(3)})`;
+    }
+    if (this.dmgTimer > 0) {
+      this.dmgTimer -= dt;
+      this.q('#damage-vignette').style.opacity = String(Math.max(0, this.dmgTimer / FEEDBACK.hurt.flashTime) * this.dmgPeak);
+    }
+    if (this.armorTimer > 0) {
+      this.armorTimer -= dt;
+      const a = this.q('#armor-break');
+      a.style.opacity = String(Math.max(0, this.armorTimer / FEEDBACK.hurt.armorBreakTime));
+      if (this.armorTimer <= 0) a.classList.remove('show');
+    }
+    for (const n of this.nums) {
+      if (n.t <= 0) continue;
+      n.t -= dt;
+      const k = 1 - Math.max(0, n.t) / FEEDBACK.damageNumber.life;
+      n.el.style.transform = `translate(${n.x.toFixed(1)}px, ${(n.y - k * FEEDBACK.damageNumber.rise).toFixed(1)}px) translate(-50%, -50%) scale(${(1 + 0.25 * (1 - Math.min(1, k * 5))).toFixed(3)})`;
+      n.el.style.opacity = String(n.t <= 0 ? 0 : Math.min(1, (1 - k) * 3));
+    }
     if (this.killNoticeTimer > 0) { this.killNoticeTimer -= dt; if (this.killNoticeTimer <= 0) this.q('#killnotice').classList.remove('show'); }
     for (let i = this.dirs.length - 1; i >= 0; i--) {
       const d = this.dirs[i];
@@ -202,8 +235,8 @@ export class GameHUD {
       if (d.t <= 0) { d.el.remove(); this.dirs.splice(i, 1); continue; }
       // Angle of the attacker relative to where the player looks (0 = ahead/top of screen).
       const ang = Math.atan2(-(d.x - s.x), -(d.z - s.z)) - s.yaw;
-      d.el.style.transform = `rotate(${-ang}rad) translateY(-120px)`;
-      d.el.style.opacity = String(Math.min(1, d.t));
+      d.el.style.transform = `rotate(${-ang}rad) translateY(-${FEEDBACK.hurt.arcRadius}px)`;
+      d.el.style.opacity = String(Math.min(1, d.t / 0.6));
     }
 
     // FPS
@@ -214,22 +247,56 @@ export class GameHUD {
   /** Position source for damage direction indicators. */
   positionOf: (id: number) => { x: number; z: number } | null = () => null;
 
+  private hitPop = 1;
+
   private showHitmarker(head: boolean, kill: boolean): void {
-    const h = this.q('#hitmarker');
-    h.style.color = kill ? '#ff4d5e' : head ? '#ffd166' : '#ffffff';
-    h.style.opacity = '1';
-    h.style.transform = kill ? 'scale(1.35)' : 'scale(1)';
-    this.hitTimer = kill ? 0.35 : 0.15;
+    const h = this.q('#hitmarker'), H = FEEDBACK.hitmarker;
+    h.style.color = kill ? '#ff3b4f' : head ? '#ffd166' : '#ffffff';
+    h.classList.toggle('kill', kill);
+    h.classList.toggle('head', head && !kill);
+    this.hitMax = this.hitTimer = kill ? H.killTime : H.time;
+    this.hitPop = kill ? H.popScale * 1.25 : head ? H.popScale : 1.25;
   }
 
-  private showDamage(attackerId: number): void {
-    this.dmgTimer = 0.5;
+  /** Floating damage number at screen (x, y). */
+  damageNumber(x: number, y: number, dmg: number, head: boolean, kill: boolean): void {
+    const D = FEEDBACK.damageNumber;
+    if (this.nums.length < D.pool) {
+      const el = document.createElement('div');
+      el.className = 'dmg-num';
+      this.q('#damage-nums').appendChild(el);
+      this.nums.push({ el, t: 0, x: 0, y: 0 });
+    }
+    const n = this.nums[this.numIdx];
+    this.numIdx = (this.numIdx + 1) % D.pool;
+    n.el.textContent = String(dmg);
+    n.el.className = `dmg-num${head ? ' head' : ''}${kill ? ' kill' : ''}`;
+    n.x = x + (Math.random() - 0.5) * 24; n.y = y;
+    n.t = D.life;
+  }
+
+  /** Armor just broke: a blue shatter flash over the armor panel and the screen edge. */
+  armorBreak(): void {
+    this.armorTimer = FEEDBACK.hurt.armorBreakTime;
+    this.q('#armor-break').classList.add('show');
+  }
+
+  /** Damage-direction arcs currently shown (tests / debug). */
+  get damageArcs(): number { return this.dirs.length; }
+
+  private showDamage(attackerId: number, damage = 25): void {
+    const H = FEEDBACK.hurt;
+    this.dmgTimer = H.flashTime;
+    this.dmgPeak = Math.min(1, H.flashBase + damage * H.flashPerDamage);
     const p = this.positionOf(attackerId);
     if (!p) return;
+    // One arc per attacker: refresh it instead of stacking.
+    const old = this.dirs.find(d => d.id === attackerId);
+    if (old) { old.x = p.x; old.z = p.z; old.t = H.arcLife; old.el.classList.toggle('heavy', damage >= 40); return; }
     const el = document.createElement('div');
-    el.className = 'dmg-dir';
+    el.className = `dmg-dir${damage >= 40 ? ' heavy' : ''}`;
     this.q('#damage-dirs').appendChild(el);
-    this.dirs.push({ el, x: p.x, z: p.z, t: 1.5 });
+    this.dirs.push({ el, x: p.x, z: p.z, t: H.arcLife, id: attackerId });
   }
 
   private showKillNotice(headshot: boolean): void {

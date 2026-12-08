@@ -359,6 +359,7 @@ export class MainMenu {
         <label class="setting">Bot difficulty<select data-key="botDifficulty">${DIFFICULTY.map(d => `<option value="${d.id}" ${s.botDifficulty === d.id ? 'selected' : ''}>${d.label}</option>`).join('')}</select><span class="val"></span></label>
         <label class="setting">Graphics quality<select data-key="graphics">${QUALITY.map(q => `<option value="${q.id}" ${s.graphics === q.id ? 'selected' : ''}>${q.label}</option>`).join('')}</select><span class="val"></span></label>
         <label class="setting">Show FPS<input type="checkbox" data-key="showFps" ${s.showFps ? 'checked' : ''}><span></span></label>
+        <label class="setting">Damage numbers<input type="checkbox" data-key="damageNumbers" ${s.damageNumbers ? 'checked' : ''}><span></span></label>
         <h3 class="mm-subhead">Crosshair</h3>
         <div class="xhair-row"><div class="xhair-box" aria-hidden="true"><div class="xhair"><div class="ch dot"></div><div class="ch h l"></div><div class="ch h r"></div><div class="ch v t"></div><div class="ch v b"></div></div></div>
         <div class="xhair-opts">
@@ -599,7 +600,7 @@ export class MainMenu {
     } else if (key === 'wheel') this.settings.wheel = input.value as WheelMode;
     else if (key === 'botDifficulty') { this.settings.botDifficulty = input.value as BotDifficulty; setBotDifficulty(this.settings.botDifficulty); }
     else if (key === 'chColor') this.settings.chColor = input.value;
-    else if (key === 'showFps' || key === 'fullscreen' || key === 'chDot' || key === 'chOutline') this.settings[key] = input.checked;
+    else if (key === 'showFps' || key === 'fullscreen' || key === 'chDot' || key === 'chOutline' || key === 'damageNumbers') this.settings[key] = input.checked;
     else (this.settings[key] as number) = Number(input.value);
     const val = input.parentElement?.querySelector('.val');
     if (val && key !== 'graphics' && key !== 'wheel' && key !== 'chColor' && key !== 'botDifficulty') val.textContent = key === 'volume' ? `${Math.round(this.settings.volume * 100)}%` : key === 'sensitivity' ? this.settings.sensitivity.toFixed(2) : String(input.value);

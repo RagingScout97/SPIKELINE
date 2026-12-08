@@ -19,6 +19,8 @@ export interface Settings {
   fullscreen: boolean;
   /** Graphics preset. */
   graphics: GraphicsQuality;
+  /** Floating damage numbers on your hits. */
+  damageNumbers: boolean;
   /** Bot skill (reaction, aim, hearing) in every offline and hosted match. */
   botDifficulty: BotDifficulty;
   /** Rebound keys (only the actions that differ from data/controls DEFAULT_BINDINGS). */
@@ -50,7 +52,7 @@ export function applyCrosshair(s: Settings): void {
 }
 
 const KEY = 'blockfront.settings.v1';
-export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: GAME.fov, volume: 0.6, showFps: true, fullscreen: true, graphics: 'high', botDifficulty: 'normal', bindings: {}, map: 'foundry', smallMap: 'arena', wheel: 'normal',
+export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: GAME.fov, volume: 0.6, showFps: true, fullscreen: true, graphics: 'high', botDifficulty: 'normal', damageNumbers: true, bindings: {}, map: 'foundry', smallMap: 'arena', wheel: 'normal',
   chColor: '#7dff9a', chLen: 7, chThick: 2, chGap: 0, chDot: true, chOutline: true };
 
 export function loadSettings(): Settings {
@@ -59,6 +61,7 @@ export function loadSettings(): Settings {
     if (raw) {
       const s = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } as Settings;
       if (!['low', 'medium', 'high'].includes(s.graphics)) s.graphics = DEFAULT_SETTINGS.graphics;
+      if (typeof s.damageNumbers !== 'boolean') s.damageNumbers = DEFAULT_SETTINGS.damageNumbers;
       if (!BOT_DIFFICULTIES.includes(s.botDifficulty)) s.botDifficulty = DEFAULT_SETTINGS.botDifficulty;
       if (!s.bindings || typeof s.bindings !== 'object') s.bindings = {};
       if (typeof s.map !== 'string') s.map = DEFAULT_SETTINGS.map;

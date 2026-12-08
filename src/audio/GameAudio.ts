@@ -14,7 +14,7 @@ import { place, pitchOf, spikeBeepInterval, type Listener } from './spatial';
 export type SoundId =
   | 'shot_rifle' | 'shot_smg' | 'shot_sniper' | 'shot_shotgun' | 'shot_pistol' | 'knife'
   | 'footstep' | 'jump' | 'land' | 'mag_out' | 'mag_in' | 'rack' | 'equip'
-  | 'hitmarker' | 'headshot' | 'hurt' | 'kill' | 'impact'
+  | 'hitmarker' | 'headshot' | 'hurt' | 'kill' | 'impact' | 'armor_break'
   | 'beep' | 'plant_tick' | 'planted' | 'defused' | 'explode'
   | 'buy_start' | 'round_start' | 'round_win' | 'round_lose'
   | 'ability_cast' | 'ability_pop' | 'ability_hit' | 'bounce' | 'ult_ready' | 'deny';
@@ -157,6 +157,9 @@ export class GameAudio {
   }
 
   /** Plays a non-positional UI-style sound. */
+  /** A non-positional UI cue (e.g. armor break). */
+  cue(id: SoundId, gain: number): void { this.flat(id, gain); }
+
   private flat(id: SoundId, gain: number, delay = 0): void {
     this.out.play(id, { ...CENTER, gain, delay });
   }

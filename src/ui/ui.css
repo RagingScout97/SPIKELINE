@@ -31,9 +31,15 @@
 .xhair .b { top: calc(var(--gap) + var(--ch-off, 0px)); }
 .xhair-box { position: relative; width: 72px; height: 72px; background: #2a2f38; border-radius: 6px; flex: none; }
 .xhair-box .xhair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
-#hitmarker { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; opacity: 0; transition: opacity 0.05s; }
-#hitmarker::before, #hitmarker::after { content: ''; position: absolute; left: 50%; top: 0; width: 2px; height: 100%; margin-left: -1px; background: currentColor;
-  -webkit-mask: linear-gradient(#000 0 35%, transparent 35% 65%, #000 65%); mask: linear-gradient(#000 0 35%, transparent 35% 65%, #000 65%); }
+#hitmarker { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; opacity: 0; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px rgba(0,0,0,0.7)); }
+#hitmarker::before, #hitmarker::after { content: ''; position: absolute; left: 50%; top: 0; width: 3px; height: 100%; margin-left: -1.5px; background: currentColor; border-radius: 2px;
+  -webkit-mask: linear-gradient(#000 0 36%, transparent 36% 64%, #000 64%); mask: linear-gradient(#000 0 36%, transparent 36% 64%, #000 64%); }
+#hitmarker.head::before, #hitmarker.head::after, #hitmarker.kill::before, #hitmarker.kill::after { width: 4px; margin-left: -2px; }
+#damage-nums { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.dmg-num { position: absolute; left: 0; top: 0; font: 900 20px/1 system-ui, sans-serif; color: #fff; opacity: 0; letter-spacing: 0.5px;
+  text-shadow: 0 0 3px #000, 0 1px 2px #000; font-variant-numeric: tabular-nums; will-change: transform, opacity; }
+.dmg-num.head { color: #ffd166; font-size: 24px; }
+.dmg-num.kill { color: #ff4d5e; font-size: 26px; }
 #hitmarker::before { transform: rotate(45deg); }
 #hitmarker::after { transform: rotate(-45deg); }
 
@@ -117,9 +123,17 @@
 #killnotice .hs { color: var(--bad); }
 
 /* ---- Damage feedback ---- */
-#damage-vignette { position: absolute; inset: 0; box-shadow: inset 0 0 140px 30px rgba(255, 30, 40, 0.65); opacity: 0; }
+#damage-vignette { position: absolute; inset: 0; box-shadow: inset 0 0 180px 50px rgba(255, 20, 35, 0.8); background: radial-gradient(ellipse at center, transparent 55%, rgba(160, 0, 15, 0.35)); opacity: 0; }
 #damage-dirs { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
-.dmg-dir { position: absolute; width: 90px; height: 16px; margin: -8px 0 0 -45px; background: linear-gradient(90deg, transparent, rgba(255,50,50,0.9), transparent); border-radius: 50%; transform-origin: 50% 50%; }
+/* Big curved arc pointing at the attacker (rotated around the screen centre). */
+.dmg-dir { position: absolute; width: 230px; height: 46px; margin: -23px 0 0 -115px; transform-origin: 50% 50%;
+  border-top: 9px solid rgba(255, 45, 55, 0.95); border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  filter: drop-shadow(0 0 6px rgba(255, 0, 20, 0.85)); }
+.dmg-dir.heavy { border-top-width: 14px; width: 270px; margin-left: -135px; }
+#armor-break { position: absolute; inset: 0; opacity: 0; pointer-events: none;
+  box-shadow: inset 0 0 120px 24px rgba(80, 180, 255, 0.75); }
+#armor-break.show::after { content: 'ARMOR BROKEN'; position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%);
+  font: 900 15px/1 system-ui, sans-serif; letter-spacing: 4px; color: #8fd3ff; text-shadow: 0 0 8px rgba(40, 140, 255, 0.9), 0 1px 2px #000; }
 #scope { position: absolute; inset: 0; background: radial-gradient(circle at center, transparent 0 34vh, #000 34.3vh); }
 #scope::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0,0,0,0.9); }
 #scope::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: rgba(0,0,0,0.9); }

@@ -18,10 +18,10 @@
     "triangles": 14358
   },
   "b-site": {
-    "calls": 302,
-    "triangles": 25520
+    "calls": 309,
+    "triangles": 25576
   },
-  "simStepMs": 0.687,
+  "simStepMs": 0.589,
   "during": {
     "phase": "buy",
     "alive": 10

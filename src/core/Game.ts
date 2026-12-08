@@ -69,6 +69,7 @@ import { WEAPONS, ARMOR, type WeaponSlot } from '../data/weapons';
 import { TEAMS, SKIN_TONES, FFA_COLORS, type TeamId } from '../data/teams';
 import { GAME } from '../data/game';
 import { MOVEMENT } from '../data/movement';
+import { FEEDBACK } from '../data/feedback';
 import { RULES } from '../data/rules';
 import { makeRng, type Rng } from '../utils/rng';
 import { eyeHeight } from '../player/Movement';
@@ -162,6 +163,13 @@ export class Game {
   private spectateIdx = 0;
   private tmpV = new THREE.Vector3();
   private muzzleOut = { x: 0, y: 0, z: 0 };
+  private tracerFrom = { x: 0, y: 0, z: 0 };
+  private dmgNumPt = new THREE.Vector3();
+  /** View flinch (rad) from taking damage; recovers over time. */
+  private flinch = 0;
+  private flinchSide = 1;
+  /** Player armor last frame (armor-break cue). */
+  private lastArmor = 0;
   /** Camera eases up after a step-up / ledge climb (m below the true eye, decays to 0). */
   private camStepOffset = 0;
   private camLastY = NaN;
@@ -247,17 +255,35 @@ export class Game {
     // ---- Event → effects / announcements.
     this.bus.on('tracer', (e) => {
       const shooter = this.combatants.find(c => c.id === e.shooterId);
-      this.effects.tracer(e.from, e.to, shooter?.team === 'defenders' ? '#9fe8ff' : '#fff3b0');
+      const from = shooter && shooter !== this.player ? this.gunMuzzle(shooter, this.tracerFrom) : e.from;
+      const def = shooter?.team === 'defenders';
+      this.effects.tracer(from, e.to, def ? '#c9f3ff' : '#fff6c8', def ? '#3dc8ff' : '#ffb347');
     });
-    this.bus.on('impact', (e) => this.effects.burst(e.point, e.normal, '#d8d2c4', 5, 2.2));
+    // Other players' / bots' guns flash once per trigger pull (yours has the viewmodel flash).
+    this.bus.on('shot', (e) => {
+      const shooter = this.combatants.find(c => c.id === e.shooterId);
+      if (!shooter || shooter === this.player) return;
+      this.effects.muzzleFlash(this.gunMuzzle(shooter, this.tracerFrom));
+    });
+    this.bus.on('impact', (e) => {
+      this.effects.burst(e.point, e.normal, '#e8dcc0', FEEDBACK.impact.count, FEEDBACK.impact.speed);
+      if (!e.owner) this.effects.decal(e.point, e.normal); // ability walls are not decorated
+    });
     this.bus.on('hit', (e) => {
-      this.effects.burst(e.point, { x: 0, y: 1, z: 0 }, e.zone === 'head' ? '#ffd166' : '#ff4d5e', e.zone === 'head' ? 9 : 6, 2.8);
-      this.views.find(v => v.combatant.id === e.victimId)?.model.flashHit(e.zone === 'head');
+      const head = e.zone === 'head';
+      this.effects.burst(e.point, { x: 0, y: 1, z: 0 }, head ? '#ffd166' : '#ff4d5e', head ? FEEDBACK.hitBurst.headCount : FEEDBACK.hitBurst.count, FEEDBACK.hitBurst.speed, 0.07);
+      this.views.find(v => v.combatant.id === e.victimId)?.model.flashHit(head);
+      if (e.attackerId === this.player?.id && e.victimId !== e.attackerId && this.menu.settings.damageNumbers) this.showDamageNumber(e.point, e.damage, head, e.killed);
+      if (e.victimId === this.player?.id && e.attackerId !== e.victimId) {
+        const H = FEEDBACK.hurt;
+        this.flinch = Math.min(H.flinchMax, this.flinch + e.damage * H.flinchPerDamage);
+        this.flinchSide = Math.random() < 0.5 ? -1 : 1;
+      }
     });
     this.bus.on('weaponSwitch', (e) => {
       if (e.id === this.player?.id) { this.viewmodel.setWeapon(WEAPONS[e.weaponId].category); this.controller.resetRecoil(); }
     });
-    this.bus.on('round', (e) => this.onRoundEvent(e));
+    this.bus.on('round', (e) => { if (e.kind === 'buyStart') this.effects.clearDecals(); this.onRoundEvent(e); });
     this.bus.on('dmRespawn', (e) => { if (e.id === this.player?.id) this.refreshPlayerVisuals(); });
     this.bus.on('dmMatchEnd', () => queueMicrotask(() => this.onDeathmatchEnd()));
     this.bus.on('spike', (e) => {
@@ -279,6 +305,7 @@ export class Game {
 
   // ---------------------------------------------------------------- roster setup
   private clearRoster(): void {
+    this.effects.clearDecals();
     for (const v of this.views) v.dispose();
     this.views = [];
     this.combatants = [];
@@ -715,6 +742,7 @@ export class Game {
     if (p.weapon !== prevWeapon && p.weapon) this.viewmodel.setWeapon(p.weapon.def.category);
 
     this.smoothStepUp(dt);
+    this.updateHurt(dt);
     this.updateCamera();
 
     const w = p.weapon;
@@ -740,6 +768,33 @@ export class Game {
     const mates = this.combatants.filter(c => c !== this.player && c.alive && c.squad === this.player.squad);
     if (!mates.length) return null;
     return mates[this.spectateIdx % mates.length];
+  }
+
+  /** Approximate third-person gun muzzle of `c` (eye + right/down/forward offsets along its aim). */
+  private gunMuzzle(c: Combatant, out: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+    c.eye(out);
+    const M = FEEDBACK.muzzle, sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), sp = Math.sin(c.pitch), cp = Math.cos(c.pitch);
+    // forward = (-sin yaw · cos pitch, sin pitch, -cos yaw · cos pitch); right = (cos yaw, 0, -sin yaw)
+    out.x += -sy * cp * M.offsetForward + cy * M.offsetRight;
+    out.y += sp * M.offsetForward - M.offsetDown;
+    out.z += -cy * cp * M.offsetForward - sy * M.offsetRight;
+    return out;
+  }
+
+  /** Floating damage number at a world point, projected to the screen. */
+  private showDamageNumber(p: { x: number; y: number; z: number }, dmg: number, head: boolean, kill: boolean): void {
+    const v = this.dmgNumPt.set(p.x, p.y + 0.25, p.z).project(this.sm.camera);
+    if (v.z > 1) return; // behind the camera
+    this.hud.damageNumber((v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight, Math.round(dmg), head, kill);
+  }
+
+  /** Taking damage: flinch recovery and the armor-break cue. */
+  private updateHurt(dt: number): void {
+    this.flinch *= Math.exp(-FEEDBACK.hurt.flinchRecover * dt);
+    if (this.flinch < 1e-4) this.flinch = 0;
+    const p = this.player, armor = p.alive ? p.health.armor : 0;
+    if (p.alive && this.lastArmor > 0 && armor <= 0) { this.hud.armorBreak(); this.audio.cue('armor_break', 0.6); }
+    this.lastArmor = armor;
   }
 
   /**
@@ -769,7 +824,9 @@ export class Game {
       cam.position.set(p.pos.x, p.pos.y + eyeHeight(p.mover) + this.camStepOffset, p.pos.z);
       // Concussed: the view sways.
       const cc = Math.min(1, p.status.concuss);
-      cam.rotation.set(p.pitch + Math.sin(this.time * 5.3) * 0.03 * cc, p.yaw + Math.sin(this.time * 3.1) * 0.05 * cc, Math.sin(this.time * 4.2) * 0.06 * cc);
+      // Taking damage: a short flinch kick up and to one side.
+      const fl = this.flinch;
+      cam.rotation.set(p.pitch + fl + Math.sin(this.time * 5.3) * 0.03 * cc, p.yaw + fl * 0.5 * this.flinchSide + Math.sin(this.time * 3.1) * 0.05 * cc, fl * 0.6 * this.flinchSide + Math.sin(this.time * 4.2) * 0.06 * cc);
     } else {
       // Death cam: sink to the floor and tilt.
       const k = Math.min(1, p.deadTime / 0.6);

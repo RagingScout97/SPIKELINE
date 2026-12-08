@@ -49,6 +49,7 @@ const RECIPES: Record<SoundId, Layer[]> = {
   hurt: [n('lowpass', 320, 0.16, 0.7), t('sine', 75, 0.15, 0.6, { f1: 40 })],
   kill: [t('triangle', 880, 0.08, 0.35), t('triangle', 1320, 0.16, 0.35, { at: 0.07 })],
   impact: [n('bandpass', 2600, 0.05, 0.35, { q: 1.5 })],
+  armor_break: [n('highpass', 3200, 0.18, 0.5, { f1: 1800 }), t('triangle', 1900, 0.09, 0.3, { f1: 700 }), t('triangle', 1400, 0.12, 0.25, { f1: 500, at: 0.06 })],
   beep: [t('sine', 2400, 0.09, 0.45), t('square', 2400, 0.05, 0.05)],
   plant_tick: [t('square', 620, 0.05, 0.1)],
   planted: [t('sine', 1600, 0.12, 0.4), t('sine', 1600, 0.12, 0.4, { at: 0.16 }), t('sine', 2100, 0.25, 0.4, { at: 0.32 })],
