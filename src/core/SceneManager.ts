@@ -61,6 +61,9 @@ export class SceneManager {
     const vSun = new THREE.DirectionalLight('#ffffff', LIGHTING.view.sun);
     vSun.position.set(0.5, 1, 0.3);
     this.viewScene.add(vSun);
+    const vFill = new THREE.DirectionalLight('#dfe8ff', LIGHTING.view.fill);
+    vFill.position.set(-0.5, 0.7, 1);
+    this.viewScene.add(vFill);
 
     addEventListener('resize', this.resize);
     this.resize();

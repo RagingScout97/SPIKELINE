@@ -164,6 +164,7 @@ export class Game {
   private tmpV = new THREE.Vector3();
   private muzzleOut = { x: 0, y: 0, z: 0 };
   private tracerFrom = { x: 0, y: 0, z: 0 };
+  private tmpMuzzle = new THREE.Vector3();
   private dmgNumPt = new THREE.Vector3();
   /** View flinch (rad) from taking damage; recovers over time. */
   private flinch = 0;
@@ -772,7 +773,10 @@ export class Game {
       this.muzzleOut.x = this.tmpV.x; this.muzzleOut.y = this.tmpV.y; this.muzzleOut.z = this.tmpV.z;
       return this.muzzleOut;
     });
-    if (this.controller.firedThisFrame) this.viewmodel.onShot(p.weapon?.def.category === 'sniper' || p.weapon?.def.category === 'shotgun' ? 1.8 : 1);
+    if (this.controller.firedThisFrame && p.weapon) {
+      const cat = p.weapon.def.category;
+      this.viewmodel.onShot(cat === 'sniper' || cat === 'shotgun' ? 1.8 : 1, 1 / p.weapon.def.fireRate);
+    }
 
     if (m) {
       if (this.netClient) { this.netClient.update(dt); m.clientUpdate(dt); }
@@ -825,8 +829,16 @@ export class Game {
     return mates[this.spectateIdx % mates.length];
   }
 
-  /** Approximate third-person gun muzzle of `c` (eye + right/down/forward offsets along its aim). */
+  /**
+   * Third-person gun muzzle of `c`: the muzzle marker of its visible weapon
+   * model, or (no model shown) eye + right/down/forward offsets along its aim.
+   */
   private gunMuzzle(c: Combatant, out: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+    const view = this.views.find(v => v.combatant === c);
+    if (view && view.model.muzzleWorld(this.tmpMuzzle)) {
+      out.x = this.tmpMuzzle.x; out.y = this.tmpMuzzle.y; out.z = this.tmpMuzzle.z;
+      return out;
+    }
     c.eye(out);
     const M = FEEDBACK.muzzle, sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), sp = Math.sin(c.pitch), cp = Math.cos(c.pitch);
     // forward = (-sin yaw · cos pitch, sin pitch, -cos yaw · cos pitch); right = (cos yaw, 0, -sin yaw)

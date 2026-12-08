@@ -180,7 +180,7 @@ export class CharacterModel {
   private readonly ownGeos: THREE.BufferGeometry[] = [];
   private readonly baseEmissive: THREE.Color[] = [];
   private readonly baseEmissiveIntensity: number[] = [];
-  private weaponMats: THREE.MeshLambertMaterial[] = [];
+  private weaponMats: (THREE.MeshLambertMaterial | THREE.MeshPhongMaterial)[] = [];
   private weaponBaseEmissive: THREE.Color[] = [];
   private weaponBaseIntensity: number[] = [];
   private highlight: THREE.Color | null = null;
@@ -374,11 +374,11 @@ export class CharacterModel {
     const w = buildWeaponModel(kind);
     mergeWeaponMeshes(kind, w);
     // Per-instance material clones so highlight does not tint every weapon.
-    const remap = new Map<THREE.Material, THREE.MeshLambertMaterial>();
+    const remap = new Map<THREE.Material, THREE.MeshLambertMaterial | THREE.MeshPhongMaterial>();
     w.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const src = mesh.material as THREE.MeshLambertMaterial;
+      const src = mesh.material as THREE.MeshLambertMaterial | THREE.MeshPhongMaterial;
       let c = remap.get(src);
       if (!c) {
         c = src.clone();
@@ -393,6 +393,18 @@ export class CharacterModel {
     this.foregrip = (w.userData.foregrip as THREE.Vector3 | null) ?? null;
     this.holder.add(w);
     this.applyHighlight();
+  }
+
+  /**
+   * World position of the held weapon's muzzle marker (where tracers and the
+   * flash start), or null when no gun is shown.
+   */
+  muzzleWorld(out: THREE.Vector3): THREE.Vector3 | null {
+    if (!this.weapon || !this.weapon.visible || !this.root.visible) return null;
+    const mz = this.weapon.getObjectByName('muzzle');
+    if (!mz) return null;
+    mz.updateWorldMatrix(true, false);
+    return mz.getWorldPosition(out);
   }
 
   /** Brief recoil kick; decays in update(). */
@@ -432,7 +444,7 @@ export class CharacterModel {
   }
 
   private applyHighlight(): void {
-    const apply = (mats: THREE.MeshLambertMaterial[], base: THREE.Color[], baseI: number[]): void => {
+    const apply = (mats: (THREE.MeshLambertMaterial | THREE.MeshPhongMaterial)[], base: THREE.Color[], baseI: number[]): void => {
       for (let i = 0; i < mats.length; i++) {
         if (this.highlight) {
           mats[i].emissive.copy(this.highlight);
