@@ -68,6 +68,7 @@ import type { MatchConfig } from './matchConfig';
 import { WEAPONS, ARMOR, type WeaponSlot } from '../data/weapons';
 import { TEAMS, SKIN_TONES, FFA_COLORS, type TeamId } from '../data/teams';
 import { GAME } from '../data/game';
+import { MOVEMENT } from '../data/movement';
 import { RULES } from '../data/rules';
 import { makeRng, type Rng } from '../utils/rng';
 import { eyeHeight } from '../player/Movement';
@@ -161,6 +162,9 @@ export class Game {
   private spectateIdx = 0;
   private tmpV = new THREE.Vector3();
   private muzzleOut = { x: 0, y: 0, z: 0 };
+  /** Camera eases up after a step-up / ledge climb (m below the true eye, decays to 0). */
+  private camStepOffset = 0;
+  private camLastY = NaN;
   private snapshot: HudSnapshot;
   private matchSnap: MatchSnapshot = { mySide: 'attackers', aliveAtk: 5, aliveDef: 5, spikeText: null, spikeClass: '', progress: null, spectating: null, credits: 0, income: null };
 
@@ -710,6 +714,7 @@ export class Game {
     // Weapon changed outside the controller (spike pickup/plant, round reset).
     if (p.weapon !== prevWeapon && p.weapon) this.viewmodel.setWeapon(p.weapon.def.category);
 
+    this.smoothStepUp(dt);
     this.updateCamera();
 
     const w = p.weapon;
@@ -737,6 +742,21 @@ export class Game {
     return mates[this.spectateIdx % mates.length];
   }
 
+  /**
+   * A grounded rise bigger than a ramp's per-frame change (a stair step or a ledge
+   * climb) moves the body instantly; the camera keeps its height and eases up.
+   * Respawns and teleports (big jumps) are not smoothed.
+   */
+  private smoothStepUp(dt: number): void {
+    const p = this.player;
+    if (!p.alive) { this.camLastY = NaN; this.camStepOffset = 0; return; }
+    const y = p.pos.y, rise = y - this.camLastY;
+    if (p.mover.body.grounded && rise > MOVEMENT.stepSmoothMin && rise < MOVEMENT.ledgeClimb + 0.1) this.camStepOffset -= rise;
+    this.camLastY = y;
+    this.camStepOffset *= Math.exp(-MOVEMENT.stepSmoothRate * dt);
+    if (this.camStepOffset > -1e-3) this.camStepOffset = 0;
+  }
+
   private updateCamera(): void {
     const p = this.player, cam = this.sm.camera;
     const spec = this.spectateTarget();
@@ -746,7 +766,7 @@ export class Game {
       cam.position.set(spec.pos.x, spec.pos.y + eyeHeight(spec.mover), spec.pos.z);
       cam.rotation.set(spec.pitch, spec.yaw, 0);
     } else if (p.alive) {
-      cam.position.set(p.pos.x, p.pos.y + eyeHeight(p.mover), p.pos.z);
+      cam.position.set(p.pos.x, p.pos.y + eyeHeight(p.mover) + this.camStepOffset, p.pos.z);
       // Concussed: the view sways.
       const cc = Math.min(1, p.status.concuss);
       cam.rotation.set(p.pitch + Math.sin(this.time * 5.3) * 0.03 * cc, p.yaw + Math.sin(this.time * 3.1) * 0.05 * cc, Math.sin(this.time * 4.2) * 0.06 * cc);

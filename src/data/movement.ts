@@ -16,6 +16,18 @@ export const MOVEMENT = {
   gravity: 20,
   maxFallSpeed: 40,
   stepHeight: 0.45,
+  /**
+   * Airborne ledge climb: a ledge at most this far above the feet is climbed onto.
+   * Jump apex is v²/2g = 0.9 m, so crates up to ~1.45 m are reachable; 2.2 m full
+   * cover is not.
+   */
+  ledgeClimb: 0.55,
+  /** Physics sub-step (s): long frames are split so fast bodies cannot skip thin walls. */
+  maxSubStep: 1 / 60,
+  /** How fast (1/s) the camera eases up after a step-up / ledge climb instead of popping. */
+  stepSmoothRate: 14,
+  /** Grounded rises above this (m per frame) count as a step, not a ramp (ramps rise ≤ ~0.06 m per frame). */
+  stepSmoothMin: 0.12,
   radius: 0.3,
   standHeight: 1.8,
   crouchHeight: 1.2,

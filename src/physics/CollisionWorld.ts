@@ -170,11 +170,41 @@ export class CollisionWorld {
   }
 
   /**
+   * Highest ramp surface under the footprint [minX,maxX]×[minZ,maxZ], or null when
+   * the footprint is outside the ramp. The surface is linear, so it is highest at
+   * the footprint edge toward the ramp's high end.
+   */
+  rampSurfaceMax(r: Ramp, minX: number, maxX: number, minZ: number, maxZ: number): number | null {
+    if (maxX <= r.minX || minX >= r.maxX || maxZ <= r.minZ || minZ >= r.maxZ) return null;
+    const ax = r.axis === 'x';
+    const lo = ax ? r.minX : r.minZ, hi = ax ? r.maxX : r.maxZ;
+    const u = r.y1 >= r.y0 ? Math.min(ax ? maxX : maxZ, hi) : Math.max(ax ? minX : minZ, lo);
+    return r.y0 + (r.y1 - r.y0) * ((u - lo) / (hi - lo));
+  }
+
+  /**
+   * A ramp whose solid wedge the body at `p` would be inside: its surface over the
+   * footprint is more than `climb` above the feet (a side or back face, not the
+   * walkable slope). Null when none.
+   */
+  private rampBlocking(p: V3, r: number, h: number, climb: number): Ramp | null {
+    for (const ramp of this.ramps) {
+      if (p.y + h <= ramp.baseY + EPS) continue;
+      const top = this.rampSurfaceMax(ramp, p.x - r, p.x + r, p.z - r, p.z + r);
+      if (top !== null && top - p.y > climb && p.y < top - EPS) return ramp;
+    }
+    return null;
+  }
+
+  /**
    * Moves a body by its velocity for `dt` seconds with per-axis collision,
    * stair step-up, ramp walking and ground snapping. Mutates `body`.
+   * `ledgeClimb`: while airborne, the body pulls itself onto a ledge whose top is
+   * at most this far above its feet (a jump plus a climb reaches waist-high crates).
+   * Ramp sides are solid: only the slope itself is walkable.
    * Returns true when horizontal movement was blocked by a wall.
    */
-  moveBody(body: Body, dt: number, stepHeight: number): boolean {
+  moveBody(body: Body, dt: number, stepHeight: number, ledgeClimb = 0): boolean {
     const wasGrounded = body.grounded;
     const r = body.radius, h = body.height, p = body.pos, v = body.vel;
     let blocked = false;
@@ -188,11 +218,13 @@ export class CollisionWorld {
       for (let guard = 0; guard < 8; guard++) {
         const hit = this.firstOverlap(p.x - r, p.y, p.z - r, p.x + r, p.y + h, p.z + r);
         if (!hit) break;
-        // Step up onto low obstacles (stairs, curbs) when on the ground.
+        // Step up onto low obstacles (stairs, curbs) when on the ground; climb onto
+        // ledges within reach while in the air.
         const rise = hit.maxY - p.y;
-        if (wasGrounded && rise > 0 && rise <= stepHeight &&
+        if (rise > 0 && rise <= (wasGrounded ? stepHeight : ledgeClimb) &&
             !this.firstOverlap(p.x - r, hit.maxY + EPS, p.z - r, p.x + r, hit.maxY + h, p.z + r)) {
           p.y = hit.maxY + EPS;
+          if (!wasGrounded && v.y < 0) v.y = 0;
           continue;
         }
         // Already inside this box before moving (e.g. an ability wall spawned on the
@@ -212,6 +244,23 @@ export class CollisionWorld {
         v[axis] = 0;
         blocked = true;
         break;
+      }
+      // Ramp sides / back faces: solid unless the body was already inside the wedge.
+      const climb = wasGrounded ? stepHeight : ledgeClimb;
+      const ramp = this.rampBlocking(p, r, h, climb);
+      if (ramp) {
+        const ps = p[axis];
+        p[axis] = start;
+        const startInside = this.rampBlocking(p, r, h, climb) === ramp;
+        p[axis] = ps;
+        if (!startInside) {
+          const lo = axis === 'x' ? ramp.minX : ramp.minZ, hi = axis === 'x' ? ramp.maxX : ramp.maxZ;
+          const face = d > 0 ? lo - r - EPS : hi + r + EPS;
+          p[axis] = d > 0 ? Math.max(start, Math.min(p[axis], face)) : Math.min(start, Math.max(p[axis], face));
+          if (this.rampBlocking(p, r, h, climb) === ramp) p[axis] = start;
+          v[axis] = 0;
+          blocked = true;
+        }
       }
     }
 

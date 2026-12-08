@@ -110,7 +110,9 @@ export function stepMover(m: MoverState, intent: MoveIntent, world: CollisionWor
   if (!b.grounded || b.vel.y > 0) b.vel.y = Math.max(b.vel.y - cfg.gravity * dt, -cfg.maxFallSpeed);
 
   const wasGrounded = b.grounded;
-  world.moveBody(b, dt, cfg.stepHeight);
+  // Sub-steps: a long frame must not carry the body through a thin wall.
+  const n = Math.max(1, Math.ceil(dt / cfg.maxSubStep - 1e-6));
+  for (let i = 0; i < n; i++) world.moveBody(b, dt / n, cfg.stepHeight, cfg.ledgeClimb);
   if (!wasGrounded && b.grounded) m.justLanded = true;
   if (b.grounded && b.vel.y < 0) b.vel.y = 0;
 }
