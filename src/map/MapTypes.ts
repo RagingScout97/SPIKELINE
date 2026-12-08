@@ -5,6 +5,8 @@
  * Conventions: metres, Y up. Ground floor top is y = 0. Attackers spawn at
  * the -Z end of the map, defenders at the +Z end (mirroring is not assumed).
  */
+import type { SurfaceMat } from '../data/surfaces';
+
 export type Vec3T = [number, number, number];
 export type Vec2T = [number, number];
 
@@ -20,6 +22,8 @@ export interface MapBlockDef {
   kind?: BlockKind;
   /** Collision mask (see physics MASK). Default: all (move + bullet + vision). */
   mask?: number;
+  /** Surface material (texture). Default: the map's theme for this kind, else DEFAULT_SURFACE. */
+  mat?: SurfaceMat;
 }
 
 export interface MapRampDef {
@@ -38,6 +42,8 @@ export interface MapRampDef {
   color: string;
   /** Draw as this many stair steps (collision stays the smooth slope, so walking up is never jerky). */
   stairs?: number;
+  /** Surface material (texture). Default: DEFAULT_RAMP_SURFACE. */
+  mat?: SurfaceMat;
 }
 
 export interface MapSiteDef {
@@ -91,6 +97,8 @@ export interface MapDef {
   /** Ultimate orb pickup spots (Stage 3b). */
   ultOrbs?: Vec3T[];
   nav: NavNodeDef[];
+  /** Per-kind surface materials for this map (its look); missing kinds use DEFAULT_SURFACE. */
+  surfaces?: Partial<Record<BlockKind, SurfaceMat>>;
 }
 
 /**

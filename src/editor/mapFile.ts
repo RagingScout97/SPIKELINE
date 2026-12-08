@@ -10,6 +10,7 @@ import { MOVEMENT } from '../data/movement';
 import { span, type BlockKind, type MapBlockDef, type MapDef, type MapLabelDef, type MapRampDef, type MapSiteDef, type NavNodeDef, type Vec2T, type Vec3T } from '../map/MapTypes';
 import { generateNav, worldFromBlocks } from '../map/navgen';
 import type { GameMode } from '../core/matchConfig';
+import { SURFACE_MATS, type SurfaceMat } from '../data/surfaces';
 
 /** A map as saved / exported by the editor. */
 export interface MapFile {
@@ -30,6 +31,8 @@ export interface MapFile {
   sites: MapSiteDef[];
   ultOrbs: Vec3T[];
   labels: MapLabelDef[];
+  /** Surface material per block kind (the map's look); blocks / ramps can override with `mat`. */
+  surfaces?: Partial<Record<BlockKind, SurfaceMat>>;
 }
 
 /** One validation finding. Errors block play; warnings do not. */
@@ -76,6 +79,7 @@ export function fromMapDef(def: MapDef, name = def.name): MapFile {
     blocks: c(def.blocks), ramps: c(def.ramps),
     spawns: c(def.spawns), dmSpawns: c(def.dmSpawns ?? [...def.spawns.attackers, ...def.spawns.defenders]),
     sites: c(def.sites), ultOrbs: c(def.ultOrbs ?? []), labels: c(def.labels),
+    ...(def.surfaces ? { surfaces: c(def.surfaces) } : {}),
   };
 }
 
@@ -131,6 +135,7 @@ export function parseMapFile(text: string): MapFile {
     const kind = KINDS.includes(q.kind as BlockKind) ? (q.kind as BlockKind) : 'wall';
     const blk: MapBlockDef = { min: mn as Vec3T, max: mx as Vec3T, color: col(q.color, '#888888'), kind };
     if (q.mask !== undefined) blk.mask = Math.max(0, Math.min(255, Math.floor(num(q.mask, `blocks[${i}].mask`))));
+    if (SURFACE_MATS.includes(q.mat as SurfaceMat)) blk.mat = q.mat as SurfaceMat;
     return blk;
   });
   const ramps = list(o.ramps, 'ramps', EDITOR.maxRamps).map((x, i) => {
@@ -139,6 +144,7 @@ export function parseMapFile(text: string): MapFile {
     if (q.axis !== 'x' && q.axis !== 'z') throw new Error(`ramps[${i}].axis: expected "x" or "z"`);
     const r: MapRampDef = { min: mn as Vec2T, max: mx as Vec2T, axis: q.axis, y0: num(q.y0, `ramps[${i}].y0`), y1: num(q.y1, `ramps[${i}].y1`), baseY: num(q.baseY, `ramps[${i}].baseY`), color: col(q.color, '#888888') };
     if (q.stairs !== undefined) r.stairs = Math.max(2, Math.min(40, Math.round(num(q.stairs, `ramps[${i}].stairs`))));
+    if (SURFACE_MATS.includes(q.mat as SurfaceMat)) r.mat = q.mat as SurfaceMat;
     return r;
   });
   const pts = (v: unknown, what: string): Vec3T[] => list(v, what, EDITOR.maxPoints).map((p, i) => v3(p, `${what}[${i}]`));
@@ -157,7 +163,14 @@ export function parseMapFile(text: string): MapFile {
     if (q.size !== undefined) lbl.size = Math.min(6, Math.max(0.3, num(q.size, `labels[${i}].size`)));
     return lbl;
   });
+  let surfaces: MapFile['surfaces'];
+  if (o.surfaces !== undefined && o.surfaces !== null) {
+    const q = obj(o.surfaces, 'surfaces');
+    surfaces = {};
+    for (const k of KINDS) if (SURFACE_MATS.includes(q[k] as SurfaceMat)) surfaces[k] = q[k] as SurfaceMat;
+  }
   return {
+    ...(surfaces ? { surfaces } : {}),
     format: 'spikeline-map', version: 1,
     name: String(o.name ?? 'Untitled').trim().slice(0, 40) || 'Untitled',
     sky: col(o.sky, '#8fb4d9'), fog: col(o.fog, '#a9c1d9'),
@@ -212,6 +225,7 @@ export function compileMap(f: MapFile): MapDef {
   const nav: NavNodeDef[] = generateNav(blocks, f.ramps, f.bounds, { step: EDITOR.navStep, tagZones });
   return {
     name: f.name, skyColor: f.sky, fogColor: f.fog, bounds: f.bounds,
+    ...(f.surfaces ? { surfaces: f.surfaces } : {}),
     blocks, ramps: f.ramps, sites: f.sites, spawns,
     dmSpawns: f.dmSpawns.length ? f.dmSpawns : [...spawns.attackers, ...spawns.defenders],
     labels: [...f.labels, ...f.sites.map(s => ({ text: s.id, position: [(s.min[0] + s.max[0]) / 2, s.y + 4, (s.min[1] + s.max[1]) / 2] as Vec3T, size: 2 }))],

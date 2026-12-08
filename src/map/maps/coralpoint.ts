@@ -109,6 +109,7 @@ export const CORALPOINT: MapDef = {
     { name: 'South Pool', min: [-20, -22], max: [20, -4] },
   ],
   dummies: [[-8, 0, 6], [8, 0, -6], [0, 3, 0], [-14, 0, 18], [14, 0, -18], [16, 0, 4]],
+  surfaces: { floor: 'tiles', wall: 'painted', boundary: 'painted', cover: 'wood' },
   ultOrbs: [],
   nav: generateNav(blocks, ramps, { min: [-HX, -HZ], max: [HX, HZ] }, {
     step: 2,

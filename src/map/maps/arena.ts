@@ -95,6 +95,7 @@ export const ARENA: MapDef = {
   dummies: [
     [-12, 0, -2], [12, 0, 4], [-6, 0, 12], [10, 0, 16], [-14, 0, 24], [14, 0, 24],
   ],
+  surfaces: { floor: 'concrete', wall: 'painted', boundary: 'concrete', cover: 'wood' },
   ultOrbs: [],
   nav: [],
 };

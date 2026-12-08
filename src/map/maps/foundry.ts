@@ -386,6 +386,7 @@ export const FOUNDRY: MapDef = {
     [-8, 0, -18], [8, 0, -19], [-5, 0, -4], [11, 0, -6],
     [-16, 0, -53], [16, 0, -53],
   ],
+  surfaces: { floor: 'concrete', wall: 'concrete', boundary: 'brick', cover: 'metal', trim: 'metal' },
   ultOrbs: [[-3, 0, 8], [6, 0, -22]],
   nav: buildNav(),
 };

@@ -10,7 +10,9 @@
  */
 import * as THREE from 'three';
 import { EDITOR } from '../data/editor';
-import { labelSprite, rampGeometry } from '../map/MapBuilder';
+import { blockSurface, labelSprite, rampGeometry } from '../map/MapBuilder';
+import { surfaceMaterial } from '../map/surfaces';
+import { DEFAULT_RAMP_SURFACE, DEFAULT_SURFACE, SURFACE_MATS, type SurfaceMat } from '../data/surfaces';
 import type { MapDef, Vec3T } from '../map/MapTypes';
 import { MATCH_MAPS, SMALL_MAPS } from '../map/maps';
 import { ARENA } from '../map/maps/arena';
@@ -222,11 +224,13 @@ export class Editor {
 
   // ---------------------------------------------------------------- scene
 
-  private material(color: string, opacity = 1): THREE.Material {
-    const key = `${color}/${opacity}`;
+  /** Shared material for a surface + colour (textured like the game, so the editor shows the real look). */
+  private material(color: string, opacity = 1, surf: SurfaceMat = 'plain'): THREE.Material {
+    const key = `${surf}/${color}/${opacity}`;
     let m = this.materials.get(key);
     if (!m) {
-      m = new THREE.MeshLambertMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 });
+      m = surfaceMaterial(surf, { color, opacity });
+      m.depthWrite = opacity >= 1;
       this.materials.set(key, m);
     }
     return m;
@@ -256,14 +260,14 @@ export class Editor {
       const w = b.max[0] - b.min[0], h = b.max[1] - b.min[1], d = b.max[2] - b.min[2];
       if (w <= 0 || h <= 0 || d <= 0) return;
       const shell = k < shellCount, boundary = b.kind === 'boundary';
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.material(b.color, boundary ? 0.25 : b.kind === 'glass' ? 0.4 : 1));
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.material(b.color, boundary ? 0.25 : b.kind === 'glass' ? 0.4 : 1, blockSurface(f, b)));
       m.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
       this.content.add(m);
       if (shell) { if (!boundary) tag(m, 'shell', -1); }
       else if (!boundary) tag(m, 'block', k - shellCount);
     });
     f.ramps.forEach((r, i) => {
-      const m = new THREE.Mesh(rampGeometry(r), this.material(r.color));
+      const m = new THREE.Mesh(rampGeometry(r), this.material(r.color, 1, r.mat ?? DEFAULT_RAMP_SURFACE));
       this.content.add(m);
       tag(m, 'ramp', i);
     });
@@ -537,7 +541,8 @@ export class Editor {
         <section><h3>Map</h3>
           <div class="ed-fields">${half}
           <label>Sky<input type="color" data-f="sky" value="${f.sky}"></label>
-          <label>Fog<input type="color" data-f="fog" value="${f.fog}"></label></div>
+          <label>Fog<input type="color" data-f="fog" value="${f.fog}"></label>
+          ${(['floor', 'wall', 'cover', 'boundary'] as const).map(k => `<label>${k[0].toUpperCase() + k.slice(1)} surface<select data-f="surf-${k}">${SURFACE_MATS.map(m => `<option ${(f.surfaces?.[k] ?? DEFAULT_SURFACE[k]) === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>`).join('')}</div>
           <div class="ed-count">${f.blocks.length} blocks · ${f.ramps.length} ramps · ${f.dmSpawns.length} spawns · ${f.spawns.attackers.length}/${f.spawns.defenders.length} team spawns · ${f.sites.length} sites · ${f.ultOrbs.length} orbs</div>
         </section>
         <section><h3>Check ${this.validated ? `<span class="${errs ? 'bad' : 'good'}">${errs} errors · ${warns} warnings</span>` : ''}</h3><ul class="ed-issues">${issueList}</ul></section>
@@ -557,7 +562,8 @@ export class Editor {
         ${n('X', 'bx', (b.min[0] + b.max[0]) / 2)}${n('Z', 'bz', (b.min[2] + b.max[2]) / 2)}${n('Bottom Y', 'by', b.min[1], 0.05)}
         ${n('Width X', 'bw', b.max[0] - b.min[0])}${n('Depth Z', 'bd', b.max[2] - b.min[2])}${n('Height', 'bh', b.max[1] - b.min[1], 0.05)}
         <label>Colour<input type="color" data-p="color" value="${b.color}"></label>
-        <label>Kind<select data-p="kind">${KINDS.map(k => `<option ${b.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label></div>
+        <label>Kind<select data-p="kind">${KINDS.map(k => `<option ${b.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+        ${this.matSelect(b.mat, `map default (${f.surfaces?.[b.kind ?? 'wall'] ?? DEFAULT_SURFACE[b.kind ?? 'wall']})`)}</div>
         <div class="ed-hint">Kind "floor" tops are walkable for bots; jump reach is 1.45 m.</div>${actions}`;
     }
     if (s.t === 'ramp') {
@@ -565,7 +571,8 @@ export class Editor {
       return `<div class="ed-kind">${r.stairs ? 'Stairs' : 'Ramp'} (uphill ${r.y1 > r.y0 ? '+' : '−'}${r.axis.toUpperCase()})</div><div class="ed-fields">
         ${n('X', 'rx', (r.min[0] + r.max[0]) / 2)}${n('Z', 'rz', (r.min[1] + r.max[1]) / 2)}${n('Base Y', 'rb', r.baseY, 0.05)}
         ${n('Width X', 'rw', r.max[0] - r.min[0])}${n('Depth Z', 'rd', r.max[1] - r.min[1])}${n('Rise', 'rh', Math.abs(r.y1 - r.y0), 0.05)}
-        <label>Colour<input type="color" data-p="color" value="${r.color}"></label></div>${actions}`;
+        <label>Colour<input type="color" data-p="color" value="${r.color}"></label>
+        ${this.matSelect(r.mat, `default (${DEFAULT_RAMP_SURFACE})`)}</div>${actions}`;
     }
     if (s.t === 'site') {
       const z = f.sites[s.i];
@@ -576,6 +583,11 @@ export class Editor {
     const p = points(f, s.t)[s.i];
     const name = { dm: 'Spawn point', att: 'Attacker spawn', def: 'Defender spawn', orb: 'Ultimate orb' }[s.t];
     return `<div class="ed-kind">${name} ${s.i + 1}</div><div class="ed-fields">${n('X', 'px', p[0])}${n('Y', 'py', p[1], 0.05)}${n('Z', 'pz', p[2])}</div>${actions}`;
+  }
+
+  /** Surface material dropdown ('' = default). */
+  private matSelect(cur: SurfaceMat | undefined, defLabel: string): string {
+    return `<label>Material<select data-p="mat"><option value="" ${cur ? '' : 'selected'}>${esc(defLabel)}</option>${SURFACE_MATS.map(m => `<option value="${m}" ${cur === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>`;
   }
 
   /** A property / map field edited. */
@@ -591,6 +603,7 @@ export class Editor {
       else if (k === 'sky') f.sky = input.value;
       else if (k === 'fog') f.fog = input.value;
       else if ((k === 'floor' || k === 'wall') && f.shell) f.shell[k] = input.value;
+      else if (k.startsWith('surf-')) (f.surfaces ??= {})[k.slice(5) as 'floor' | 'wall' | 'cover' | 'boundary'] = input.value as SurfaceMat;
       else if ((k === 'sizeX' || k === 'sizeZ') && ok) {
         const h = Math.min(EDITOR.maxHalfSize, Math.max(EDITOR.minHalfSize, Math.round(v / 2)));
         const i = k === 'sizeX' ? 0 : 1;
@@ -601,7 +614,14 @@ export class Editor {
     }
     const p = input.dataset.p, s = this.sel;
     if (!p || !exists(f, s)) return;
-    if (p !== 'color' && p !== 'kind' && !ok) return;
+    if (p !== 'color' && p !== 'kind' && p !== 'mat' && !ok) return;
+    if (p === 'mat') {
+      this.checkpoint();
+      const it = s.t === 'block' ? f.blocks[s.i] : s.t === 'ramp' ? f.ramps[s.i] : null;
+      if (it) { if (input.value) it.mat = input.value as SurfaceMat; else delete it.mat; }
+      this.changed();
+      return;
+    }
     this.checkpoint();
     const pos = Math.max(0.05, v);
     if (s.t === 'block') {

@@ -120,6 +120,7 @@ export const LANTERNYARD: MapDef = {
     { name: 'Courtyard', min: [-11, -17], max: [11, 17] },
   ],
   dummies: [[-6, 0, -6], [6, 0, 6], [-15, 0, 8], [15, 0, -8], [0, 1.4, 0], [-8, 0, 14]],
+  surfaces: { floor: 'tiles', wall: 'brick', boundary: 'brick', cover: 'wood', trim: 'wood' },
   ultOrbs: [],
   nav: generateNav(blocks, ramps, { min: [-HX, -HZ], max: [HX, HZ] }, {
     step: 2,

@@ -413,6 +413,7 @@ export const TIDEWATER: MapDef = {
     [-8, 0, -18], [8, 0, -18], [-9, 0, 0], [10, 0, -11],
     [-26, 0, -46], [26, 0, -46],
   ],
+  surfaces: { floor: 'concrete', wall: 'painted', boundary: 'brick', cover: 'metal', trim: 'wood' },
   ultOrbs: [[0, TERRACE_Y, -8], [22, 0, -10]],
   nav: buildNav(),
 };
