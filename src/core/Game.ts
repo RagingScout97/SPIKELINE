@@ -206,6 +206,7 @@ export class Game {
       onResume: () => this.resume(),
       onQuitToMenu: () => this.quitToMenu(),
       onSettingsChanged: (s) => this.applySettings(s),
+      onOpenEditor: () => this.openEditor?.(),
     });
     this.buyMenu = new BuyMenu(uiRoot, (id) => this.buyItem(id), (id) => this.sellItem(id), () => this.buyMenu.show(false),
       (slot) => this.buyAbility(slot as AbilitySlot, true), (slot) => this.buyAbility(slot as AbilitySlot, false));
@@ -328,6 +329,47 @@ export class Game {
     this.nextId = 1;
   }
 
+  /**
+   * A full-screen tool drawn instead of the game while the state is 'menu'
+   * (the map editor). Set by whoever opens it; null = normal menu backdrop.
+   */
+  external: { update(dt: number): void; render(): void } | null = null;
+  /** Opens the map editor (installed by main.ts). */
+  openEditor: (() => void) | null = null;
+  /** When set, quitting a game goes here instead of the main menu (back to the editor). */
+  onQuit: (() => void) | null = null;
+  /** Map for training / walk tests; null = Crucible with dummies. */
+  private trainingMap: MapDef | null = null;
+
+  /** Shows a full-screen tool (the editor) over the menu; `onQuit` runs when a test game started from it ends. */
+  enterTool(tool: { update(dt: number): void; render(): void }, onQuit: () => void): void {
+    this.external = tool;
+    this.onQuit = onQuit;
+    this.menu.show('none');
+  }
+
+  /** Leaves the tool for the main menu. */
+  leaveTool(): void {
+    this.external = null;
+    this.onQuit = null;
+    this.menu.show('main');
+  }
+
+  /** Walks around `def` alone (map editor walk test): training rules, no dummies. */
+  walkTest(def: MapDef): void {
+    this.trainingMap = def;
+    this.menu.quitToEditor = !!this.onQuit;
+    this.play('training');
+    this.hud.announce('WALK TEST', `${def.name} · Esc → Back to editor`, '#ffd166', 4);
+  }
+
+  /** Plays a (custom) map against bots; Quit / Main menu returns to the editor when onQuit is set. */
+  playMapVsBots(mapId: string, mode: 'ffa' | 'tdm'): void {
+    this.trainingMap = null;
+    this.menu.quitToEditor = !!this.onQuit;
+    this.startMatch({ mode, mapId, agentId: this.agentId });
+  }
+
   /** Swaps the level: meshes, colliders, atmosphere and minimap. */
   private loadMap(def: MapDef): void {
     if (def === this.mapDef) return;
@@ -375,7 +417,7 @@ export class Game {
 
   private setupTraining(): void {
     this.clearRoster();
-    this.loadMap(ARENA);
+    this.loadMap(this.trainingMap ?? ARENA);
     this.mode = 'training';
     this.training = new TrainingRange(this.world, this.shooting, this.rng);
     this.createCombatant('You', 'attackers', true);
@@ -388,7 +430,7 @@ export class Game {
     this.player.loadout.melee = new WeaponInstance(WEAPONS.knife);
     this.player.activeSlot = 'primary';
     this.spawnTrainingPlayer();
-    this.mapDef.dummies.forEach((p, i) => {
+    if (!this.trainingMap) this.mapDef.dummies.forEach((p, i) => {
       const kind = DUMMY_KINDS[i % DUMMY_KINDS.length];
       const c = this.createCombatant(`${kind === 'sentry' ? 'Sentry' : 'Dummy'} ${i + 1}`, 'defenders', false);
       c.squad = 1;
@@ -603,8 +645,11 @@ export class Game {
     this.abilityBar.setVisible(false);
     this.abilityBar.setStatus(0, 0);
     this.abilityView.clear();
-    this.menu.show('main');
+    this.trainingMap = null;
+    this.menu.quitToEditor = false;
     this.setupMatch();
+    if (this.onQuit) { this.menu.show('none'); this.onQuit(); return; }
+    this.menu.show('main');
   }
 
   /** Mid-game (or while matchmaking), leaving the page needs a confirmation. */
@@ -648,6 +693,12 @@ export class Game {
     dt = Math.min(dt, GAME.maxDeltaTime);
     this.time += dt;
     // An online duel keeps running while the pause menu is open.
+    if (this.external && this.state === 'menu') {
+      this.external.update(dt);
+      if (draw) this.external.render();
+      this.input.endFrame();
+      return;
+    }
     if (this.state === 'playing' || (this.state === 'paused' && (this.mode === 'duel' || this.netLink))) this.tick(dt);
     else this.menuCamera(dt);
     this.effects.update(dt);

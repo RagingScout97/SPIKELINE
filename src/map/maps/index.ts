@@ -22,6 +22,19 @@ export interface MatchMapEntry {
   size?: 'large' | 'small';
   /** Modes this map is listed for. Absent = ['spike']. */
   modes?: readonly GameMode[];
+  /** Made in the map editor and stored in this browser only (not offered online). */
+  custom?: boolean;
+  /** Name and colours for the menu card without building `def` (editor maps compile lazily). */
+  card?: { name: string; sky: string; fog: string };
+}
+
+/** Maps from the in-browser editor (src/editor), registered at startup and after each save. */
+const CUSTOM_MAPS: MatchMapEntry[] = [];
+
+/** Replaces the registered editor maps. */
+export function setCustomMaps(entries: readonly MatchMapEntry[]): void {
+  CUSTOM_MAPS.length = 0;
+  CUSTOM_MAPS.push(...entries);
 }
 
 export const MATCH_MAPS: readonly MatchMapEntry[] = [
@@ -46,7 +59,7 @@ export function matchMap(id: string | null | undefined): MatchMapEntry {
 
 /** Every map listed for `mode` (spike → MATCH_MAPS, tdm / ffa → SMALL_MAPS, others → none). */
 export function mapsForMode(mode: GameMode): readonly MatchMapEntry[] {
-  return [...MATCH_MAPS, ...SMALL_MAPS].filter((m) => (m.modes ?? ['spike']).includes(mode));
+  return [...MATCH_MAPS, ...SMALL_MAPS, ...CUSTOM_MAPS].filter((m) => (m.modes ?? ['spike']).includes(mode));
 }
 
 /** The map with this id listed for `mode`, or that mode's first map for unknown ids. */

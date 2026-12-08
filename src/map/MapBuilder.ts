@@ -135,9 +135,13 @@ export function buildMap(def: MapDef, world: CollisionWorld, scene: THREE.Scene)
   };
 }
 
-/** A wedge: rectangular footprint, sloped top, vertical sides down to baseY. */
-function rampGeometry(r: MapRampDef): THREE.BufferGeometry {
+/**
+ * A wedge: rectangular footprint, sloped top, vertical sides down to baseY, or,
+ * with `stairs`, that many steps whose front edges touch the slope.
+ */
+export function rampGeometry(r: MapRampDef): THREE.BufferGeometry {
   const [x0, z0] = r.min, [x1, z1] = r.max;
+  if (r.stairs && r.stairs > 1) return stairsGeometry(r);
   const h = (x: number, z: number): number => {
     const t = r.axis === 'x' ? (x - x0) / (x1 - x0) : (z - z0) / (z1 - z0);
     return r.y0 + (r.y1 - r.y0) * t;
@@ -159,6 +163,27 @@ function rampGeometry(r: MapRampDef): THREE.BufferGeometry {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+function stairsGeometry(r: MapRampDef): THREE.BufferGeometry {
+  const n = Math.round(r.stairs!), [x0, z0] = r.min, [x1, z1] = r.max;
+  const lo = r.axis === 'x' ? x0 : z0, len = (r.axis === 'x' ? x1 - x0 : z1 - z0) / n;
+  const up = r.y1 > r.y0; // rising toward +axis
+  const low = Math.min(r.y0, r.y1), rise = Math.abs(r.y1 - r.y0);
+  const pos: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const k = up ? i : n - 1 - i; // step index counted from the low end
+    const top = low + ((k + 1) / n) * rise, h = Math.max(0.01, top - r.baseY);
+    const a = lo + i * len;
+    const box = new THREE.BoxGeometry(r.axis === 'x' ? len : x1 - x0, h, r.axis === 'x' ? z1 - z0 : len).toNonIndexed();
+    box.translate(r.axis === 'x' ? a + len / 2 : (x0 + x1) / 2, r.baseY + h / 2, r.axis === 'x' ? (z0 + z1) / 2 : a + len / 2);
+    pos.push(...(box.getAttribute('position').array as Float32Array));
+    box.dispose();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();
   return g;
 }

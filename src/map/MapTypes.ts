@@ -36,6 +36,8 @@ export interface MapRampDef {
   /** Bottom of the ramp (floor it rests on). */
   baseY: number;
   color: string;
+  /** Draw as this many stair steps (collision stays the smooth slope, so walking up is never jerky). */
+  stairs?: number;
 }
 
 export interface MapSiteDef {

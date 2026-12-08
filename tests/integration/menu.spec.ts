@@ -29,11 +29,11 @@ const unlock = (page: Page) => page.evaluate(() => { if (document.pointerLockEle
 /** Runs fn against window.gameDebug.game (private fields are reachable at runtime). */
 const dbg = <T>(page: Page, fn: string) => page.evaluate(`(g => ${fn})(window.gameDebug.game)`) as Promise<T>;
 
-test('main menu: six entries (Play, Custom Game, Join with code, …), keyboard navigation, Esc goes back', async ({ page }) => {
+test('main menu: seven entries (Play, Custom Game, Join with code, …, Map Editor), keyboard navigation, Esc goes back', async ({ page }) => {
   const errors = await open(page);
   await step(page, 20);
   const items = page.locator('#menu .mm-item');
-  await expect(items).toHaveText([/Play/, /Custom Game/, /Join with code/, /Training/, /Settings/, /Controls/]);
+  await expect(items).toHaveText([/Play/, /Custom Game/, /Join with code/, /Training/, /Map Editor/, /Settings/, /Controls/]);
   await shot(page, 'main-desktop');
   // Keyboard: arrows move focus, Enter opens, Esc returns.
   await page.locator('#menu [data-act=play]').focus();

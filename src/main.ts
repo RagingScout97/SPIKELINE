@@ -14,6 +14,9 @@ import { Synth } from './audio/Synth';
 import type { SoundId } from './audio/GameAudio';
 import type { V3 } from './utils/math';
 import type { GameMode as MatchMode, MatchConfig } from './core/matchConfig';
+import { Editor } from './editor/Editor';
+import { customEntry, MapStore } from './editor/mapStore';
+import { setCustomMaps } from './map/maps';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
 const ui = document.createElement('div');
@@ -24,6 +27,26 @@ const game = new Game(canvas, ui, seedFrom(1));
 game.manual = manual;
 if (manual) game.input.fullscreen = false;
 canvas.addEventListener('click', () => game.handleCanvasClick());
+
+// Map editor: saved maps are registered for the menu; the editor is built on first open.
+const mapStore = new MapStore((() => { try { return localStorage; } catch { return null; } })());
+const refreshMaps = (): void => setCustomMaps(mapStore.list().map(customEntry));
+refreshMaps();
+let editor: Editor | null = null;
+const openEditor = (): Editor => {
+  const ed = editor ??= new Editor({
+    renderer: game.sm.renderer,
+    root: ui,
+    walkTest: (def) => game.walkTest(def),
+    playBots: (id, mode) => game.playMapVsBots(id, mode),
+    exit: () => game.leaveTool(),
+    mapsChanged: refreshMaps,
+  }, mapStore);
+  game.enterTool(ed, () => ed.open());
+  ed.open();
+  return ed;
+};
+game.openEditor = () => { openEditor(); };
 
 const STEP = 1 / 60;
 install({
@@ -43,6 +66,8 @@ Object.assign(window, {
     startMatch: (config: MatchConfig) => game.startMatch(config),
     look: (dx: number, dy: number) => game.input.addMouse(dx, dy),
     botDifficulty,
+    /** Opens the map editor and returns it (tests drive it directly). */
+    editor: () => openEditor(),
     /** Offline-renders a gunshot at `src` heard by a listener at the origin facing -Z (left/right/behind checks). */
     renderAt: (src: V3, occluded = false, id: SoundId = 'shot_rifle') => {
       const ears: Listener = { pos: { x: 0, y: 0, z: 0 }, right: { x: 1, y: 0, z: 0 }, forward: { x: 0, y: 0, z: -1 }, up: { x: 0, y: 1, z: 0 } };
@@ -65,6 +90,7 @@ if (online === 'host' || online === 'join' || online === 'quick') {
   }, params.get('name') ?? undefined);
 }
 const startScene = params.get('scene');
+if (params.has('editor')) openEditor();
 // ?mode=tdm|ffa|spike&map=<id> (tests): start that mode straight away.
 const startMode = params.get('mode') as MatchMode | null;
 if (startScene === 'training' || startScene === 'play') game.play('training');

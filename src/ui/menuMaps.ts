@@ -18,7 +18,9 @@ export interface MapChoice {
 
 const CRUCIBLE: MapChoice = { id: 'arena', name: ARENA.name, blurb: 'Compact symmetrical arena, three lanes', sky: ARENA.skyColor, fog: ARENA.fogColor };
 
-const toChoice = (m: MatchMapEntry): MapChoice => ({ id: m.id, name: m.def.name, blurb: m.blurb, sky: m.def.skyColor, fog: m.def.fogColor });
+const toChoice = (m: MatchMapEntry): MapChoice => m.card
+  ? { id: m.id, name: m.card.name, blurb: m.blurb, sky: m.card.sky, fog: m.card.fog }
+  : { id: m.id, name: m.def.name, blurb: m.blurb, sky: m.def.skyColor, fog: m.def.fogColor };
 
 /** Maps valid for a mode (never empty). `lookup` is injectable for tests. */
 export function mapsForMode(mode: GameMode, lookup: (m: GameMode) => readonly MatchMapEntry[] = registryMaps): MapChoice[] {

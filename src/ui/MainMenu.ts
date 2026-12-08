@@ -29,6 +29,8 @@ export interface MenuCallbacks {
   onResume(): void;
   onQuitToMenu(): void;
   onSettingsChanged(s: Settings): void;
+  /** Open the map editor. */
+  onOpenEditor?(): void;
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -190,6 +192,9 @@ export class MainMenu {
       <span class="mm-n">${n}</span><span class="mm-l">${label}</span><span class="mm-d">${desc}</span></button>`;
   }
 
+  /** While testing a map from the editor, Quit returns to the editor. */
+  quitToEditor = false;
+
   private renderMain(): string {
     const map = matchMap(this.settings.map);
     return `
@@ -200,8 +205,9 @@ export class MainMenu {
           ${this.item('host', '02', 'Custom Game', 'Host a private room for friends · no bots, any teams')}
           ${this.item('joincode', '03', 'Join with code', 'Got a room code from a friend? Jump straight in')}
           ${this.item('training', '04', 'Training', 'Targets, sentries, unlimited abilities')}
-          ${this.item('settings', '05', 'Settings', 'Mouse, video, audio, key bindings')}
-          ${this.item('controls', '06', 'Controls', 'Every key at a glance')}
+          ${this.item('editor', '05', 'Map Editor', 'Build your own map, test it, play it vs bots')}
+          ${this.item('settings', '06', 'Settings', 'Mouse, video, audio, key bindings')}
+          ${this.item('controls', '07', 'Controls', 'Every key at a glance')}
         </nav>
         <div class="mm-foot"><span class="mm-kbd">↑↓</span> select <span class="mm-kbd">Enter</span> open <span class="mm-kbd">Esc</span> back</div>
       </div>
@@ -216,7 +222,7 @@ export class MainMenu {
           ${this.item('resume', '01', 'Resume', 'Back to the match', true)}
           ${this.item('settings', '02', 'Settings', 'Mouse, video, audio, key bindings')}
           ${this.item('controls', '03', 'Controls', 'Every key at a glance')}
-          ${this.item('quit', '04', 'Quit to menu', 'Leave this match')}
+          ${this.quitToEditor ? this.item('quit', '04', 'Back to editor', 'Stop testing and keep editing') : this.item('quit', '04', 'Quit to menu', 'Leave this match')}
         </nav>
       </div>`;
   }
@@ -291,12 +297,13 @@ export class MainMenu {
   }
 
   private renderPlayType(): string {
-    const mode = this.draft.mode;
+    const mode = this.draft.mode, custom = this.selectedMap().id.startsWith('custom-');
     return `${this.head(['Play', MODE_INFO[mode].label, this.selectedMap().name, 'Play'])}
       <div class="mm-body">
         <h1 class="mm-title">How do you want to play?</h1>
         <label class="mm-field">Callsign<input id="mm-name" maxlength="16" value="${esc(this.playerName === 'Player' ? '' : this.playerName)}" placeholder="Player" autocomplete="off" spellcheck="false"></label>
-        <div class="mm-cards plays">${PLAY_TYPES.filter(p => p.online || mode !== 'duel').map(p => `
+        ${custom ? '<div class="mm-sub">Custom maps live in this browser only, so they are offline-only.</div>' : ''}
+        <div class="mm-cards plays">${PLAY_TYPES.filter(p => (p.online || mode !== 'duel') && !(custom && p.online)).map(p => `
           <button class="mm-card play ${p.online ? 'online' : 'offline'}" data-play="${p.id}" data-nav>
             <span class="mc-badge">${p.online ? 'Online' : 'Offline'}</span>
             <span class="mc-name">${p.label}</span>
@@ -575,6 +582,7 @@ export class MainMenu {
     else if (act === 'host-go') this.pickAgent();
     else if (act === 'joincode') { this.draft = { ...this.draft, mode: 'spike', mapId: '', play: 'join', code: '' }; this.show('join'); }
     else if (act === 'training') this.startTraining();
+    else if (act === 'editor') this.cb.onOpenEditor?.();
     else if (act === 'next') this.show(this.draft.play === 'host' ? 'hostsetup' : 'playtype');
     else if (act === 'join-go') this.submitJoin();
     else if (act === 'resume') this.cb.onResume();

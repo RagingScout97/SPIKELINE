@@ -16,6 +16,8 @@ export interface NavGenOptions {
   clearance?: number;
   /** Tags added to nodes inside these rectangles (e.g. cover / spawn zones). */
   tagZones?: { tag: string; min: Vec2T; max: Vec2T }[];
+  /** false = keep every component (debugging); default keeps only the largest. */
+  prune?: boolean;
 }
 
 const v = (p: Vec3T, dy = 0) => ({ x: p[0], y: p[1] + dy, z: p[2] });
@@ -78,12 +80,22 @@ export function generateNav(blocks: readonly MapBlockDef[], ramps: readonly MapR
     return true;
   };
   const maxD = step * Math.SQRT2 + 0.01;
+  // Bucket nodes by grid cell so only neighbours are compared (large maps have thousands of nodes).
+  const cell = (x: number, z: number) => `${Math.floor(x / maxD)},${Math.floor(z / maxD)}`;
+  const buckets = new Map<string, number[]>();
+  nodes.forEach((n, i) => { const k = cell(n.pos[0], n.pos[2]); const b = buckets.get(k); if (b) b.push(i); else buckets.set(k, [i]); });
   for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
-      const a = nodes[i].pos, b = nodes[j].pos;
-      if (Math.hypot(a[0] - b[0], a[2] - b[2]) <= maxD && walkable(a, b)) link(nodes[i], nodes[j]);
+    const a = nodes[i].pos, cx = Math.floor(a[0] / maxD), cz = Math.floor(a[2] / maxD);
+    for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
+      for (const j of buckets.get(`${cx + ox},${cz + oz}`) ?? []) {
+        if (j <= i) continue;
+        const b = nodes[j].pos;
+        if (Math.hypot(a[0] - b[0], a[2] - b[2]) <= maxD && walkable(a, b)) link(nodes[i], nodes[j]);
+      }
     }
   }
+  // Keep link order deterministic (as the old all-pairs loop produced: ascending ids).
+  for (const n of nodes) n.links.sort((x, y) => x - y);
 
   // Ramps: low end (ground) → middle → high end (top), joined to nearby grid nodes.
   for (const r of ramps) {
@@ -126,7 +138,7 @@ export function generateNav(blocks: readonly MapBlockDef[], ramps: readonly MapR
       if (n.pos[0] >= z.min[0] && n.pos[0] <= z.max[0] && n.pos[2] >= z.min[1] && n.pos[2] <= z.max[1]) (n.tags ??= []).push(z.tag);
     }
   }
-  return pruneToLargest(nodes);
+  return opts.prune === false ? nodes : pruneToLargest(nodes);
 }
 
 /** Keeps the largest connected component (isolated nooks would strand bots) and renumbers ids. */
