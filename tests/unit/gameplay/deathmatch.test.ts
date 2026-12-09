@@ -196,6 +196,7 @@ describe.each(SMALL_MAPS.flatMap(m => (['tdm', 'ffa'] as const).map(mode => [m.d
       expect(dm.state.result?.reason).toBe('killLimit');
       expect(respawns).toBeGreaterThan(3);
       expect([...out]).toEqual([]);
+      if (stuck.size) console.log("STUCK", [...stuck].join(" | "));
       expect([...stuck]).toEqual([]);
       expect(all.every(c => c.health.hp >= 0)).toBe(true);
       dm.dispose();

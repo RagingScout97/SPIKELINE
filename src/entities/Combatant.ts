@@ -4,12 +4,12 @@
  */
 import { StatusEffects } from '../gameplay/StatusEffects';
 import type { TeamId } from '../data/teams';
-import { HITBOXES, MOVEMENT } from '../data/movement';
+import { MOVEMENT } from '../data/movement';
+import { crouchFromHeight, holdOf, rayHitboxes, type HitPose } from './hitboxes';
 import { Health } from '../gameplay/Health';
 import { createMover, type MoverState } from '../player/Movement';
 import type { WeaponInstance } from '../weapons/WeaponLogic';
 import type { HitZone } from '../weapons/WeaponLogic';
-import { rayBox } from '../physics/CollisionWorld';
 import type { V3 } from '../utils/math';
 import type { WeaponSlot } from '../data/weapons';
 
@@ -80,17 +80,12 @@ export function isHostile(a: Combatant, b: Combatant): boolean {
   return a !== b && (a.team !== b.team || a.squad !== b.squad);
 }
 
-/** Ray vs one combatant's hitboxes. Returns nearest zone + distance, or null. */
+/** The pose the hit test uses for `c` (feet, facing, crouch, how the weapon is held). */
+export function hitPose(c: Combatant): HitPose {
+  return { pos: c.mover.body.pos, yaw: c.yaw, crouch: crouchFromHeight(c.mover.body.height), hold: holdOf(c.weapon?.def.category) };
+}
+
+/** Ray vs one combatant's posed hitboxes. Returns nearest zone + distance, or null. */
 export function rayCombatant(c: Combatant, o: V3, d: V3, maxDist: number): { zone: HitZone; distance: number } | null {
-  const p = c.mover.body.pos;
-  // Hitboxes scale vertically with the current body height (crouch).
-  const k = c.mover.body.height / MOVEMENT.standHeight;
-  let best: { zone: HitZone; distance: number } | null = null;
-  for (const zone of ['head', 'body', 'legs'] as const) {
-    const hb = HITBOXES[zone];
-    const t = rayBox(o, d, p.x - hb.half, p.y + hb.minY * k, p.z - hb.half, p.x + hb.half, p.y + hb.maxY * k, p.z + hb.half,
-      best ? best.distance : maxDist);
-    if (t && (!best || t.t < best.distance)) best = { zone, distance: t.t };
-  }
-  return best;
+  return rayHitboxes(hitPose(c), o, d, maxDist);
 }

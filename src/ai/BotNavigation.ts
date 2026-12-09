@@ -24,6 +24,12 @@ const MAX_STRAIGHT_DY = 0.6;
 const CLEARANCE = 0.4;
 
 /** 2D segment (x0,z0)→(x1,z1) vs axis-aligned rectangle (slab test). */
+/** Horizontal distance from (x, z) to a box's footprint (0 inside). */
+function rectDist(x: number, z: number, b: { minX: number; maxX: number; minZ: number; maxZ: number }): number {
+  const dx = Math.max(b.minX - x, 0, x - b.maxX), dz = Math.max(b.minZ - z, 0, z - b.maxZ);
+  return Math.hypot(dx, dz);
+}
+
 function segHitsRect(x0: number, z0: number, x1: number, z1: number, minX: number, minZ: number, maxX: number, maxZ: number): boolean {
   let t0 = 0, t1 = 1;
   const dx = x1 - x0, dz = z1 - z0;
@@ -165,7 +171,15 @@ export class BotNavigation {
     for (const bx of this.world.boxes) {
       if (bx.owner === undefined || bx.owner === null || !(bx.mask & MASK.MOVE)) continue;
       if (bx.maxY < y || bx.minY > y + 1) continue;
-      if (segHitsRect(a.x, a.z, b.x, b.z, bx.minX - CLEARANCE, bx.minZ - CLEARANCE, bx.maxX + CLEARANCE, bx.maxZ + CLEARANCE)) return true;
+      // A link that starts inside the clearance margin (a wall dropped right next
+      // to a node) and leads away from the wall only counts as blocked if it
+      // crosses the wall itself; otherwise
+      // every way out of that node would look blocked and the bot would be
+      // judged walled in.
+      const inMargin = a.x >= bx.minX - CLEARANCE && a.x <= bx.maxX + CLEARANCE && a.z >= bx.minZ - CLEARANCE && a.z <= bx.maxZ + CLEARANCE;
+      const leaving = inMargin && rectDist(b.x, b.z, bx) > rectDist(a.x, a.z, bx) + 0.25;
+      const c = leaving ? 0 : CLEARANCE;
+      if (segHitsRect(a.x, a.z, b.x, b.z, bx.minX - c, bx.minZ - c, bx.maxX + c, bx.maxZ + c)) return true;
     }
     return false;
   }

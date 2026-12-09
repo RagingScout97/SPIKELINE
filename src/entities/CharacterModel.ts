@@ -1,11 +1,18 @@
 /**
  * Blocky stylised soldier built from primitives.
  *
- * Origin at the feet centre, facing -Z, ~1.8 m tall standing. Proportions are
- * laid out against HITBOXES (src/data/movement.ts):
+ * Origin at the feet centre, facing -Z, ~1.8 m tall standing. The posed
+ * hitboxes (HITBOXES in src/data/movement.ts, src/entities/hitboxes.ts) are
+ * fitted to this mesh standing and crouched; tests/unit/entities/hitboxes.test.ts
+ * ray-casts both to keep them matched. Standing layout:
  *   legs  0.00 - 0.92  (boots + shins + thighs, hip joints at 0.92)
  *   body  0.92 - 1.45  (pelvis/belt at the hips, torso 0.95 - 1.45)
  *   head  1.45 - 1.80  (neck pivot at 1.45, head + helmet up to ~1.80)
+ *
+ * Agent kits (src/data/characterKits.ts) add headgear, back gear and
+ * shoulders on top of the shared body via setKit(); strafing turns the pelvis
+ * toward the movement (CharacterAnimState.moveDir) while head and gun stay on
+ * the aim.
  *
  * Hierarchy: root (owner positions/yaws it) -> body (death topple) -> hips
  * -> { legs, spine -> { neck/head, shoulders/arms, aimPivot/weapon } }.
@@ -23,6 +30,7 @@ import * as THREE from 'three';
 import type { CharacterAnimState, CharacterPalette, WeaponModelKind } from './ModelTypes';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildWeaponModel } from '../weapons/WeaponModels';
+import { DEFAULT_KIT, type CharacterKit } from '../data/characterKits';
 
 // ---------------------------------------------------------------------------
 // Layout constants (metres / radians)
@@ -49,6 +57,8 @@ const CROUCH_LEAN = 0.3;
 
 const STRIDE_LEN = 1.5; // metres travelled per full walk cycle
 const TWIST = 0.35; // upper-body yaw when holding a two-handed weapon
+/** Most the pelvis turns toward a sideways move (rad); beyond it the stride crosses over. */
+const MAX_LEG_YAW = 1.1;
 
 const AIM_PIVOT_Y = 0.42;
 const HOLD_OFFSET = new THREE.Vector3(0.12, -0.15, -0.2);
@@ -143,6 +153,137 @@ function roundedBoxGeo(w: number, h: number, d: number, r: number): THREE.Buffer
   return g;
 }
 
+/** Emissive intensity of glowing kit details. */
+const KIT_GLOW = 0.8;
+const GEAR = '#3b3e38';
+const DARK = '#232428';
+
+type BoxFn = (parent: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number, color: string | null, rx?: number, ry?: number, rz?: number) => void;
+type RoundFn = (parent: THREE.Object3D, w: number, h: number, d: number, r: number, x: number, y: number, z: number, color: string | null) => void;
+
+/**
+ * Kit geometry. Head pieces are neck-local (head spans y 0.025..0.335, ±0.155),
+ * back/shoulder pieces spine-local (torso back face at z 0.135). `null` colour
+ * = glowing (kit glow material). Everything stays inside the shared hitboxes.
+ */
+function buildKit(kit: CharacterKit, neck: THREE.Object3D, spine: THREE.Object3D, P: CharacterPalette, B: BoxFn, R: RoundFn): void {
+  const helmet = (): void => {
+    R(neck, 0.35, 0.12, 0.35, 0.04, 0, 0.29, 0.005, P.primary);
+    B(neck, 0.36, 0.03, 0.36, 0, 0.245, 0.005, P.secondary); // rim
+    B(neck, 0.05, 0.13, 0.36, 0, 0.29, 0.005, P.accent); // stripe
+  };
+  switch (kit.head) {
+    case 'helmet': helmet(); break;
+    case 'heavy':
+      R(neck, 0.36, 0.15, 0.36, 0.04, 0, 0.275, 0.005, P.primary);
+      B(neck, 0.3, 0.07, 0.05, 0, 0.085, -0.15, GEAR); // chin guard
+      for (const s of [-1, 1]) B(neck, 0.025, 0.16, 0.18, s * 0.168, 0.17, 0.01, P.secondary); // ear plates
+      B(neck, 0.06, 0.05, 0.03, 0, 0.33, -0.165, null); // crest light
+      break;
+    case 'hood':
+      B(neck, 0.35, 0.05, 0.35, 0, 0.32, 0.01, P.secondary); // top
+      B(neck, 0.35, 0.29, 0.04, 0, 0.19, 0.16, P.secondary); // back
+      for (const s of [-1, 1]) B(neck, 0.025, 0.27, 0.32, s * 0.167, 0.2, 0.0, P.secondary); // sides
+      B(neck, 0.3, 0.035, 0.06, 0, 0.3, -0.155, P.secondary); // peak
+      B(neck, 0.3, 0.08, 0.04, 0, 0.085, -0.155, DARK); // face wrap
+      B(neck, 0.22, 0.012, 0.01, 0, 0.12, -0.177, null); // wrap seam glow
+      break;
+    case 'dome':
+      R(neck, 0.34, 0.2, 0.34, 0.07, 0, 0.245, 0.0, null); // glowing dome visor
+      B(neck, 0.36, 0.035, 0.36, 0, 0.15, 0.0, P.secondary); // collar ring
+      break;
+    case 'comms':
+      helmet();
+      for (const s of [-1, 1]) B(neck, 0.035, 0.1, 0.1, s * 0.16, 0.19, 0.0, GEAR); // ear cups
+      B(neck, 0.012, 0.16, 0.012, 0.165, 0.27, 0.05, DARK); // antenna
+      B(neck, 0.02, 0.02, 0.02, 0.165, 0.35, 0.05, null); // antenna tip
+      B(neck, 0.12, 0.015, 0.06, 0.1, 0.1, -0.15, null); // mic boom
+      break;
+    case 'cap':
+      R(neck, 0.33, 0.09, 0.33, 0.035, 0, 0.3, 0.01, P.primary);
+      B(neck, 0.26, 0.02, 0.07, 0, 0.27, -0.19, P.secondary); // brim
+      B(neck, 0.33, 0.03, 0.33, 0, 0.225, 0.0, DARK); // goggle strap
+      for (const s of [-1, 1]) B(neck, 0.08, 0.055, 0.03, s * 0.07, 0.225, -0.165, null); // goggle lenses
+      break;
+    case 'crest':
+      helmet();
+      B(neck, 0.03, 0.04, 0.28, 0, 0.35, 0.01, null); // fin
+      break;
+    case 'horns':
+      helmet();
+      for (const s of [-1, 1]) B(neck, 0.028, 0.05, 0.15, s * 0.165, 0.3, 0.06, null, 0.35, 0, 0); // swept horns
+      break;
+    case 'respirator':
+      helmet();
+      B(neck, 0.16, 0.09, 0.05, 0, 0.1, -0.16, GEAR); // mask
+      for (const s of [-1, 1]) B(neck, 0.055, 0.055, 0.04, s * 0.09, 0.085, -0.155, DARK); // filters
+      B(neck, 0.1, 0.012, 0.01, 0, 0.12, -0.186, null); // mask light
+      break;
+  }
+
+  // --- shoulders ---
+  const SX = SHOULDER_X;
+  for (const s of [-1, 1]) {
+    if (kit.shoulders === 'pads') B(spine, 0.17, 0.09, 0.22, s * SX, 0.51, 0, P.accent);
+    else if (kit.shoulders === 'heavy') {
+      B(spine, 0.19, 0.11, 0.25, s * (SX + 0.005), 0.515, 0, P.primary);
+      B(spine, 0.195, 0.025, 0.255, s * (SX + 0.005), 0.475, 0, P.accent);
+    } else B(spine, 0.13, 0.05, 0.17, s * SX, 0.5, 0, P.secondary);
+  }
+
+  // --- signature: chest sigil + shoulder trim in the agent's colour ---
+  B(spine, 0.14, 0.05, 0.012, 0.1, 0.4, -0.172, null);
+  for (const s of [-1, 1]) B(spine, 0.03, 0.03, 0.2, s * (SX + 0.05), 0.49, 0, null);
+
+  // --- back (torso back face at z 0.135) ---
+  const pack = (w: number, h: number): void => {
+    B(spine, w, h, 0.12, 0, 0.27, 0.195, P.secondary);
+    B(spine, w - 0.06, 0.06, 0.03, 0, 0.36, 0.265, P.accent);
+  };
+  switch (kit.back) {
+    case 'pack': pack(0.36, 0.38); break;
+    case 'cape':
+      B(spine, 0.42, 0.56, 0.03, 0, 0.2, 0.155, P.secondary, -0.06);
+      B(spine, 0.42, 0.015, 0.032, 0, -0.07, 0.17, null, -0.06); // glowing hem
+      break;
+    case 'tanks':
+      for (const s of [-1, 1]) {
+        R(spine, 0.11, 0.38, 0.11, 0.04, s * 0.085, 0.27, 0.2, GEAR);
+        B(spine, 0.115, 0.02, 0.115, s * 0.085, 0.36, 0.2, null);
+      }
+      break;
+    case 'shield':
+      B(spine, 0.44, 0.46, 0.05, 0, 0.28, 0.165, P.primary);
+      B(spine, 0.46, 0.03, 0.055, 0, 0.5, 0.165, P.accent);
+      B(spine, 0.12, 0.12, 0.02, 0, 0.3, 0.195, null); // emblem
+      break;
+    case 'coil':
+      pack(0.3, 0.32);
+      for (let i = 0; i < 3; i++) B(spine, 0.32, 0.025, 0.13, 0, 0.17 + i * 0.1, 0.195, null);
+      break;
+    case 'radio':
+      pack(0.34, 0.36);
+      B(spine, 0.018, 0.3, 0.018, 0.12, 0.6, 0.22, DARK); // mast
+      B(spine, 0.03, 0.03, 0.03, 0.12, 0.76, 0.22, null);
+      break;
+    case 'spools':
+      pack(0.3, 0.34);
+      for (const s of [-1, 1]) B(spine, 0.06, 0.11, 0.11, s * 0.19, 0.24, 0.19, null);
+      break;
+    case 'orb':
+      pack(0.26, 0.28);
+      R(spine, 0.15, 0.15, 0.15, 0.06, 0, 0.34, 0.25, null);
+      break;
+  }
+}
+
+/** Angle wrapped to (−π, π]. */
+function wrapAngle(a: number): number {
+  a = (a + Math.PI) % (Math.PI * 2);
+  if (a < 0) a += Math.PI * 2;
+  return a - Math.PI;
+}
+
 function damp(current: number, target: number, rate: number, dt: number): number {
   return current + (target - current) * (1 - Math.exp(-rate * dt));
 }
@@ -184,6 +325,14 @@ export class CharacterModel {
   private weaponBaseEmissive: THREE.Color[] = [];
   private weaponBaseIntensity: number[] = [];
   private highlight: THREE.Color | null = null;
+  private readonly palette: CharacterPalette;
+  /** Shared vertex-coloured body material and the kit's glow material (both in `mats`). */
+  private readonly bodyMat: THREE.MeshLambertMaterial;
+  private readonly glowMat: THREE.MeshLambertMaterial;
+  private readonly glowIndex: number;
+  /** Meshes + geometries of the current kit (rebuilt by setKit). */
+  private gear: THREE.Mesh[] = [];
+  private kitKey = '';
   /** Seconds left on the damage flash, and its colour. */
   private hitFlash = 0;
   private readonly hitColor = new THREE.Color();
@@ -198,15 +347,27 @@ export class CharacterModel {
   private hold = 0;
   private kick = 0;
   private aim = 0;
+  /** Pelvis yaw toward the movement direction, and +1 forward / −1 backpedal stride. */
+  private legYaw = 0;
+  private strideDir = 1;
 
   /** @param palette team/agent colours */
   constructor(palette: CharacterPalette) {
+    this.palette = palette;
     // Plain colours are baked into vertex colours of one shared material; glowing
     // ones get their own material (emissive is per material, not per vertex).
     const body = new THREE.MeshLambertMaterial({ color: '#ffffff', vertexColors: true, flatShading: true });
+    this.bodyMat = body;
     this.mats.push(body);
     this.baseEmissive.push(body.emissive.clone());
     this.baseEmissiveIntensity.push(body.emissiveIntensity);
+    this.glowMat = new THREE.MeshLambertMaterial({ color: palette.accent, flatShading: true });
+    this.glowMat.emissive.set(palette.accent);
+    this.glowMat.emissiveIntensity = KIT_GLOW;
+    this.glowIndex = this.mats.length;
+    this.mats.push(this.glowMat);
+    this.baseEmissive.push(this.glowMat.emissive.clone());
+    this.baseEmissiveIntensity.push(KIT_GLOW);
     const tints = new Map<THREE.Material, THREE.Color>();
     const m = (color: string, glow = 0): THREE.Material => {
       if (glow <= 0) {
@@ -299,11 +460,7 @@ export class CharacterModel {
     box(this.spine, 0.1, 0.1, 0.04, 0.0, 0.17, -0.17, secondary);
     box(this.spine, 0.1, 0.1, 0.04, 0.12, 0.17, -0.17, secondary);
     box(this.spine, 0.16, 0.04, 0.02, -0.1, 0.36, -0.165, accent); // chest patch
-    box(this.spine, 0.36, 0.38, 0.14, 0, 0.27, 0.2, secondary); // backpack
-    box(this.spine, 0.3, 0.08, 0.04, 0, 0.36, 0.28, accent); // backpack strap/stripe
     box(this.spine, 0.38, 0.06, 0.3, 0, 0.53, 0, primary); // collar/top
-    box(this.spine, 0.17, 0.09, 0.22, SHOULDER_X, 0.51, 0, accent); // shoulder pads
-    box(this.spine, 0.17, 0.09, 0.22, -SHOULDER_X, 0.51, 0, accent);
 
     // --- head ---
     this.neck.position.set(0, NECK_Y, 0);
@@ -311,9 +468,6 @@ export class CharacterModel {
     this.spine.add(this.neck);
     box(this.neck, 0.13, 0.06, 0.13, 0, 0.02, 0, skin); // neck
     add(this.neck, roundedBoxGeo(0.31, 0.31, 0.31, 0.05), skin, 0, 0.18, 0); // head
-    add(this.neck, roundedBoxGeo(0.35, 0.12, 0.35, 0.04), primary, 0, 0.29, 0.005); // helmet
-    box(this.neck, 0.36, 0.03, 0.36, 0, 0.245, 0.005, secondary); // helmet rim
-    box(this.neck, 0.05, 0.13, 0.36, 0, 0.29, 0.005, accent); // helmet stripe
     box(this.neck, 0.29, 0.075, 0.05, 0, 0.19, -0.145, visor); // visor / eye band
     box(this.neck, 0.33, 0.03, 0.04, 0, 0.19, -0.13, dark); // visor strap
     box(this.neck, 0.08, 0.06, 0.03, 0, 0.09, -0.155, secondary); // mouth guard
@@ -356,7 +510,60 @@ export class CharacterModel {
     }
     for (const tag of tints.keys()) tag.dispose();
 
+    this.setKit(DEFAULT_KIT);
     this.update(0, { speed: 0, crouch: 0, pitch: 0, grounded: true, aiming: false, dead: 0 });
+  }
+
+  /**
+   * Dress the soldier in an agent kit (headgear, back gear, shoulders). Gear is
+   * merged into one plain + one glowing mesh per joint, like the body.
+   */
+  setKit(kit: CharacterKit): void {
+    const key = `${kit.head}|${kit.back}|${kit.shoulders}|${kit.glow ?? ''}`;
+    if (key === this.kitKey) return;
+    this.kitKey = key;
+    for (const m of this.gear) { m.removeFromParent(); m.geometry.dispose(); }
+    this.gear = [];
+    const glow = kit.glow ?? this.palette.accent;
+    this.glowMat.color.set(glow);
+    this.glowMat.emissive.set(glow);
+    this.baseEmissive[this.glowIndex].set(glow);
+    const P = this.palette;
+    const pieces = new Map<THREE.Object3D, { plain: THREE.BufferGeometry[]; glow: THREE.BufferGeometry[] }>();
+    const put = (parent: THREE.Object3D, geo: THREE.BufferGeometry, color: string | null, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): void => {
+      const g = geo.index ? geo.toNonIndexed() : geo.clone();
+      if (g.getAttribute('uv')) g.deleteAttribute('uv');
+      if (rx || ry || rz) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
+      g.translate(x, y, z);
+      let e = pieces.get(parent);
+      if (!e) { e = { plain: [], glow: [] }; pieces.set(parent, e); }
+      if (color === null) { e.glow.push(g); return; }
+      const c = new THREE.Color(color), n = g.getAttribute('position').count, col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      e.plain.push(g);
+    };
+    const B = (parent: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number, color: string | null, rx = 0, ry = 0, rz = 0): void =>
+      put(parent, boxGeo(w, h, d), color, x, y, z, rx, ry, rz);
+    const R = (parent: THREE.Object3D, w: number, h: number, d: number, r: number, x: number, y: number, z: number, color: string | null): void =>
+      put(parent, roundedBoxGeo(w, h, d, r), color, x, y, z);
+    buildKit(kit, this.neck, this.spine, P, B, R);
+    for (const [parent, e] of pieces) {
+      for (const [list, mat] of [[e.plain, this.bodyMat], [e.glow, this.glowMat]] as const) {
+        if (!list.length) continue;
+        const merged = mergeGeometries(list, false);
+        for (const g of list) g.dispose();
+        if (!merged) continue;
+        merged.computeBoundingSphere();
+        const mesh = new THREE.Mesh(merged, mat);
+        mesh.name = 'gear';
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        parent.add(mesh);
+        this.gear.push(mesh);
+      }
+    }
+    this.applyHighlight();
   }
 
   /** Hold a third-person weapon in the right hand (null = empty hands). */
@@ -405,6 +612,11 @@ export class CharacterModel {
     if (!mz) return null;
     mz.updateWorldMatrix(true, false);
     return mz.getWorldPosition(out);
+  }
+
+  /** Rig joints (read-only use: tests map mesh parts to body zones). */
+  get joints(): { hips: THREE.Group; spine: THREE.Group; neck: THREE.Group; holder: THREE.Group; legL: THREE.Object3D; legR: THREE.Object3D; armL: THREE.Object3D; armR: THREE.Object3D } {
+    return { hips: this.hips, spine: this.spine, neck: this.neck, holder: this.holder, legL: this.legL.hip, legR: this.legR.hip, armL: this.armL.shoulder, armR: this.armR.shoulder };
   }
 
   /** Brief recoil kick; decays in update(). */
@@ -485,7 +697,15 @@ export class CharacterModel {
     const hipY = THREE.MathUtils.lerp(HIP_Y - 0.035 * w, CROUCH_HIP_Y, crouch) - bob * (1 - crouch * 0.5);
     const hipZ = CROUCH_HIP_Z * crouch;
     this.hips.position.set(0, hipY, hipZ);
-    this.hips.rotation.y = Math.sin(this.phase) * 0.08 * w;
+    // Strafe / backpedal: the pelvis turns toward the movement direction (the
+    // spine counter-turns, so the chest and gun keep facing forward) and the
+    // stride runs backwards when moving away from the facing.
+    const md = wrapAngle(s.moveDir ?? 0);
+    const back = Math.abs(md) > Math.PI / 2 + 0.15;
+    const legYawTarget = THREE.MathUtils.clamp(back ? wrapAngle(md - Math.PI) : md, -MAX_LEG_YAW, MAX_LEG_YAW);
+    this.legYaw = damp(this.legYaw, legYawTarget * Math.min(1, w * 2), 10, dt);
+    this.strideDir = damp(this.strideDir, back ? -1 : 1, 12, dt);
+    this.hips.rotation.y = this.legYaw + Math.sin(this.phase) * 0.08 * w;
     const lean = CROUCH_LEAN * crouch + 0.06 * w + this.air * 0.05;
     const twist = -TWIST * this.hold - this.hips.rotation.y;
     this.spine.rotation.set(-lean, twist, 0);
@@ -493,7 +713,7 @@ export class CharacterModel {
     // --- legs (planar IK in hips frame) ---
     const sinP = Math.sin(this.phase);
     const cosP = Math.cos(this.phase);
-    const amp = 0.24 * (1 - 0.3 * crouch) * w;
+    const amp = 0.24 * (1 - 0.3 * crouch) * w * this.strideDir;
     const lift = 0.13 * w;
     // left
     let tz = -amp * sinP + crouch * -0.16 + this.air * -0.12 - hipZ;
@@ -506,8 +726,11 @@ export class CharacterModel {
 
     // --- head & aim ---
     const pitch = THREE.MathUtils.clamp(s.pitch, -1.3, 1.3);
-    this.neck.rotation.set(lean + THREE.MathUtils.clamp(pitch, -0.9, 0.9) * 0.7, -twist * 0.85, 0);
-    this.aimPivot.rotation.set(lean + pitch + this.kick * 0.14, -twist, 0);
+    // Head and gun counter the weapon-hold twist only, so they stay on the aim
+    // whatever the legs do (strafe turn, walk sway).
+    const counter = -(twist + this.hips.rotation.y);
+    this.neck.rotation.set(lean + THREE.MathUtils.clamp(pitch, -0.9, 0.9) * 0.7, counter * 0.85, 0);
+    this.aimPivot.rotation.set(lean + pitch + this.kick * 0.14, counter, 0);
     this.holder.position.set(
       HOLD_OFFSET.x - 0.04 * this.aim,
       HOLD_OFFSET.y + 0.05 * this.aim,
@@ -593,6 +816,8 @@ export class CharacterModel {
     for (const mt of this.mats) mt.dispose();
     this.mats.length = 0;
     for (const g of this.ownGeos) g.dispose();
+    for (const m of this.gear) m.geometry.dispose();
+    this.gear = [];
     this.ownGeos.length = 0;
     this.root.removeFromParent();
   }

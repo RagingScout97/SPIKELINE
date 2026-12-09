@@ -7,11 +7,13 @@ import type { Combatant } from './Combatant';
 import type { CharacterAnimState, CharacterPalette } from './ModelTypes';
 import { horizontalSpeed } from '../player/Movement';
 import { labelSprite } from '../map/MapBuilder';
+import { kitFor } from '../data/characterKits';
 
 export class CharacterView {
   readonly model: CharacterModel;
   private anim: CharacterAnimState = { speed: 0, crouch: 0, pitch: 0, grounded: true, aiming: false, dead: 0 };
   private weaponId = '';
+  private agentId: string | null = null;
   private tag: THREE.Sprite | null = null;
 
   constructor(readonly combatant: Combatant, palette: CharacterPalette, scene: THREE.Scene) {
@@ -37,11 +39,15 @@ export class CharacterView {
     const w = c.weapon;
     const id = w?.def.id ?? '';
     if (id !== this.weaponId) { this.weaponId = id; this.model.setWeapon(w ? w.def.category : null); }
+    if (c.agentId !== this.agentId) { this.agentId = c.agentId; this.model.setKit(kitFor(c.agentId)); }
     const p = c.pos;
     this.model.root.position.set(p.x, p.y, p.z);
     this.model.root.rotation.y = c.yaw;
     const a = this.anim;
     a.speed = horizontalSpeed(c.mover);
+    // Heading of the velocity relative to the facing (same angle convention as yaw).
+    const v = c.mover.body.vel;
+    a.moveDir = a.speed > 0.2 ? Math.atan2(-v.x, -v.z) - c.yaw : 0;
     a.crouch = c.mover.crouch;
     a.pitch = c.pitch;
     a.grounded = c.mover.body.grounded;

@@ -27,6 +27,11 @@ export interface CharacterAnimState {
   aiming: boolean;
   /** 0 = alive, 1 = fully toppled over (death). */
   dead: number;
+  /**
+   * Movement direction relative to the facing (rad): 0 = forward, +π/2 = left,
+   * −π/2 = right, ±π = backwards. Drives strafe / backpedal legs (default 0).
+   */
+  moveDir?: number;
 }
 
 export type WeaponModelKind = WeaponCategory;

@@ -177,4 +177,22 @@ describe('ability walls in bot paths', () => {
     world.removeBox(wall);
     expect(crosses(nav.findPath(from, to, true))).toBe(false);
   });
+
+  it('a wall dropped right beside the bot still leaves it a way out (Lanternyard barrier pocket)', () => {
+    // Regression: an Aegis barrier ~0.5 m north of the bot's nearest node put that node
+    // inside the wall's clearance margin, every link out of it looked blocked, the bot
+    // was judged walled in and kept walking into the barrier for its whole life.
+    const map = SMALL_MAPS.find(m => m.def.name === 'Lanternyard')!.def;
+    const world = worldFromBlocks(map.blocks, map.ramps);
+    const nav = new BotNavigation(map, world);
+    // The barrier's segments exactly as they stood in the failing match (x0, x1, z0, z1).
+    const segs = [[10.4, 11.5, -14.3, -13.7], [9.8, 10.9, -14.4, -13.8], [9.1, 10.3, -14.5, -13.9], [8.5, 9.6, -14.6, -14.0],
+      [7.9, 9.0, -14.7, -14.1], [7.3, 8.4, -14.8, -14.2], [6.7, 7.8, -14.9, -14.3], [6.0, 7.2, -15.0, -14.4]];
+    for (const [x0, x1, z0, z1] of segs) world.addBox({ x: x0, y: 0, z: z0 }, { x: x1, y: 2.6, z: z1 }, undefined, 'ability:barrierWall', {});
+    const bot = { x: 8.7, y: 0, z: -15 }, goal = { x: -4.4, y: 0, z: -9.7 };
+    const crosses = (path: { x: number; y: number; z: number }[]) => path.some((p, i) => i > 0 && nav.linkBlockedByDynamic(path[i - 1], p));
+    const around = nav.findPath(bot, goal, true);
+    expect(around.length).toBeGreaterThan(2);
+    expect(crosses(around)).toBe(false);
+  });
 });

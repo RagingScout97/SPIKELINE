@@ -1,9 +1,9 @@
 /** Shared helpers for ability behaviours. */
-import type { Combatant } from '../../entities/Combatant';
+import { hitPose, type Combatant } from '../../entities/Combatant';
 import type { V3 } from '../../utils/math';
 import type { AbilitySystem } from '../AbilitySystem';
 import { MASK, segmentBoxDist2 } from '../../physics/CollisionWorld';
-import { HITBOXES, MOVEMENT } from '../../data/movement';
+import { worldAabbs } from '../../entities/hitboxes';
 
 export const DEG = Math.PI / 180;
 
@@ -54,17 +54,13 @@ export function beamHits(sys: AbilitySystem, origin: V3, dir: V3, length: number
   const r2 = radius * radius;
   for (const c of sys.combatants()) {
     if (!c.alive || c.squad === opts.squad) continue;
-    const p = c.mover.body.pos;
-    const k = c.mover.body.height / MOVEMENT.standHeight;
     let best = Infinity;
-    for (const zone of ['head', 'body', 'legs'] as const) {
-      const hb = HITBOXES[zone];
-      const minX = p.x - hb.half, maxX = p.x + hb.half, minZ = p.z - hb.half, maxZ = p.z + hb.half;
-      const minY = p.y + hb.minY * k, maxY = p.y + hb.maxY * k;
+    for (const b of worldAabbs(hitPose(c))) {
+      const { minX, minY, minZ, maxX, maxY, maxZ } = b;
       // Flat ends: the box's extent along the beam axis must overlap [0, len].
       const cx = (minX + maxX) / 2 - origin.x, cy = (minY + maxY) / 2 - origin.y, cz = (minZ + maxZ) / 2 - origin.z;
       const mid = cx * dir.x + cy * dir.y + cz * dir.z;
-      const ext = Math.abs(dir.x) * hb.half + Math.abs(dir.y) * (maxY - minY) / 2 + Math.abs(dir.z) * hb.half;
+      const ext = Math.abs(dir.x) * (maxX - minX) / 2 + Math.abs(dir.y) * (maxY - minY) / 2 + Math.abs(dir.z) * (maxZ - minZ) / 2;
       if (mid + ext < 0 || mid - ext > len) continue;
       const h = segmentBoxDist2(origin, dir, len, minX, minY, minZ, maxX, maxY, maxZ);
       if (h.dist2 <= r2 && h.t < best) best = h.t;

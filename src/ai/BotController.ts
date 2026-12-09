@@ -144,6 +144,9 @@ export class BotController {
   private readonly stuckAnchor = v();
   private stuckLeft = 0;
   private stuckLevel = 0;
+  /** Waypoint index and distance to it at the last stuck check (progress measure). */
+  private stuckWpIdx = -1;
+  private stuckWpDist = -1;
   private unstickLeft = 0;
   private unstickX = 0;
   private unstickZ = 0;
@@ -861,7 +864,16 @@ export class BotController {
     this.stuckLeft = BOTS.stuckWindow;
     const moved = Math.hypot(p.x - this.stuckAnchor.x, p.z - this.stuckAnchor.z);
     this.stuckAnchor.x = p.x; this.stuckAnchor.y = p.y; this.stuckAnchor.z = p.z;
-    if (moved >= BOTS.stuckMinMove || Math.hypot(this.mx, this.mz) < 0.3) { this.stuckLevel = 0; return; }
+    // Progress = getting closer to the current waypoint (or reaching it). Raw
+    // displacement is not enough: jumping and sidestepping back and forth against
+    // a wall moves the body every window without getting anywhere.
+    const wp = this.path[this.pathIdx];
+    const wpDist = wp ? Math.hypot(wp.x - p.x, wp.z - p.z) : -1;
+    const progressed = wp && this.pathIdx === this.stuckWpIdx && this.stuckWpDist >= 0
+      ? this.stuckWpDist - wpDist >= BOTS.stuckMinMove
+      : wp ? true : moved >= BOTS.stuckMinMove;
+    this.stuckWpIdx = this.pathIdx; this.stuckWpDist = wpDist;
+    if (progressed || Math.hypot(this.mx, this.mz) < 0.3) { this.stuckLevel = 0; return; }
     this.stuckLevel++;
     const rng = this.ctx.rng;
     if (this.stuckLevel % 3 === 1) {

@@ -41,9 +41,35 @@ export const MOVEMENT = {
 
 export type MovementConfig = typeof MOVEMENT;
 
-/** Character hitbox layout relative to the feet, for a standing body (scaled when crouched). */
+/** One hitbox in the character's local frame (feet centre origin, facing -Z, +X right). */
+export interface HitboxDef {
+  minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number;
+}
+
+/**
+ * Character hitboxes fitted to the CharacterModel mesh (see
+ * tests/unit/entities/hitboxes.test.ts, which ray-casts the mesh against them).
+ * Boxes turn with the character's yaw, and blend from `stand` to `crouch`
+ * with the crouch amount. `arms` are the forearms and hands holding a weapon
+ * in front of the chest; they count as body. Their forward reach depends on
+ * how the weapon is held.
+ */
 export const HITBOXES = {
-  head: { minY: 1.45, maxY: 1.8, half: 0.17 },
-  body: { minY: 0.92, maxY: 1.45, half: 0.27 },
-  legs: { minY: 0.0, maxY: 0.92, half: 0.22 },
+  stand: {
+    head: { minX: -0.185, maxX: 0.185, minY: 1.45, maxY: 1.82, minZ: -0.19, maxZ: 0.19 },
+    body: { minX: -0.36, maxX: 0.36, minY: 0.92, maxY: 1.45, minZ: -0.22, maxZ: 0.26 },
+    legs: { minX: -0.21, maxX: 0.21, minY: 0.0, maxY: 0.92, minZ: -0.18, maxZ: 0.12 },
+    arms: { minX: -0.2, maxX: 0.3, minY: 1.0, maxY: 1.4, minZ: -0.22, maxZ: -0.22 },
+  },
+  crouch: {
+    head: { minX: -0.185, maxX: 0.185, minY: 0.91, maxY: 1.28, minZ: -0.24, maxZ: 0.14 },
+    body: { minX: -0.36, maxX: 0.36, minY: 0.42, maxY: 0.91, minZ: -0.3, maxZ: 0.34 },
+    legs: { minX: -0.21, maxX: 0.21, minY: 0.0, maxY: 0.52, minZ: -0.42, maxZ: 0.32 },
+    arms: { minX: -0.2, maxX: 0.3, minY: 0.45, maxY: 0.86, minZ: -0.3, maxZ: -0.3 },
+  },
+  /** How far forward (local -Z, m) the arms box reaches per way of holding. */
+  armsReach: { twoHanded: 0.45, pistol: 0.1, oneHanded: 0.1, none: 0 },
 } as const;
+
+/** Way a weapon is held, for the arms hitbox. */
+export type HoldKind = keyof typeof HITBOXES.armsReach;
