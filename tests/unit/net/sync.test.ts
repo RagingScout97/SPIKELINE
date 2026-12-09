@@ -101,6 +101,25 @@ describe('host hit validation', () => {
     expect(none(world(), claim({ victimId: 3 }))).toBe(0); // teammate
     expect(none(world(), claim({ dist: 4 }))).toBe(0); // point not at the claimed distance
   });
+  it('checks the claimed zone against the posed hitboxes: no free headshots', () => {
+    // Chest-height point claimed as a headshot: accepted, but as a body shot.
+    const chest = validateShot(claim({ point: { x: 0, y: 1.2, z: -10 } }), world());
+    expect(chest.ok && chest.hits[0].zone).toBe('body');
+    expect(chest.ok && chest.hits[0].damage).toBe(rifle.damage);
+    // Crouched victim: standing head height is empty air; the crouched head counts.
+    const crouched = (): HitCheckWorld => {
+      const h = new PoseHistory();
+      h.record(9.8, { x: 0, y: 0, z: -10 }, 0, 1, 'twoHanded');
+      return world({ victim: (id) => (id === 2 ? { alive: true, hostile: true, history: h } : null) });
+    };
+    const air = validateShot(claim({ point: { x: 0, y: 1.7, z: -10 } }), crouched());
+    expect(air.ok && air.hits.length).toBe(0);
+    const low = validateShot(claim({ point: { x: 0, y: 1.1, z: -10 } }), crouched());
+    expect(low.ok && low.hits[0].zone).toBe('head');
+    // A point beside the body (0.8 m off its side) is a miss.
+    const side = validateShot(claim({ point: { x: 0.8, y: 1.2, z: -10 }, dist: Math.hypot(0.8, 0.4, 10) }), world());
+    expect(side.ok && side.hits.length).toBe(0);
+  });
   it('the claimed damage is only an upper bound', () => {
     const v = validateShot(claim({ damage: 10 }), world());
     expect(v.ok && v.hits[0].damage).toBe(10);

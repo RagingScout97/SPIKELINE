@@ -1536,7 +1536,7 @@ export class Game {
     }
     if (this.netHost || this.netClient) {
       base.online = {
-        host: !!this.netHost, peers: this.netLink?.peers().length ?? 0, rejected: this.netHost?.rejected ?? 0,
+        host: !!this.netHost, peers: this.netLink?.peers().length ?? 0, rejected: this.netHost?.rejected ?? 0, moveRejects: this.netHost?.moveRejects ?? 0, lastMoveReject: this.netHost?.lastMoveReject ?? "",
         synced: this.netClient?.synced ?? true, seq: this.netClient?.lastSeq ?? 0, connected: this.netClient?.connected ?? true,
       };
       base.players = this.combatants.map(c => ({ id: c.id, name: c.name, team: c.team, alive: c.alive, hp: c.health.hp, pos: { ...c.pos }, me: c === this.player }));

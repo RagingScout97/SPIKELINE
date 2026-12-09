@@ -13,7 +13,7 @@ type Player = { id: number; name: string; team: string; alive: boolean; hp: numb
 type S = {
   mode: string; alive: boolean; team: string;
   round?: { phase: string; round: number };
-  online?: { host: boolean; peers: number; rejected: number; synced: boolean; seq: number; connected: boolean };
+  online?: { host: boolean; peers: number; rejected: number; moveRejects: number; lastMoveReject: string; synced: boolean; seq: number; connected: boolean };
   players?: Player[];
   session?: { host: boolean; code: string; players: { name: string; side: string; pid: number }[] };
 };
@@ -140,6 +140,14 @@ test('5v5 online room: host + client see each other, movement and a kill sync @o
   expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(1.5);
   const mine = gs.players!.find(p => p.me)!.pos;
   expect(Math.hypot(after.x - mine.x, after.z - mine.z)).toBeLessThan(1);
+  // Honest movement passes the host's movement validation (speed / walls / climb).
+  expect(hs.online!.moveRejects).toBe(0);
+  // Agent kits reach the other side: the client sees the host player as Phantom.
+  const hostAgent = await guest.evaluate(() => {
+    const g = (window as unknown as Dbg).gameDebug.game as unknown as { combatants: { name: string; agentId: string }[] };
+    return g.combatants.find(c => c.name === 'Alpha')!.agentId;
+  });
+  expect(hostAgent).toBe('phantom');
 
   // The host puts both players in the open, 7 m apart (Bravo is teleported by the host).
   await host.evaluate(() => {

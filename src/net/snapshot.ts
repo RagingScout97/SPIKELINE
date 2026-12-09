@@ -3,15 +3,17 @@
  * packed into a flat number array for the wire (~20 Hz).
  *
  * Record layout (CHAR_FIELDS numbers per character):
- *   id, x, y, z, vx, vy, vz, yaw, pitch, crouch, flags, hp, armor, weapon, tp, team
+ *   id, x, y, z, vx, vy, vz, yaw, pitch, crouch, flags, hp, armor, weapon, tp, team, agent
  * flags: 1 grounded · 2 ads · 4 interact. weapon: index into WEAPON_IDS (-1 none).
+ * agent: index into AGENTS (-1 none) — remote players wear their agent's kit.
  * tp: teleport counter — bumps when the host places the character (spawn,
  * round start, correction); a client snaps instead of interpolating.
  */
 import { WEAPONS } from '../data/weapons';
 import type { TeamId } from '../data/teams';
+import { AGENTS } from '../data/agents';
 
-export const CHAR_FIELDS = 16;
+export const CHAR_FIELDS = 17;
 export const WEAPON_IDS: readonly string[] = Object.keys(WEAPONS);
 
 export interface CharState {
@@ -24,6 +26,8 @@ export interface CharState {
   weapon: string | null;
   tp: number;
   team: TeamId;
+  /** Agent id ('' = none). */
+  agent: string;
 }
 
 export interface Snapshot {
@@ -40,7 +44,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
 export function blankChar(id = 0): CharState {
-  return { id, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, crouch: 0, grounded: true, ads: false, interact: false, hp: 100, armor: 0, weapon: null, tp: 0, team: 'attackers' };
+  return { id, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, crouch: 0, grounded: true, ads: false, interact: false, hp: 100, armor: 0, weapon: null, tp: 0, team: 'attackers', agent: '' };
 }
 
 export function encodeChars(chars: readonly CharState[]): number[] {
@@ -48,7 +52,7 @@ export function encodeChars(chars: readonly CharState[]): number[] {
   for (const c of chars) {
     out.push(c.id, r2(c.x), r2(c.y), r2(c.z), r2(c.vx), r2(c.vy), r2(c.vz), r3(c.yaw), r3(c.pitch), r2(c.crouch),
       (c.grounded ? 1 : 0) | (c.ads ? 2 : 0) | (c.interact ? 4 : 0),
-      Math.round(c.hp), Math.round(c.armor), c.weapon ? WEAPON_IDS.indexOf(c.weapon) : -1, c.tp, c.team === 'defenders' ? 1 : 0);
+      Math.round(c.hp), Math.round(c.armor), c.weapon ? WEAPON_IDS.indexOf(c.weapon) : -1, c.tp, c.team === 'defenders' ? 1 : 0, AGENTS.findIndex(a => a.id === c.agent));
   }
   return out;
 }
@@ -68,6 +72,7 @@ export function decodeChars(raw: unknown): CharState[] | null {
       hp: Math.max(0, a[i + 11]), armor: Math.max(0, a[i + 12]),
       weapon: w >= 0 && w < WEAPON_IDS.length ? WEAPON_IDS[w] : null,
       tp: a[i + 14], team: a[i + 15] === 1 ? 'defenders' : 'attackers',
+      agent: AGENTS[a[i + 16]]?.id ?? '',
     });
   }
   return out;

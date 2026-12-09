@@ -36,6 +36,8 @@ import type { GameLink } from './NetSession';
 import { blankChar, decodeSnapshot, encodeSnapshot, type CharState } from './snapshot';
 import { ClockSync, Interpolator } from './interp';
 import { PoseHistory, validateShot, type ShotClaim } from './hitcheck';
+import { MoveBudget } from './movecheck';
+import { crouchFromHeight, holdOf } from '../entities/hitboxes';
 import type { V3 } from '../utils/math';
 
 export const SNAPSHOT_RATE = 20;
@@ -102,6 +104,7 @@ export function charStateOf(c: Combatant, tp: number, out: CharState = blankChar
   out.yaw = c.yaw; out.pitch = c.pitch; out.crouch = c.mover.crouch;
   out.grounded = b.grounded; out.ads = c.ads; out.interact = c.interact;
   out.hp = c.health.hp; out.armor = c.health.armor; out.weapon = c.weapon?.def.id ?? null; out.tp = tp; out.team = c.team;
+  out.agent = c.agentId;
   return out;
 }
 
@@ -117,7 +120,7 @@ function holdWeapon(c: Combatant, weaponId: string | null): void {
 
 // ===================================================================== host
 
-interface RemoteHuman { pid: number; c: Combatant; lastShot: number; lastPose: number; stepDist: number; seen: boolean }
+interface RemoteHuman { pid: number; c: Combatant; lastShot: number; lastPose: number; stepDist: number; seen: boolean; budget: MoveBudget }
 
 export class NetHost {
   time = 0;
@@ -135,6 +138,9 @@ export class NetHost {
   private origActivate: AbilitySystem['activate'] | null = null;
   /** A remote player left (name before the bot took over). */
   onLeft: ((c: Combatant, name: string) => void) | null = null;
+  /** Pose reports rejected by movement validation, and the last reason (debug / tests). */
+  moveRejects = 0;
+  lastMoveReject = '';
   /** Shots rejected by validation (debug / tests). */
   rejected = 0;
   lastReject = '';
@@ -144,7 +150,7 @@ export class NetHost {
     for (const [pid, id] of pidToId) {
       const c = d.combatants().find(x => x.id === id);
       if (!c || pid === d.link.localPid) continue;
-      const r: RemoteHuman = { pid, c, lastShot: -99, lastPose: 0, stepDist: 0, seen: false };
+      const r: RemoteHuman = { pid, c, lastShot: -99, lastPose: 0, stepDist: 0, seen: false, budget: new MoveBudget() };
       this.remotes.set(c.id, r); this.byPid.set(pid, r);
     }
     d.link.onMessage = (from, msg) => this.inbox.push({ from, msg });
@@ -170,7 +176,10 @@ export class NetHost {
     }
   }
 
-  teleported(id: number): void { this.tp.set(id, (this.tp.get(id) ?? 0) + 1); }
+  teleported(id: number): void {
+    this.tp.set(id, (this.tp.get(id) ?? 0) + 1);
+    this.remotes.get(id)?.budget.reset();
+  }
 
   /** Applies client input (poses, shots, casts, actions). Call before the simulation step. */
   beforeSim(dt: number): void {
@@ -181,7 +190,7 @@ export class NetHost {
 
   /** Records history and sends snapshots / events. Call after the simulation step. */
   afterSim(dt: number): void {
-    for (const c of this.d.combatants()) if (c.alive) this.history.get(c.id)?.record(this.time, c.pos);
+    for (const c of this.d.combatants()) if (c.alive) this.history.get(c.id)?.record(this.time, c.pos, c.yaw, crouchFromHeight(c.mover.body.height), holdOf(c.weapon?.def.category));
     if (this.events.length) {
       const g = this.d.mode.writeState(this.events.some(e => e[0] === 'round'));
       const all = this.events.splice(0);
@@ -212,11 +221,15 @@ export class NetHost {
         if (!vec(m.p) || !vec(m.v) || !num(m.y) || !num(m.pi) || !num(m.c) || !num(m.f) || !num(m.s)) return;
         if (!c.alive || m.s < (this.tp.get(c.id) ?? 0)) return; // stale: sent before a teleport
         const b = c.mover.body;
-        const elapsed = Math.max(0.05, this.time - r.lastPose);
-        const moved = Math.hypot(m.p[0] - b.pos.x, m.p[2] - b.pos.z);
+        const elapsed = Math.max(0, this.time - r.lastPose); // real gap: bunched packets get ~0
         r.lastPose = this.time;
-        // Movement sanity: far faster than anyone can run (dashes included) → put them back.
-        if (r.seen && moved > 2 + MOVEMENT.runSpeed * 3 * elapsed) { this.teleported(c.id); return; }
+        // Movement validation (speed budget, walls, rise): implausible → put them back.
+        if (r.seen) {
+          const next = { x: m.p[0], y: m.p[1], z: m.p[2] };
+          const verdict = r.budget.check(b.pos, next, elapsed, c.status.speedMult(),
+            (a, q) => this.d.world.lineClear(a, q, MASK.MOVE));
+          if (verdict !== 'ok') { this.moveRejects++; this.lastMoveReject = verdict; this.teleported(c.id); return; }
+        }
         r.seen = true;
         b.pos.x = m.p[0]; b.pos.y = m.p[1]; b.pos.z = m.p[2];
         b.vel.x = m.v[0]; b.vel.y = m.v[1]; b.vel.z = m.v[2];
@@ -448,6 +461,7 @@ export class NetClient {
     const tpChanged = (this.tpSeen.get(c.id) ?? -1) !== s.tp;
     this.tpSeen.set(c.id, s.tp);
     c.team = s.team;
+    if (s.agent && c !== this.d.local) c.agentId = s.agent;
     if (c === this.d.local) {
       // Own player: predicted locally; the host only decides health and placement.
       const wasAlive = c.alive;

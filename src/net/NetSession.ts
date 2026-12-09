@@ -24,7 +24,7 @@ import { balanceTeams, buildRoster, hasRoom, qmSlotId, QM_SLOTS, roomId, type Lo
 import { cleanName } from './protocol';
 import { AGENTS, agentById } from '../data/agents';
 
-export const NET_VERSION = 2;
+export const NET_VERSION = 3;
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const ROOM_CODE_LENGTH = 5;
 const HELLO_TIMEOUT = 15000;
