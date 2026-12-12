@@ -519,12 +519,14 @@ function rifle(b: Builder): THREE.Group {
   b.box(0.012, 0.01, 0.014, -0.026, 0.115, 0.098, accent); // latch
   b.end();
   // Free-float handguard: M-LOK slots, top rail, end cap, glow strip.
-  b.ch(0.07, 0.072, 0.26, 0, 0.068, -0.42, mid);
-  slots(b, 0.072, 0.066, -0.33, 4, 0.055, frame);
+  b.ch(0.074, 0.08, 0.26, 0, 0.066, -0.42, body);
+  b.wedge(0.072, 0.07, 0.05, 0.028, 0, 0.062, -0.575, body); // sloped nose
+  b.ch(0.078, 0.046, 0.2, 0, 0.07, -0.41, accent, 0, 0, 0.004); // side armour plates (two-tone)
+  b.box(0.08, 0.006, 0.2, 0, 0.094, -0.41, frame); // plate edge
+  slots(b, 0.08, 0.066, -0.34, 3, 0.06, frame);
   b.box(0.046, 0.012, 0.24, 0, 0.108, -0.42, frame);
   railTeeth(b, 0.114, -0.31, -0.53, 0.05, frame);
   b.box(0.0715, 0.004, 0.2, 0, 0.044, -0.42, glow);
-  b.ch(0.074, 0.076, 0.014, 0, 0.068, -0.554, accent);
   b.box(0.03, 0.01, 0.2, 0, 0.03, -0.43, frame); // bottom rail
   // Gas block, folded front sight, barrel, brake.
   b.box(0.024, 0.026, 0.026, 0, 0.074, -0.575, body);
@@ -536,19 +538,20 @@ function rifle(b: Builder): THREE.Group {
   b.box(0.032, 0.008, 0.04, 0, -0.03, -0.364, accent, 0.18);
   // Curved magazine.
   b.part('mag', 0, -0.015, -0.155);
-  b.ch(0.046, 0.09, 0.072, 0, -0.05, -0.158, frame, 0.12);
-  b.ch(0.046, 0.08, 0.072, 0, -0.125, -0.178, frame, 0.3);
+  b.ch(0.046, 0.09, 0.072, 0, -0.05, -0.158, body, 0.12);
+  b.ch(0.046, 0.08, 0.072, 0, -0.125, -0.178, body, 0.3);
   b.ch(0.052, 0.016, 0.08, 0, -0.168, -0.194, accent, 0.3); // base plate
-  for (let i = 0; i < 3; i++) b.box(0.048, 0.004, 0.058, 0, -0.04 - i * 0.03, -0.158 - i * 0.006, body, 0.15); // ribs
+  for (let i = 0; i < 3; i++) b.box(0.048, 0.004, 0.058, 0, -0.04 - i * 0.03, -0.158 - i * 0.006, frame, 0.15); // ribs
   b.box(0.047, 0.026, 0.006, 0, -0.06, -0.12, glow, 0.12); // round-count window
   b.end();
   grip(b, frame, 0.045, 0.11, 0.058, -0.3, body);
   trigger(b, body, -0.055, 0.005, steel);
   // Buffer tube + adjustable stock.
   b.cylZ(0.017, 0.12, 0, 0.08, 0.09, frame, 8);
-  b.ch(0.052, 0.078, 0.16, 0, 0.064, 0.205, mid);
+  b.ch(0.056, 0.09, 0.17, 0, 0.06, 0.205, body);
+  b.wedge(0.056, 0.05, 0.05, 0.03, 0, 0.098, 0.135, body); // swept top edge
   b.box(0.054, 0.008, 0.12, 0, 0.05, 0.2, accent);
-  b.ch(0.04, 0.028, 0.11, 0, 0.114, 0.2, frame); // cheek riser
+  b.ch(0.04, 0.028, 0.11, 0, 0.114, 0.2, accent); // cheek riser (two-tone)
   b.wedge(0.05, 0.04, 0.06, 0.02, 0, 0.012, 0.25, mid); // heel
   b.ch(0.058, 0.12, 0.026, 0, 0.048, 0.292, rubber); // butt pad
   b.box(0.008, 0.024, 0.008, 0.029, 0.1, 0.25, steel); // QD sling loop
