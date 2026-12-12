@@ -33,6 +33,8 @@ export class Combatant {
   agentId = '';
   /** Agent skin id (src/data/agentSkins.ts); '' or another agent's skin = a bot's random / the default. */
   skinId = '';
+  /** Weapon id → weapon skin id this player picked (remote players; shown on their gun). */
+  weaponSkins: Record<string, string> | null = null;
   kills = 0;
   deaths = 0;
   /** Seconds since death (for animation/respawn). */

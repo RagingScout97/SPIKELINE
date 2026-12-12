@@ -37,6 +37,7 @@ import { ShootingSystem } from '../weapons/ShootingSystem';
 import { WeaponInstance, computeSpread } from '../weapons/WeaponLogic';
 import { ViewModel } from '../weapons/ViewModel';
 import { weaponSkinChoice } from '../gameplay/WeaponSkinChoice';
+import { SKINNABLE_WEAPONS } from '../data/weaponSkins';
 import { Effects } from '../effects/Effects';
 import { SpikeView } from '../effects/SpikeView';
 import { GameHUD, type HudSnapshot } from '../ui/GameHUD';
@@ -1443,7 +1444,7 @@ export class Game {
       return;
     }
     const backend: NetBackend = params.get('net') === 'loopback' ? new RelayBackend() : new PeerBackend();
-    const opts = { name: cleanName(name), agent: this.agentId, skin: this.skins.get(this.agentId, this.progress.level), team: cfg.online?.team ?? 'auto', backend };
+    const opts = { name: cleanName(name), agent: this.agentId, skin: this.skins.get(this.agentId, this.progress.level), wskins: this.myWeaponSkins(), team: cfg.online?.team ?? 'auto', backend };
     const s = role === 'join' ? NetSession.join(cfg.online?.code ?? '', opts) : role === 'quick' ? NetSession.quickMatch(cfg, opts) : NetSession.host(cfg, opts);
     this.session = s;
     // The menu's lobby screens (ui/LobbyView.ts) show the room / search.
@@ -1533,7 +1534,7 @@ export class Game {
         `Online · ${info.mode === 'tdm' ? `first team to ${r.killLimit} kills` : `first to ${r.killLimit} kills`} · ${this.keyName('buy')}: change weapon`, '#ffd166', 3);
     }
     // Other humans wear the skin they picked (CharacterView keeps it only if it fits their agent).
-    info.roster.forEach((r, i) => { if (r.pid >= 0 && players[i] && players[i] !== local && r.skin) players[i].skinId = r.skin; });
+    info.roster.forEach((r, i) => { if (r.pid >= 0 && players[i] && players[i] !== local) { if (r.skin) players[i].skinId = r.skin; players[i].weaponSkins = r.wskins ?? null; } });
     const deps = { link: info.link, bus: this.bus, world: this.world, shooting: this.shooting, abilities, combatants: () => players, local, mode };
     this.netLink = info.link;
     if (info.isHost) {
@@ -1583,7 +1584,7 @@ export class Game {
     local.health.reset(DUEL.armor);
     this.sandboxAbilities = new AbilitySystem(this.world, this.bus, this.rng, this.shooting, () => this.combatants, []);
     this.duel = new DuelController({
-      bus: this.bus, shooting: this.shooting, abilities: this.sandboxAbilities, local, remote, link, map: this.mapDef, name, agentId: this.agentId, skinId: this.skins.get(this.agentId, this.progress.level),
+      bus: this.bus, shooting: this.shooting, abilities: this.sandboxAbilities, local, remote, link, map: this.mapDef, name, agentId: this.agentId, skinId: this.skins.get(this.agentId, this.progress.level), weaponSkins: this.myWeaponSkins(),
     });
     this.duel.onEvent = (e) => this.onDuelEvent(e);
     this.matchHud.setVisible(false);
@@ -1706,6 +1707,12 @@ export class Game {
       && !this.lobby.isOpen && this.match?.phase !== 'matchEnd' && this.dm?.phase !== 'matchEnd';
     this.unlockedFor = free ? this.unlockedFor + dt : 0;
     if (this.unlockedFor > GAME.lockGraceSeconds) { this.unlockedFor = 0; this.pause(); }
+  }
+
+  /** The weapon skins this player has equipped (unlocked ones only), for other players to see. */
+  private myWeaponSkins(): Record<string, string> {
+    const c = weaponSkinChoice();
+    return Object.fromEntries(SKINNABLE_WEAPONS.map(w => [w, c.effectiveId(w, this.progress.level)]));
   }
 
   handleCanvasClick(): void {

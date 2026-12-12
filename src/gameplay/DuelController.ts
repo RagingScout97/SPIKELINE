@@ -14,6 +14,7 @@
  * Usage (per frame, after the local player has moved):
  *   duel.update(dt);
  */
+import { sanitizeWeaponSkins } from '../data/weaponSkins';
 import type { EventBus } from '../core/EventBus';
 import type { GameEvents } from '../core/events';
 import type { Combatant } from '../entities/Combatant';
@@ -54,6 +55,8 @@ export interface DuelDeps {
   agentId: string;
   /** Local agent skin id, shown to the opponent. */
   skinId?: string;
+  /** Local weapon skins (weapon id → skin id), shown to the opponent. */
+  weaponSkins?: Record<string, string> | null;
 }
 
 export class DuelController {
@@ -112,7 +115,7 @@ export class DuelController {
       this.send({ t: 'd', k, w: e.weaponId, hs: e.headshot ? 1 : 0 });
       if (this.d.link.isHost) this.onDeath(true);
     }));
-    this.send({ t: 'hello', v: PROTOCOL_VERSION, name: deps.name, agent: deps.agentId, skin: deps.skinId ?? '' });
+    this.send({ t: 'hello', v: PROTOCOL_VERSION, name: deps.name, agent: deps.agentId, skin: deps.skinId ?? '', wskins: deps.weaponSkins ?? null });
     this.hideRemote();
   }
 
@@ -210,10 +213,11 @@ export class DuelController {
         remote.name = this.remoteName;
         abilities.setAgent(remote, this.remoteAgent);
         remote.skinId = typeof m.skin === 'string' ? m.skin.slice(0, 40) : ''; // the view keeps it only if it fits the agent
+        remote.weaponSkins = sanitizeWeaponSkins(m.wskins);
         if (!this.helloReceived) {
           this.helloReceived = true;
           // Our first hello may have gone out before the other side listened.
-          this.send({ t: 'hello', v: PROTOCOL_VERSION, name: this.d.name, agent: this.d.agentId, skin: this.d.skinId ?? '' });
+          this.send({ t: 'hello', v: PROTOCOL_VERSION, name: this.d.name, agent: this.d.agentId, skin: this.d.skinId ?? '', wskins: this.d.weaponSkins ?? null });
           this.onEvent?.({ kind: 'connected', name: this.remoteName, agent: this.remoteAgent });
           if (this.isHost) this.startMatch();
         }

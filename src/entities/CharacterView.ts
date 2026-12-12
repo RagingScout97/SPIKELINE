@@ -41,7 +41,7 @@ export class CharacterView {
     const c = this.combatant;
     if (this.tag) this.tag.visible = c.alive;
     const w = c.weapon;
-    const skin = w && this.weaponSkin ? this.weaponSkin(w.def.id) : undefined;
+    const skin = !w ? undefined : this.weaponSkin ? this.weaponSkin(w.def.id) : c.weaponSkins?.[w.def.id];
     const id = w ? `${w.def.id}:${skin ?? ''}` : '';
     if (id !== this.weaponId) { this.weaponId = id; this.model.setWeapon(w ? modelOf(w.def) : null, skin); }
     if (c.agentId !== this.agentId || c.skinId !== this.skinId) {

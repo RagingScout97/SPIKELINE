@@ -18,6 +18,8 @@ export interface LobbyPlayer {
   agent: string;
   /** Agent skin id ('' = the agent's default). */
   skin?: string;
+  /** Weapon id → weapon skin id (sanitised by the host). */
+  wskins?: Record<string, string> | null;
   team: TeamChoice;
   /** Side the player will start on (filled by balanceTeams). */
   side: TeamId;
@@ -34,6 +36,8 @@ export interface RosterSlot {
   agent: string;
   /** The player's agent skin ('' / absent for bots: they pick a random one). */
   skin?: string;
+  /** The player's weapon skins (absent for bots). */
+  wskins?: Record<string, string> | null;
 }
 
 const other = (t: TeamId): TeamId => (t === 'attackers' ? 'defenders' : 'attackers');
@@ -90,7 +94,7 @@ export function buildRoster(players: readonly LobbyPlayer[], mode: GameMode, age
   for (const side of sides) {
     const humans = players.filter(p => p.side === side);
     const used = new Set(humans.map(h => h.agent));
-    for (const h of humans) roster.push({ name: h.name, side, pid: h.pid, agent: h.agent, skin: h.skin ?? '' });
+    for (const h of humans) roster.push({ name: h.name, side, pid: h.pid, agent: h.agent, skin: h.skin ?? '', wskins: h.wskins ?? null });
     let k = 0;
     for (let n = humans.length; fillBots && n < cap; n++) {
       let agent = pool[k++ % pool.length];

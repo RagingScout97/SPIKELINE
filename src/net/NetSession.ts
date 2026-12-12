@@ -23,6 +23,7 @@ import { NetError, type Conn, type Listener, type NetBackend } from './transport
 import { balanceTeams, buildRoster, hasRoom, qmSlotId, QM_SLOTS, roomId, type LobbyPlayer, type RosterSlot } from './lobby';
 import { cleanName, rosterName } from './protocol';
 import { AGENTS, agentById } from '../data/agents';
+import { sanitizeWeaponSkins } from '../data/weaponSkins';
 
 export const NET_VERSION = 3;
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -63,6 +64,8 @@ export interface SessionOptions {
   agent: string;
   /** Agent skin id, shown to the other players. */
   skin?: string;
+  /** Weapon skins (weapon id → skin id), shown to the other players. */
+  wskins?: Record<string, string> | null;
   team?: TeamChoice;
   backend: NetBackend;
 }
@@ -264,7 +267,7 @@ export class NetSession {
   private status(text: string): void { this.emit('status', text); }
 
   private hello(): object {
-    return { t: 'hello', v: NET_VERSION, name: this.opts.name, agent: this.opts.agent, skin: this.opts.skin ?? '', team: this.myTeam, mode: this.mode, map: this.mapId };
+    return { t: 'hello', v: NET_VERSION, name: this.opts.name, agent: this.opts.agent, skin: this.opts.skin ?? '', wskins: this.opts.wskins ?? null, team: this.myTeam, mode: this.mode, map: this.mapId };
   }
 
   private fail(text: string): void {
@@ -303,7 +306,7 @@ export class NetSession {
     this.isHost = true;
     this.localPid = 0;
     this.listener = listener;
-    this.players = [{ pid: 0, name: rosterName(this.opts.name, []), agent: this.opts.agent, skin: this.opts.skin ?? '', team: this.myTeam, side: 'attackers', ready: true, host: true }];
+    this.players = [{ pid: 0, name: rosterName(this.opts.name, []), agent: this.opts.agent, skin: this.opts.skin ?? '', wskins: this.opts.wskins ?? null, team: this.myTeam, side: 'attackers', ready: true, host: true }];
     listener.onConnection = (c) => this.onVisitor(c);
     this.publish();
   }
@@ -323,7 +326,7 @@ export class NetSession {
         pid = this.nextPid++;
         this.conns.set(pid, c);
         const team = (['attackers', 'defenders', 'auto'] as const).includes(m.team as TeamChoice) ? m.team as TeamChoice : 'auto';
-        this.players.push({ pid, name: rosterName(String(m.name ?? ''), this.players.map(p => p.name)), agent: agentById(String(m.agent)) ? String(m.agent) : AGENTS[0].id, skin: String(m.skin ?? '').slice(0, 40), team, side: 'attackers', ready: false, host: false });
+        this.players.push({ pid, name: rosterName(String(m.name ?? ''), this.players.map(p => p.name)), agent: agentById(String(m.agent)) ? String(m.agent) : AGENTS[0].id, skin: String(m.skin ?? '').slice(0, 40), wskins: sanitizeWeaponSkins(m.wskins), team, side: 'attackers', ready: false, host: false });
         c.send({ t: 'welcome', pid, code: this.code });
         this.publish();
         if (this.quick && !hasRoom(this.players, this.mode)) this.start();

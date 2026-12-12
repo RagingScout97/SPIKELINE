@@ -92,6 +92,20 @@ export const WEAPON_SKINS: readonly WeaponSkinDef[] = [
 ];
 
 /** Weapons that can wear skins (the spike cannot). */
+/**
+ * Cleans a weapon-skin map from the network: known weapons and skins only
+ * (unknown entries dropped), or null when nothing valid is left.
+ */
+export function sanitizeWeaponSkins(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const out: Record<string, string> = {};
+  for (const w of SKINNABLE_WEAPONS) {
+    const v = (raw as Record<string, unknown>)[w];
+    if (typeof v === 'string' && WEAPON_SKINS.some(s => s.id === v)) out[w] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 export const SKINNABLE_WEAPONS: readonly string[] = ['rifle', 'burst', 'marksman', 'smg', 'sniper', 'shotgun', 'pistol', 'revolver', 'knife'];
 
 /** Skin by id (undefined for unknown ids). */

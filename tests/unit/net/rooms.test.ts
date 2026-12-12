@@ -1,3 +1,4 @@
+import { sanitizeWeaponSkins } from '../../../src/data/weaponSkins';
 // Online rooms: lobby team balancing, roster building, quick-match slot logic
 // and NetSession host/join/quick flows over the in-memory transport (no network).
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -186,12 +187,21 @@ describe('NetSession', () => {
 describe('roster skins', () => {
   it('humans keep the skin they picked; bots get none (they roll their own)', () => {
     const players: LobbyPlayer[] = [
-      { pid: 0, name: 'Host', agent: 'phantom', skin: 'phantom.nightshade', team: 'attackers', side: 'attackers', ready: true, host: true },
+      { pid: 0, name: 'Host', agent: 'phantom', skin: 'phantom.nightshade', wskins: { rifle: 'tiger' }, team: 'attackers', side: 'attackers', ready: true, host: true },
       { pid: 1, name: 'Guest 1', agent: 'echo', team: 'defenders', side: 'defenders', ready: true, host: false },
     ];
     const roster = buildRoster(players, 'tdm', ['vortex', 'rift', 'mist', 'aegis'], () => 0.5);
     expect(roster.find(r => r.pid === 0)?.skin).toBe('phantom.nightshade');
+    expect(roster.find(r => r.pid === 0)?.wskins).toEqual({ rifle: 'tiger' });
     expect(roster.find(r => r.pid === 1)?.skin).toBe('');
     expect(roster.filter(r => r.pid < 0).every(r => !r.skin)).toBe(true);
+  });
+});
+
+describe('weapon skins over the network', () => {
+  it('keeps only known weapons and skins', () => {
+    expect(sanitizeWeaponSkins({ rifle: 'gold', smg: 'nope', bogus: 'gold' })).toEqual({ rifle: 'gold' });
+    expect(sanitizeWeaponSkins('gold')).toBeNull();
+    expect(sanitizeWeaponSkins({})).toBeNull();
   });
 });
