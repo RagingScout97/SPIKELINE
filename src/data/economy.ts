@@ -56,4 +56,10 @@ export const BOT_BUY = {
   shotgunChance: 0.35,
   /** Credits a bot keeps spare before upgrading a kept loadout to heavy armour. */
   heavyTopUpMargin: 600,
+  /** Chance a pistol-round bot buys the Magnum instead of light armour. */
+  pistolRoundRevolverChance: 0.3,
+  /** Chance a full buy takes the Warden DMR instead of the Bulwark AR. */
+  marksmanChance: 0.2,
+  /** Chance a force-buy takes the Tempest BR (when affordable) instead of an SMG / shotgun. */
+  burstForceChance: 0.5,
 } as const;

@@ -134,15 +134,15 @@ describe('bot buying', () => {
   const base: BotBuyContext = { credits: 800, squadAvgCredits: 800, pistolRound: false, decisive: false, sniper: false, heldPrimary: null, armor: 0 };
   const rng = () => makeRng(7);
 
-  it('pistol round: at most light armour', () => {
+  it('pistol round: light armour or the Magnum, never both', () => {
     for (let seed = 1; seed < 20; seed++) {
       const items = planBotBuys({ ...base, pistolRound: true }, makeRng(seed));
-      expect(items.every(i => i === 'light')).toBe(true);
+      expect(items.length <= 1 && items.every(i => i === 'light' || i === 'revolver')).toBe(true);
     }
   });
 
   it('full buy: rifle + heavy armour when affordable', () => {
-    expect(planBotBuys({ ...base, credits: BOT_BUY.fullBuy, squadAvgCredits: 4000 }, rng())).toEqual(['rifle', 'heavy']);
+    expect([['rifle', 'heavy'], ['marksman', 'heavy']]).toContainEqual(planBotBuys({ ...base, credits: BOT_BUY.fullBuy, squadAvgCredits: 4000 }, rng()));
   });
 
   it('designated sniper buys the sniper when rich', () => {
@@ -166,5 +166,22 @@ describe('bot buying', () => {
 
   it('keeps a held rifle and only tops up armour', () => {
     expect(planBotBuys({ ...base, credits: 4000, heldPrimary: 'rifle' }, rng())).toEqual(['heavy']);
+  });
+
+  it('bots buy the new guns: revolver on pistol rounds, burst rifle when short of a rifle, DMR on some full buys', () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) {
+      for (const id of planBotBuys({ ...base, pistolRound: true }, makeRng(seed))) seen.add(id);
+      for (const id of planBotBuys({ ...base, credits: 2600, squadAvgCredits: 2600 }, makeRng(seed))) seen.add(id);
+      for (const id of planBotBuys({ ...base, credits: BOT_BUY.fullBuy, squadAvgCredits: 4000 }, makeRng(seed))) seen.add(id);
+    }
+    for (const id of ['revolver', 'burst', 'marksman', 'rifle']) expect(seen).toContain(id);
+  });
+
+  it('a bot keeping a burst rifle or DMR does not buy another primary', () => {
+    for (const held of ['burst', 'marksman']) {
+      const items = planBotBuys({ ...base, credits: 5000, heldPrimary: held }, rng());
+      expect(items.some(i => ['rifle', 'burst', 'marksman', 'smg', 'shotgun', 'sniper'].includes(i))).toBe(false);
+    }
   });
 });
