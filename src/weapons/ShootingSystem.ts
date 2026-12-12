@@ -11,6 +11,7 @@ import { computeSpread, recoilKick, sampleSpread, shotDamage, type AccuracyConte
 import type { Rng } from '../utils/rng';
 import { MOVEMENT } from '../data/movement';
 import type { V3 } from '../utils/math';
+import { WALLBANG } from '../data/weapons';
 
 export interface ShotResult {
   /** Recoil to apply to the shooter's view. */
@@ -71,19 +72,41 @@ export class ShootingSystem {
       const yaw = shooter.yaw + off.yaw, pitch = shooter.pitch + off.pitch;
       const cp = Math.cos(pitch);
       const dir = { x: -Math.sin(yaw) * cp, y: Math.sin(pitch), z: -Math.cos(yaw) * cp };
-      const wallHit = this.world.raycast(tmpEye, dir, def.range, MASK.BULLET);
+      let wallHit = this.world.raycast(tmpEye, dir, def.range, MASK.BULLET);
       const maxDist = wallHit ? wallHit.distance : def.range;
-      let victim: Combatant | null = null, zone: HitZone = 'body', dist = maxDist;
+      let victim: Combatant | null = null, zone: HitZone = 'body', dist = maxDist, keep = 1;
       for (const c of this.combatants()) {
         if (c === shooter || !c.alive) continue;
         if (!this.friendlyFire && !isHostile(c, shooter)) continue;
         const h = rayCombatant(c, tmpEye, dir, dist);
         if (h && h.distance < dist) { victim = c; zone = h.zone; dist = h.distance; }
       }
+      // Wallbang: nobody before the wall, and the block is thin along this ray.
+      const pen = WALLBANG.depth[def.category] ?? 0;
+      if (!victim && wallHit?.box && !wallHit.box.owner && pen > 0) {
+        const b = wallHit.box, p = wallHit.point;
+        const depth = exitDistance(b, p, dir);
+        if (depth <= pen) {
+          this.bus.emit('impact', { point: wallHit.point, normal: wallHit.normal, owner: wallHit.box.owner, damage: def.damage, shooterId: shooter.id });
+          const start = { x: p.x + dir.x * (depth + 0.01), y: p.y + dir.y * (depth + 0.01), z: p.z + dir.z * (depth + 0.01) };
+          const rest = def.range - wallHit.distance - depth;
+          const second = rest > 0 ? this.world.raycast(start, dir, rest, MASK.BULLET) : null;
+          let d2 = second ? second.distance : Math.max(0, rest);
+          for (const c of this.combatants()) {
+            if (c === shooter || !c.alive) continue;
+            if (!this.friendlyFire && !isHostile(c, shooter)) continue;
+            const h = rayCombatant(c, start, dir, d2);
+            if (h && h.distance < d2) { victim = c; zone = h.zone; d2 = h.distance; }
+          }
+          dist = wallHit.distance + depth + 0.01 + d2;
+          keep = 1 - WALLBANG.lossAtMax * (depth / pen);
+          wallHit = second;
+        }
+      }
       const end = { x: tmpEye.x + dir.x * dist, y: tmpEye.y + dir.y * dist, z: tmpEye.z + dir.z * dist };
       this.bus.emit('tracer', { shooterId: shooter.id, from: muzzle ?? { ...tmpEye }, to: end });
       if (victim) {
-        const dmg = shotDamage(def, zone, dist);
+        const dmg = shotDamage(def, zone, dist) * keep;
         const prev = damageByVictim.get(victim);
         // Aggregate pellets per victim; the "best" zone wins for feedback.
         const rank = (z: HitZone) => (z === 'head' ? 2 : z === 'body' ? 1 : 0);
@@ -137,4 +160,14 @@ export class ShootingSystem {
     }
     return dealt;
   }
+}
+
+/**
+ * Distance a ray starting at `p` (on or in box `b`) travels before leaving it.
+ */
+export function exitDistance(b: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number }, p: V3, d: V3): number {
+  const ax = d.x > 1e-9 ? (b.maxX - p.x) / d.x : d.x < -1e-9 ? (b.minX - p.x) / d.x : Infinity;
+  const ay = d.y > 1e-9 ? (b.maxY - p.y) / d.y : d.y < -1e-9 ? (b.minY - p.y) / d.y : Infinity;
+  const az = d.z > 1e-9 ? (b.maxZ - p.z) / d.z : d.z < -1e-9 ? (b.minZ - p.z) / d.z : Infinity;
+  return Math.max(0, Math.min(ax, ay, az));
 }

@@ -49,6 +49,17 @@ export interface RecoilDef {
   recovery: number;
 }
 
+/**
+ * Wallbangs: how many metres of a single block a bullet can punch through, per
+ * weapon class (thin cover, and wall corners shot at an angle, where the path
+ * through the block is short). Damage after the wall falls with the depth
+ * crossed: × (1 − lossAtMax · depth / maxDepth). One wall per shot.
+ */
+export const WALLBANG = {
+  depth: { rifle: 0.5, sniper: 0.9, smg: 0.25, pistol: 0.22, shotgun: 0, knife: 0, spike: 0 } as Record<string, number>,
+  lossAtMax: 0.7,
+} as const;
+
 export interface WeaponDef {
   id: string;
   name: string;
