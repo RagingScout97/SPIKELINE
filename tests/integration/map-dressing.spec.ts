@@ -1,12 +1,12 @@
-// Map dressing (Foundry, Tidewater, Lanternyard, Coralpoint): photo textures, wall structure, props and
+// Map dressing (Foundry, Tidewater, Lanternyard, Coralpoint, Crucible): photo textures, wall structure, props and
 // surroundings render without errors. Evidence: production/qa/evidence/<map>-dress-<spot>.png.
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const build = (map: string) => `${pathToFileURL(resolve('dist-single/index.html')).href}?manual=1&${SMALL.includes(map) ? 'mode=ffa' : 'scene=match'}&map=${map}`;
-/** Deathmatch maps (opened in free-for-all). */
-const SMALL = ['lanternyard', 'coralpoint'];
+const build = (map: string) => `${pathToFileURL(resolve('dist-single/index.html')).href}?manual=1&${map === 'arena' ? 'scene=training' : SMALL.includes(map) ? 'mode=ffa' : 'scene=match'}&map=${map}`;
+/** Deathmatch maps (opened in free-for-all; Crucible in training). */
+const SMALL = ['lanternyard', 'coralpoint', 'arena'];
 const EVIDENCE = 'production/qa/evidence';
 type G = { gameDebug: { game: {
   sm: { scene: { traverse(fn: (o: { name: string; count?: number }) => void): void } };
@@ -49,6 +49,12 @@ const MAPS: Record<string, Spot[]> = {
     ['cabana-roof', 2, 3, 1, Math.PI * 0.5],
     ['south-lane', 15, 0, -18, Math.PI * 0.45],
     ['dive-deck', 23, 2, 18, Math.PI * 0.25],
+  ],
+  arena: [
+    ['south-spawn', 3, 0, -26, Math.PI * 0.92],
+    ['centre', -12, 0, -6, -Math.PI * 0.7],
+    ['centre-top', 0, 3.5, 0, Math.PI * 0.8],
+    ['east-lane', 19, 0, -18, Math.PI],
   ],
 };
 
