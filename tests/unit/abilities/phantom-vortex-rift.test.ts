@@ -282,3 +282,56 @@ describe('Earthbreaker', () => {
     expect(ally.pos.y).toBeLessThan(0.05);
   });
 });
+
+describe('Bots use the movement abilities', () => {
+  /** A bot's view of a fight: `enemy` visible, bot on `hp`. */
+  const fight = (enemy: Combatant, bot: Combatant, hp: number) => ({
+    side: 'attackers' as const, live: true, enemy,
+    enemyDist: Math.hypot(enemy.pos.x - bot.pos.x, enemy.pos.z - bot.pos.z),
+    lastEnemyPos: { ...enemy.pos }, executing: false, sitePos: null, spikePlanted: false,
+    spikePos: { x: 0, y: 0, z: 0 }, hp, timeLeft: 60, enemiesAlive: 1, spikeDropped: false,
+  });
+  /** Leaves `c` with only its `slot` ability charged. */
+  const only = (sys: AbilitySystem, c: Combatant, slot: AbilitySlot) => {
+    const st = sys.stateOf(c)!;
+    st.charges.fill(0);
+    st.charges[SLOT_I[slot]] = 1;
+  };
+
+  it('a hurt Phantom bot grapples away from a visible enemy', () => {
+    const { sys, mk, run } = arena();
+    const bot = mk(1, 0, 0, 0, 0, 'phantom');
+    const enemy = mk(2, 1, 0, 15, 0, 'echo'); // behind the bot (+Z); the wall is at −Z
+    only(sys, bot, 'signature');
+    for (let i = 0; i < 20 && !sys.entities.some(e => e.kind === 'grappleHook'); i++) sys.botThink(bot, fight(enemy, bot, 35));
+    expect(sys.entities.some(e => e.kind === 'grappleHook')).toBe(true);
+    run(1.5);
+    expect(bot.pos.z).toBeLessThan(-10); // reeled toward the far wall, away from the enemy
+  });
+
+  it('a healthy Phantom bot keeps its grapple', () => {
+    const { sys, mk } = arena();
+    const bot = mk(1, 0, 0, 0, 0, 'phantom');
+    const enemy = mk(2, 1, 0, 15, 0, 'echo');
+    only(sys, bot, 'signature');
+    for (let i = 0; i < 20; i++) sys.botThink(bot, fight(enemy, bot, 100));
+    expect(sys.entities.some(e => e.kind === 'grappleHook')).toBe(false);
+  });
+
+  it('a hurt Rift bot drops a launch pad at its feet and is thrown clear', () => {
+    const { sys, mk, all, world } = arena();
+    const bot = mk(1, 0, 0, 0, 0, 'rift');
+    const enemy = mk(2, 1, 0, 10, 0, 'echo');
+    only(sys, bot, 'signature');
+    for (let i = 0; i < 20 && !sys.entities.some(e => e.kind === 'launchPad'); i++) sys.botThink(bot, fight(enemy, bot, 35));
+    expect(sys.entities.some(e => e.kind === 'launchPad')).toBe(true);
+    let peak = 0;
+    for (let t = 0; t < 1; t += DT) {
+      sys.preMove();
+      for (const c of all) stepMover(c.mover, { forward: 0, right: 0, jump: false, walk: false, crouch: false, yaw: c.yaw }, world, DT);
+      sys.update(DT);
+      peak = Math.max(peak, bot.pos.y);
+    }
+    expect(peak).toBeGreaterThan(2);
+  });
+});

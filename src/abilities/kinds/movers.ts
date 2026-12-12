@@ -8,6 +8,21 @@ import { beamPose } from './common';
 import type { AbilityEntity } from '../types';
 import type { Combatant } from '../../entities/Combatant';
 import type { V3 } from '../../utils/math';
+import type { BotSituation } from '../types';
+
+/** Bots use a movement ability to escape only below this much health. */
+const BOT_ESCAPE_HP = 50;
+/** A grapple escape must carry the bot at least this far. */
+const BOT_GRAPPLE_MIN = 8;
+/** Yaw offsets (radians) from straight-away-from-the-enemy that a bot tries. */
+const BOT_ESCAPE_YAWS = [0, 0.6, -0.6, 1.2, -1.2];
+
+/** Yaw that faces directly away from the visible enemy, or null when not fleeing. */
+function escapeYaw(bot: Combatant, s: BotSituation): number | null {
+  if (!s.live || !s.enemy || s.hp > BOT_ESCAPE_HP) return null;
+  const ax = bot.pos.x - s.enemy.pos.x, az = bot.pos.z - s.enemy.pos.z;
+  return Math.atan2(-ax, -az);
+}
 
 const eye: V3 = { x: 0, y: 0, z: 0 };
 const dir: V3 = { x: 0, y: 0, z: 0 };
@@ -62,6 +77,22 @@ registerKind('grappleHook', {
     user.status.applyMove(0.1, (dx / dist) * d.pull, (dz / dist) * d.pull, (dy / dist) * d.pull);
     poseRope(e, user);
   },
+  botUse(sys, bot, def, s) {
+    // Hurt in a fight: hook something behind and get out of the line of fire.
+    const away = escapeYaw(bot, s);
+    if (away === null || sys.rng() > 0.5) return false;
+    const pitch = 0.06; // near-level: catches walls, not the sky over them
+    bot.eye(eye);
+    for (const off of BOT_ESCAPE_YAWS) {
+      const yaw = away + off;
+      dir.x = -Math.sin(yaw) * Math.cos(pitch); dir.y = Math.sin(pitch); dir.z = -Math.cos(yaw) * Math.cos(pitch);
+      const hit = sys.world.raycast(eye, dir, def.params.range, MASK.MOVE);
+      if (!hit || hit.distance < BOT_GRAPPLE_MIN) continue;
+      bot.yaw = yaw; bot.pitch = pitch;
+      return sys.activate(bot, def.slot) === 'ok';
+    }
+    return false;
+  },
 });
 
 /** Seconds before the same combatant can be launched by the same pad again. */
@@ -101,5 +132,13 @@ registerKind('launchPad', {
       d[key] = e.age;
       sys.emit(c.id, e.abilityId, 'hit', c.pos);
     }
+  },
+  botUse(sys, bot, def, s) {
+    // Hurt in a fight: drop a pad underfoot, facing away, and get thrown clear.
+    const away = escapeYaw(bot, s);
+    if (away === null || sys.rng() > 0.5) return false;
+    bot.yaw = away;
+    sys.lookAt(bot, { x: bot.pos.x - Math.sin(away) * 0.5, y: bot.pos.y, z: bot.pos.z - Math.cos(away) * 0.5 });
+    return sys.activate(bot, def.slot) === 'ok';
   },
 });
