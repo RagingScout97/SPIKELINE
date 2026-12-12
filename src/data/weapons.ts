@@ -17,7 +17,7 @@
 export type WeaponSlot = 'primary' | 'secondary' | 'melee' | 'spike';
 export type WeaponCategory = 'rifle' | 'smg' | 'sniper' | 'shotgun' | 'pistol' | 'knife' | 'spike';
 /** Which procedural model draws a weapon: its category's, or a model of its own. */
-export type WeaponModelKind = WeaponCategory | 'burst' | 'marksman' | 'revolver';
+export type WeaponModelKind = WeaponCategory | 'burst' | 'marksman' | 'revolver' | 'lmg' | 'autoshotgun' | 'machinepistol';
 
 export interface SpreadDef {
   /** Base cone half-angle when standing still. */
@@ -187,6 +187,33 @@ export const WEAPONS: Record<string, WeaponDef> = {
     recoil: { vertical: 0.035, horizontal: 0.008, climbShots: 1, recovery: 6 },
     moveSpeedMult: 1.0, ads: { fovScale: 0.85, moveSpeedMult: 0.82, time: 0.14, scoped: false },
     equipTime: 0.65, armorPen: 0.3,
+  },
+  lmg: {
+    id: 'lmg', name: 'Atlas LMG', slot: 'primary', category: 'rifle', model: 'lmg', price: 3200, automatic: true,
+    damage: 34, headMult: 3.4, legMult: 0.85, fireRate: 11, magSize: 75, reserveAmmo: 150, reloadTime: 4.2,
+    range: 200, falloff: { start: 30, end: 90, minMult: 0.8 }, pellets: 1,
+    spread: { base: 0.004, move: 0.07, air: 0.2, crouchMult: 0.6, adsMult: 0.55, perShot: 0.0025, maxBloom: 0.05, recovery: 0.35 },
+    recoil: { vertical: 0.011, horizontal: 0.006, climbShots: 10, recovery: 5 },
+    moveSpeedMult: 0.86, ads: { fovScale: 0.82, moveSpeedMult: 0.6, time: 0.25, scoped: false },
+    equipTime: 1.25, armorPen: 0.35,
+  },
+  autoshotgun: {
+    id: 'autoshotgun', name: 'Thresher', slot: 'primary', category: 'shotgun', model: 'autoshotgun', price: 1700, automatic: true,
+    damage: 12, headMult: 2.0, legMult: 0.85, fireRate: 3.3, magSize: 7, reserveAmmo: 21, reloadTime: 2.6,
+    range: 40, falloff: { start: 7, end: 16, minMult: 0.35 }, pellets: 10,
+    spread: { base: 0.05, move: 0.02, air: 0.06, crouchMult: 1, adsMult: 0.9, perShot: 0.004, maxBloom: 0.02, recovery: 0.3 },
+    recoil: { vertical: 0.03, horizontal: 0.01, climbShots: 1, recovery: 6 },
+    moveSpeedMult: 0.96, ads: { fovScale: 0.95, moveSpeedMult: 0.85, time: 0.15, scoped: false },
+    equipTime: 1.0, armorPen: 0.1,
+  },
+  machinepistol: {
+    id: 'machinepistol', name: 'Wasp MP', slot: 'secondary', category: 'pistol', model: 'machinepistol', price: 550, automatic: true,
+    damage: 20, headMult: 3.0, legMult: 0.85, fireRate: 13, magSize: 18, reserveAmmo: 54, reloadTime: 1.9,
+    range: 120, falloff: { start: 12, end: 30, minMult: 0.65 }, pellets: 1,
+    spread: { base: 0.012, move: 0.03, air: 0.12, crouchMult: 0.85, adsMult: 0.7, perShot: 0.004, maxBloom: 0.05, recovery: 0.25 },
+    recoil: { vertical: 0.009, horizontal: 0.007, climbShots: 6, recovery: 9 },
+    moveSpeedMult: 1.04, ads: { fovScale: 0.9, moveSpeedMult: 0.85, time: 0.12, scoped: false },
+    equipTime: 0.55, armorPen: 0.15,
   },
   spike: {
     id: 'spike', name: 'Spike', slot: 'spike', category: 'spike', price: 0, automatic: false,

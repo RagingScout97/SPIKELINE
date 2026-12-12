@@ -20,7 +20,7 @@ export const DEATHMATCH = {
   /** Armor given at every spawn. */
   armor: 25,
   /** Weapons the human may pick (B cycles); applied now while spawn-protected, else at the next respawn. */
-  primaries: ['rifle', 'smg', 'shotgun', 'sniper', 'burst', 'marksman'] as const,
+  primaries: ['rifle', 'smg', 'shotgun', 'sniper', 'burst', 'marksman', 'lmg', 'autoshotgun'] as const,
   /** Bots' primaries, cycled by bot index (mostly rifles). */
   botPrimaries: ['rifle', 'rifle', 'smg', 'rifle', 'shotgun', 'rifle', 'sniper', 'smg'] as const,
   /** Seconds to regain one charge of ability 1 / ability 2 / signature (no economy in deathmatch). */

@@ -106,7 +106,7 @@ export function sanitizeWeaponSkins(raw: unknown): Record<string, string> | null
   return Object.keys(out).length ? out : null;
 }
 
-export const SKINNABLE_WEAPONS: readonly string[] = ['rifle', 'burst', 'marksman', 'smg', 'sniper', 'shotgun', 'pistol', 'revolver', 'knife'];
+export const SKINNABLE_WEAPONS: readonly string[] = ['rifle', 'burst', 'marksman', 'lmg', 'autoshotgun', 'machinepistol', 'smg', 'sniper', 'shotgun', 'pistol', 'revolver', 'knife'];
 
 /** Skin by id (undefined for unknown ids). */
 export function skinById(id: string): WeaponSkinDef | undefined {

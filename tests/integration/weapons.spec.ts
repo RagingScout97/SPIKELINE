@@ -1,4 +1,4 @@
-// Stage 6 CP8: every weapon reviewed in screenshots — hip, aimed, mid-reload
+﻿// Stage 6 CP8: every weapon reviewed in screenshots â€” hip, aimed, mid-reload
 // (magazine / shell in the support hand) and held by a character in third person.
 import { expect, test, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -48,7 +48,7 @@ test('every weapon reviewed: hip, aimed, mid-reload', async ({ page }) => {
   };
   expect(await weapon(page)).toBe('rifle');
   await shots('rifle', 2.4);
-  for (const [name, secs] of [['smg', 2.0], ['sniper', 3.4], ['shotgun', 2.6], ['burst', 2.3], ['marksman', 2.5]] as const) {
+  for (const [name, secs] of [['smg', 2.0], ['sniper', 3.4], ['shotgun', 2.6], ['burst', 2.3], ['marksman', 2.5], ['lmg', 4.2], ['autoshotgun', 2.6]] as const) {
     await tap(page, 'KeyB');
     await step(page, 80, false);
     expect(await weapon(page)).toBe(name);

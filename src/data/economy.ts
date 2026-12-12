@@ -20,7 +20,7 @@ export const ECONOMY = {
 } as const;
 
 /** Items for sale in the buy menu, in display order. Weapon prices live in data/weapons.ts. */
-export type ShopItemId = 'revolver' | 'smg' | 'shotgun' | 'burst' | 'rifle' | 'marksman' | 'sniper' | 'light' | 'heavy';
+export type ShopItemId = 'revolver' | 'machinepistol' | 'smg' | 'shotgun' | 'autoshotgun' | 'burst' | 'rifle' | 'lmg' | 'marksman' | 'sniper' | 'light' | 'heavy';
 
 export interface ShopCategory {
   title: string;
@@ -28,10 +28,11 @@ export interface ShopCategory {
 }
 
 export const SHOP: ShopCategory[] = [
-  { title: 'Sidearms', items: ['revolver'] },
+  { title: 'Sidearms', items: ['machinepistol', 'revolver'] },
   { title: 'SMGs', items: ['smg'] },
-  { title: 'Shotguns', items: ['shotgun'] },
+  { title: 'Shotguns', items: ['shotgun', 'autoshotgun'] },
   { title: 'Rifles', items: ['burst', 'rifle'] },
+  { title: 'Heavy', items: ['lmg'] },
   { title: 'Snipers', items: ['marksman', 'sniper'] },
   { title: 'Armor', items: ['light', 'heavy'] },
 ];

@@ -925,8 +925,123 @@ function spike(b: Builder): THREE.Group {
   return b.finish('spike', [cx, 0.245, cz], [0, 0.0, -0.24]);
 }
 
+/** Atlas LMG: long heavy receiver, box drum, feed cover, carry handle, bipod. */
+function lmg(b: Builder): THREE.Group {
+  const M = b.mats('#ff9f1c');
+  const { body, mid, frame, steel, accent, glow, rubber } = M;
+  b.ch(0.078, 0.07, 0.38, 0, 0.08, -0.06, body); // receiver
+  b.ch(0.074, 0.03, 0.3, 0, 0.13, -0.04, mid); // feed cover
+  b.box(0.08, 0.004, 0.34, 0, 0.055, -0.06, frame); // seam
+  b.box(0.0805, 0.004, 0.2, 0, 0.1, -0.08, glow); // glow line
+  for (let i = 0; i < 4; i++) b.box(0.076, 0.006, 0.012, 0, 0.147, 0.06 - i * 0.05, frame); // cover ribs
+  railTeeth(b, 0.147, -0.12, -0.19, 0.03, frame);
+  // Carry handle over the barrel shroud.
+  b.box(0.012, 0.04, 0.012, 0, 0.16, -0.26, frame);
+  b.box(0.012, 0.04, 0.012, 0, 0.16, -0.38, frame);
+  b.ch(0.022, 0.016, 0.15, 0, 0.185, -0.32, rubber);
+  // Perforated heavy shroud, barrel and flash hider.
+  b.ch(0.07, 0.07, 0.34, 0, 0.08, -0.42, mid);
+  slots(b, 0.072, 0.09, -0.29, 6, 0.045, frame, 0.025, 0.014);
+  b.cylZ(0.016, 0.16, 0, 0.08, -0.66, steel, 10);
+  brake(b, 0.08, -0.77, 0.026, 0.06, body, frame);
+  // Bolt handle on the right.
+  b.part('bolt', 0.05, 0.085, -0.02);
+  b.cylX(0.009, 0.03, 0.055, 0.085, -0.02, steel);
+  b.end();
+  // Box drum magazine hanging left-under.
+  b.ch(0.05, 0.03, 0.08, 0, 0.03, -0.08, frame); // well
+  b.part('mag', -0.01, -0.06, -0.08);
+  b.ch(0.11, 0.13, 0.12, -0.01, -0.06, -0.08, body);
+  b.box(0.112, 0.02, 0.122, -0.01, -0.02, -0.08, accent);
+  b.box(0.112, 0.006, 0.08, -0.01, -0.1, -0.08, frame);
+  b.cylX(0.012, 0.114, -0.01, -0.06, -0.05, glow, 8); // ammo window
+  b.end();
+  grip(b, frame, 0.048, 0.12, 0.06, -0.3, rubber);
+  trigger(b, body, -0.04, 0.005, steel);
+  // Folded bipod under the shroud + angled foregrip.
+  b.cylZ(0.006, 0.2, -0.02, 0.035, -0.5, steel, 6);
+  b.cylZ(0.006, 0.2, 0.02, 0.035, -0.5, steel, 6);
+  b.ch(0.04, 0.02, 0.03, 0, 0.04, -0.4, frame);
+  b.ch(0.036, 0.08, 0.05, 0, 0.0, -0.33, rubber, -0.25);
+  // Skeleton stock with cheek riser.
+  b.ch(0.06, 0.04, 0.24, 0, 0.09, 0.24, body);
+  b.ch(0.05, 0.03, 0.2, 0, 0.02, 0.25, frame, 0.15);
+  b.ch(0.064, 0.13, 0.03, 0, 0.055, 0.37, rubber);
+  b.box(0.062, 0.012, 0.12, 0, 0.116, 0.22, accent);
+  const aim = holoSight(b, 0.15, -0.02, 0.07, 0.058, frame, glow, body);
+  return b.finish('lmg', [0, 0.08, -0.8], [0, -0.01, -0.33], aim);
+}
+
+/** Thresher auto-shotgun: boxy receiver, straight box magazine, top rail, heat-shield barrel. */
+function autoshotgun(b: Builder): THREE.Group {
+  const M = b.mats('#9b5de5');
+  const { body, mid, frame, steel, accent, glow, rubber } = M;
+  b.ch(0.08, 0.1, 0.32, 0, 0.07, -0.06, body);
+  b.box(0.082, 0.004, 0.28, 0, 0.04, -0.06, frame);
+  b.box(0.0825, 0.004, 0.16, 0, 0.1, -0.07, glow);
+  b.box(0.04, 0.008, 0.28, 0, 0.124, -0.06, frame);
+  railTeeth(b, 0.124, 0.06, -0.18, 0.04, frame);
+  b.box(0.004, 0.03, 0.08, 0.041, 0.08, -0.04, frame); // ejection port
+  // Barrel with ventilated heat shield and wide muzzle.
+  b.cylZ(0.022, 0.36, 0, 0.09, -0.4, steel, 10);
+  b.ch(0.056, 0.05, 0.26, 0, 0.1, -0.36, mid);
+  for (let i = 0; i < 5; i++) b.box(0.058, 0.012, 0.02, 0, 0.11, -0.26 - i * 0.045, rubber);
+  b.ch(0.05, 0.05, 0.05, 0, 0.09, -0.6, body);
+  b.box(0.052, 0.008, 0.03, 0, 0.115, -0.6, accent);
+  b.part('bolt', 0.045, 0.09, -0.1);
+  b.box(0.012, 0.014, 0.03, 0.048, 0.09, -0.1, steel);
+  b.end();
+  // Straight box magazine.
+  b.ch(0.06, 0.03, 0.09, 0, 0.005, -0.12, frame);
+  b.part('mag', 0, -0.06, -0.12);
+  b.ch(0.056, 0.16, 0.085, 0, -0.07, -0.12, body, 0.05);
+  b.ch(0.06, 0.02, 0.09, 0, -0.155, -0.125, accent, 0.05);
+  b.box(0.058, 0.004, 0.05, 0, -0.04, -0.12, frame, 0.05);
+  b.end();
+  grip(b, frame, 0.048, 0.11, 0.06, -0.3, rubber);
+  trigger(b, body, -0.03, 0.01, steel);
+  b.ch(0.04, 0.075, 0.05, 0, 0.02, -0.33, rubber, -0.15); // foregrip
+  // Solid stock.
+  b.ch(0.066, 0.09, 0.26, 0, 0.05, 0.22, body);
+  b.box(0.068, 0.012, 0.18, 0, 0.08, 0.2, accent);
+  b.ch(0.07, 0.11, 0.03, 0, 0.045, 0.36, rubber);
+  b.box(0.014, 0.014, 0.014, 0, 0.14, -0.58, glow); // bead
+  return b.finish('autoshotgun', [0, 0.09, -0.63], [0, -0.01, -0.33], [0, 0.14, -0.58]);
+}
+
+/** Wasp machine pistol: compact automatic with extended mag, stub foregrip and brace. */
+function machinepistol(b: Builder): THREE.Group {
+  const M = b.mats('#00bbf9');
+  const { body, frame, steel, accent, glow, rubber } = M;
+  b.part('slide', 0, 0.06, -0.07);
+  b.ch(0.044, 0.05, 0.22, 0, 0.06, -0.07, body);
+  b.box(0.046, 0.01, 0.14, 0, 0.072, -0.06, accent);
+  for (let i = 0; i < 5; i++) b.box(0.046, 0.03, 0.004, 0, 0.058, 0.02 - i * 0.008, frame);
+  b.box(0.004, 0.016, 0.05, 0.022, 0.066, -0.05, frame);
+  b.box(0.012, 0.014, 0.012, 0, 0.092, -0.17, frame);
+  b.box(0.004, 0.004, 0.004, 0, 0.1, -0.165, glow);
+  b.box(0.011, 0.014, 0.012, -0.0095, 0.092, 0.025, frame);
+  b.box(0.011, 0.014, 0.012, 0.0095, 0.092, 0.025, frame);
+  b.end();
+  b.ch(0.04, 0.036, 0.19, 0, 0.022, -0.075, frame);
+  b.box(0.0405, 0.004, 0.12, 0, 0.036, -0.08, glow);
+  // Compensator out front.
+  b.ch(0.04, 0.04, 0.05, 0, 0.06, -0.205, frame);
+  slots(b, 0.042, 0.075, -0.19, 2, 0.02, steel, 0.008, 0.01);
+  b.ch(0.03, 0.05, 0.03, 0, -0.01, -0.14, rubber, -0.1); // stub foregrip
+  grip(b, frame, 0.038, 0.11, 0.05, -0.2, body);
+  trigger(b, frame, -0.045, 0.012, steel);
+  b.part('mag', 0, -0.06, 0.012);
+  b.ch(0.03, 0.17, 0.042, 0, -0.07, 0.014, body, -0.2);
+  b.ch(0.04, 0.016, 0.054, 0, -0.16, 0.034, accent, -0.2);
+  b.end();
+  b.cylZ(0.006, 0.1, 0, 0.04, 0.07, steel, 6); // folding brace
+  b.ch(0.036, 0.05, 0.014, 0, 0.03, 0.125, rubber);
+  return b.finish('machinepistol', [0, 0.06, -0.23], [0, -0.01, -0.14], [0, 0.099, -0.165]);
+}
+
 const BUILDERS: Record<WeaponModelKind, (b: Builder) => THREE.Group> = {
-  rifle, smg, sniper, shotgun, pistol, knife, spike, burst, marksman, revolver,
+  rifle, smg, sniper, shotgun, pistol, knife, spike, burst, marksman, revolver, lmg, autoshotgun, machinepistol,
 };
 
 /** Every model kind (for tests and previews). */

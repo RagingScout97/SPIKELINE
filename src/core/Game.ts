@@ -90,7 +90,7 @@ import { XpBanner } from '../ui/XpBanner';
 export type GameState = 'menu' | 'playing' | 'paused';
 export type GameMode = 'match' | 'training' | 'duel' | 'tdm' | 'ffa';
 
-const TRAINING_PRIMARIES = ['rifle', 'smg', 'sniper', 'shotgun', 'burst', 'marksman'] as const;
+const TRAINING_PRIMARIES = ['rifle', 'smg', 'sniper', 'shotgun', 'burst', 'marksman', 'lmg', 'autoshotgun'] as const;
 const DUMMY_KINDS: DummyKind[] = ['static', 'strafe', 'sentry', 'sentry', 'static', 'strafe'];
 /** Seconds after death before the camera switches to spectating a teammate. */
 const SPECTATE_DELAY = 2;

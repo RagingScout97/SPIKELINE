@@ -325,7 +325,7 @@ export class ViewModel {
 
     if (reload < 0) return;
     if (this.model === 'revolver') { this.revolverReload(reload); return; }
-    if (cat === 'shotgun') { this.shellReload(reload); return; }
+    if (cat === 'shotgun' && this.model === 'shotgun') { this.shellReload(reload); return; }
     this.magReload(reload);
   }
 
