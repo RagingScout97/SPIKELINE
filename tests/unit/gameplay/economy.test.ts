@@ -134,15 +134,15 @@ describe('bot buying', () => {
   const base: BotBuyContext = { credits: 800, squadAvgCredits: 800, pistolRound: false, decisive: false, sniper: false, heldPrimary: null, armor: 0 };
   const rng = () => makeRng(7);
 
-  it('pistol round: light armour or the Magnum, never both', () => {
+  it('pistol round: light armour, the Magnum or the Wasp, never two', () => {
     for (let seed = 1; seed < 20; seed++) {
       const items = planBotBuys({ ...base, pistolRound: true }, makeRng(seed));
-      expect(items.length <= 1 && items.every(i => i === 'light' || i === 'revolver')).toBe(true);
+      expect(items.length <= 1 && items.every(i => i === 'light' || i === 'revolver' || i === 'machinepistol')).toBe(true);
     }
   });
 
   it('full buy: rifle + heavy armour when affordable', () => {
-    expect([['rifle', 'heavy'], ['marksman', 'heavy']]).toContainEqual(planBotBuys({ ...base, credits: BOT_BUY.fullBuy, squadAvgCredits: 4000 }, rng()));
+    expect([['rifle', 'heavy'], ['marksman', 'heavy'], ['lmg', 'heavy']]).toContainEqual(planBotBuys({ ...base, credits: BOT_BUY.fullBuy, squadAvgCredits: 4000 }, rng()));
   });
 
   it('designated sniper buys the sniper when rich', () => {
@@ -154,7 +154,7 @@ describe('bot buying', () => {
     expect(planBotBuys(ctx, rng())).toEqual([]);
     const forced = planBotBuys({ ...ctx, decisive: true }, rng());
     expect(forced).toContain('light');
-    expect(forced.some(i => i === 'smg' || i === 'shotgun')).toBe(true);
+    expect(forced.some(i => i === 'smg' || i === 'shotgun' || i === 'autoshotgun')).toBe(true);
   });
 
   it('never plans to spend more than it has', () => {
@@ -178,10 +178,20 @@ describe('bot buying', () => {
     for (const id of ['revolver', 'burst', 'marksman', 'rifle']) expect(seen).toContain(id);
   });
 
+  it('bots buy the Wasp, Thresher and Atlas LMG too', () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 60; seed++) {
+      for (const id of planBotBuys({ ...base, pistolRound: true }, makeRng(seed))) seen.add(id);
+      for (const id of planBotBuys({ ...base, credits: 2600, squadAvgCredits: 2600 }, makeRng(seed))) seen.add(id);
+      for (const id of planBotBuys({ ...base, credits: 5000, squadAvgCredits: 5000 }, makeRng(seed))) seen.add(id);
+    }
+    for (const id of ['machinepistol', 'autoshotgun', 'lmg']) expect(seen).toContain(id);
+  });
+
   it('a bot keeping a burst rifle or DMR does not buy another primary', () => {
-    for (const held of ['burst', 'marksman']) {
+    for (const held of ['burst', 'marksman', 'lmg']) {
       const items = planBotBuys({ ...base, credits: 5000, heldPrimary: held }, rng());
-      expect(items.some(i => ['rifle', 'burst', 'marksman', 'smg', 'shotgun', 'sniper'].includes(i))).toBe(false);
+      expect(items.some(i => ['rifle', 'burst', 'marksman', 'smg', 'shotgun', 'sniper', 'lmg', 'autoshotgun'].includes(i))).toBe(false);
     }
   });
 });

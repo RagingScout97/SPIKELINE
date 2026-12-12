@@ -45,11 +45,12 @@ export function planBotBuys(ctx: BotBuyContext, rng: Rng): ShopItemId[] {
 
   if (ctx.pistolRound) {
     if (rng() < BOT_BUY.pistolRoundRevolverChance) take('revolver');
+    else if (rng() < BOT_BUY.pistolRoundMachinePistolChance) take('machinepistol');
     else if (rng() < BOT_BUY.pistolRoundArmorChance) armor('light');
     return out;
   }
 
-  const heldGood = ctx.heldPrimary === 'rifle' || ctx.heldPrimary === 'sniper' || ctx.heldPrimary === 'burst' || ctx.heldPrimary === 'marksman';
+  const heldGood = ctx.heldPrimary === 'rifle' || ctx.heldPrimary === 'sniper' || ctx.heldPrimary === 'burst' || ctx.heldPrimary === 'marksman' || ctx.heldPrimary === 'lmg';
   if (heldGood) {
     // Kept a strong gun from last round: just top up armour.
     if (money >= priceOf('heavy') + BOT_BUY.heavyTopUpMargin) armor('heavy'); else armor('light');
@@ -58,6 +59,7 @@ export function planBotBuys(ctx: BotBuyContext, rng: Rng): ShopItemId[] {
 
   if (ctx.sniper && money >= BOT_BUY.sniperBuy) { take('sniper'); armor('heavy'); return out; }
   const rifle = (): ShopItemId => (rng() < BOT_BUY.marksmanChance ? 'marksman' : 'rifle');
+  if (money >= priceOf('lmg') + priceOf('heavy') && rng() < BOT_BUY.lmgChance) { take('lmg'); armor('heavy'); return out; }
   if (money >= BOT_BUY.fullBuy) { take(rifle()); armor('heavy'); return out; }
   if (money >= priceOf('rifle')) { take('rifle'); armor('light'); return out; }
 
@@ -65,7 +67,8 @@ export function planBotBuys(ctx: BotBuyContext, rng: Rng): ShopItemId[] {
   if (force && money >= BOT_BUY.forceMin) {
     if (!ctx.heldPrimary) {
       const burst = money >= priceOf('burst') + priceOf('light') && rng() < BOT_BUY.burstForceChance;
-      take(burst ? 'burst' : rng() < BOT_BUY.shotgunChance ? 'shotgun' : 'smg');
+      const shotgun = (): ShopItemId => (rng() < BOT_BUY.autoShotgunChance && money >= priceOf('autoshotgun') + priceOf('light') ? 'autoshotgun' : 'shotgun');
+      take(burst ? 'burst' : rng() < BOT_BUY.shotgunChance ? shotgun() : 'smg');
     }
     armor('light');
   }

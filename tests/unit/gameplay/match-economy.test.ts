@@ -46,7 +46,7 @@ describe('match economy', () => {
     expect(m.pistolRound).toBe(true);
     for (const c of m.players) {
       expect(c.loadout.primary).toBeNull();
-      expect(['pistol', 'revolver']).toContain(c.loadout.secondary?.def.id); // bots may buy the Magnum
+      expect(['pistol', 'revolver', 'machinepistol']).toContain(c.loadout.secondary?.def.id); // bots may buy the Magnum or Wasp
       // Bots may have spent their 800 on light armour and ability charges; the human has not.
       expect(m.economy.get(c.id)).toBeGreaterThanOrEqual(0);
       expect(m.economy.get(c.id)).toBeLessThanOrEqual(ECONOMY.startCredits);

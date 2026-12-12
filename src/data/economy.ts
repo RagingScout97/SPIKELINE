@@ -59,6 +59,12 @@ export const BOT_BUY = {
   heavyTopUpMargin: 600,
   /** Chance a pistol-round bot buys the Magnum instead of light armour. */
   pistolRoundRevolverChance: 0.3,
+  /** Pistol round: chance a bot that skipped the Magnum takes the Wasp machine pistol. */
+  pistolRoundMachinePistolChance: 0.3,
+  /** Full buy: chance of the Atlas LMG instead of a rifle (when LMG + heavy armour is affordable). */
+  lmgChance: 0.12,
+  /** Force buy: chance a shotgun pick is the Thresher auto-shotgun. */
+  autoShotgunChance: 0.5,
   /** Chance a full buy takes the Warden DMR instead of the Bulwark AR. */
   marksmanChance: 0.2,
   /** Chance a force-buy takes the Tempest BR (when affordable) instead of an SMG / shotgun. */
