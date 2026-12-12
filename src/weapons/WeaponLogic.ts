@@ -34,6 +34,8 @@ export class WeaponInstance {
   private sinceShot = 99;
   /** Set when a semi-auto trigger was pulled; cleared on release. */
   private triggerLatched = false;
+  /** Shots still to fire in the current burst (burst weapons only). */
+  burstLeft = 0;
 
   constructor(readonly def: WeaponDef) {
     this.ammo = def.magSize;
@@ -44,7 +46,7 @@ export class WeaponInstance {
   get isMelee(): boolean { return this.def.category === 'knife'; }
 
   /** Restarts the equip timer (weapon swap). Cancels a reload in progress. */
-  equip(): void { this.equipLeft = this.def.equipTime; this.reloadLeft = 0; }
+  equip(): void { this.equipLeft = this.def.equipTime; this.reloadLeft = 0; this.burstLeft = 0; }
 
   /** Begins a reload if possible. Returns true if a reload started. */
   startReload(): boolean {
@@ -78,13 +80,26 @@ export class WeaponInstance {
    * cooldown/bloom/spray updated). Auto-reloads on empty.
    */
   tryFire(triggerHeld: boolean): boolean {
-    if (!triggerHeld) return false;
-    if (!this.def.automatic && this.triggerLatched) return false;
+    const burst = this.def.burst;
+    // A burst in progress keeps firing after the trigger is released.
+    const continuing = !!burst && this.burstLeft > 0;
+    if (continuing && (this.equipLeft > 0 || this.reloading)) this.burstLeft = 0;
+    if (!continuing || this.burstLeft === 0) {
+      if (!triggerHeld) return false;
+      if (!this.def.automatic && this.triggerLatched) return false;
+    }
     if (this.cooldown > 0 || this.equipLeft > 0 || this.reloading) return false;
-    if (this.ammo <= 0) { this.startReload(); return false; }
+    if (this.ammo <= 0) { this.burstLeft = 0; this.startReload(); return false; }
     if (Number.isFinite(this.ammo)) this.ammo -= 1;
-    this.cooldown += 1 / (this.def.fireRate * this.rateMult);
-    if (this.cooldown < 0) this.cooldown = 1 / (this.def.fireRate * this.rateMult);
+    const gap = 1 / (this.def.fireRate * this.rateMult);
+    if (burst) {
+      if (this.burstLeft === 0) this.burstLeft = burst.count;
+      this.burstLeft--;
+    }
+    // The last shot of a burst also waits out the burst delay.
+    const wait = burst && this.burstLeft === 0 ? gap + burst.delay : gap;
+    this.cooldown += wait;
+    if (this.cooldown < 0) this.cooldown = wait;
     this.triggerLatched = true;
     this.bloom = Math.min(this.def.spread.maxBloom, this.bloom + this.def.spread.perShot);
     this.sprayCount++;
@@ -94,7 +109,7 @@ export class WeaponInstance {
   }
 
   /** Refills to full (round start / buy). */
-  refill(): void { this.ammo = this.def.magSize; this.reserve = this.def.reserveAmmo; this.reloadLeft = 0; }
+  refill(): void { this.ammo = this.def.magSize; this.reserve = this.def.reserveAmmo; this.reloadLeft = 0; this.burstLeft = 0; }
 }
 
 /** Spread cone half-angle (radians) for the next shot. */

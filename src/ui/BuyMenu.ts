@@ -30,9 +30,9 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 function statLine(id: ShopItemId): string {
   if (isArmor(id)) return `+${ARMOR[id].value} armor · absorbs damage`;
   const w = WEAPONS[id];
-  const rpm = Math.round(w.fireRate * 60);
+  const rpm = w.burst ? `${w.burst.count}-rd burst` : `${Math.round(w.fireRate * 60)} rpm`;
   const pellets = w.pellets && w.pellets > 1 ? `×${w.pellets}` : '';
-  return `${w.damage}${pellets} dmg · ${rpm} rpm · ${w.magSize} rds`;
+  return `${w.damage}${pellets} dmg · ${rpm} · ${w.magSize} rds`;
 }
 
 function nameOf(id: ShopItemId): string { return isArmor(id) ? ARMOR[id].name : WEAPONS[id].name; }

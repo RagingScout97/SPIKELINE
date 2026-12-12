@@ -1,0 +1,18 @@
+/* Weapon skin picker (src/ui/WeaponSkins.ts), mounted in the Profile screen. */
+.wsk { color: #e8ecf2; font-family: inherit; }
+.wsk-hd { font-weight: 900; letter-spacing: 4px; font-size: 14px; margin-bottom: 10px; }
+.wsk-hd span { float: right; letter-spacing: 1px; font-weight: 600; opacity: 0.6; }
+.wsk-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.wsk-tab { background: rgba(255,255,255,0.04); color: inherit; border: 1px solid rgba(255,255,255,0.14); border-radius: 3px; padding: 5px 10px; font: inherit; font-size: 11px; letter-spacing: 1px; cursor: pointer; }
+.wsk-tab:hover { border-color: rgba(255,255,255,0.4); }
+.wsk-tab.on { background: #ff4655; border-color: #ff4655; color: #fff; font-weight: 700; }
+.wsk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+.wsk-card { display: flex; flex-direction: column; gap: 4px; text-align: left; background: rgba(255,255,255,0.03); color: inherit; border: 1px solid rgba(255,255,255,0.12); border-radius: 4px; padding: 8px; font: inherit; cursor: pointer; transition: border-color 0.1s, transform 0.1s; }
+.wsk-card:hover { border-color: rgba(255,255,255,0.5); transform: translateY(-1px); }
+.wsk-card.on { border-color: #ffd166; box-shadow: 0 0 0 1px #ffd166 inset; }
+.wsk-card.locked { cursor: default; opacity: 0.45; filter: grayscale(0.7); transform: none; }
+.wsk-sw { position: relative; display: block; height: 46px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.5); overflow: hidden; }
+.wsk-sw i { position: absolute; left: 8px; right: 8px; bottom: 7px; height: 3px; border-radius: 2px; box-shadow: 0 0 6px currentColor; }
+.wsk-nm { font-weight: 800; font-size: 13px; letter-spacing: 1px; }
+.wsk-lv { font-size: 10px; letter-spacing: 1px; opacity: 0.7; }
+.wsk-card.on .wsk-lv { color: #ffd166; opacity: 1; }

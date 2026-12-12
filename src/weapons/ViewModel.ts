@@ -8,9 +8,12 @@
  * transform is directly its screen placement. Tunables: src/data/viewmodel.ts.
  */
 import * as THREE from 'three';
-import { buildWeaponModel } from './WeaponModels';
-import type { WeaponCategory } from '../data/weapons';
-import { VM_ADS_SIGHT_DIST, VM_EQUIP, VM_MAG_RELOAD, VM_PLACEMENT, VM_SHELL_RELOAD, VM_SHOT } from '../data/viewmodel';
+import { buildWeaponModel, revolverCylinder } from './WeaponModels';
+import { modelOf, type WeaponCategory, type WeaponDef, type WeaponModelKind } from '../data/weapons';
+import {
+  VM_ADS_SIGHT_DIST, VM_EQUIP, VM_KNIFE, VM_MAG_RELOAD, VM_PLACEMENT, VM_RELOAD_FEEL, VM_REVOLVER_RELOAD, VM_SHELL_RELOAD, VM_SHOT,
+} from '../data/viewmodel';
+import { DEFAULT_SKIN } from '../data/weaponSkins';
 import { damp } from '../utils/math';
 
 export interface ViewModelState {
@@ -34,6 +37,10 @@ function seg(t: number, a: number, b: number): number {
   return t <= a ? 0 : t >= b ? 1 : (t - a) / (b - a);
 }
 const smooth = (k: number): number => k * k * (3 - 2 * k);
+/** 0 -> 1 -> 0 bump over [a, a + w]. */
+const bump = (t: number, a: number, w: number): number => Math.sin(Math.PI * seg(t, a, a + w));
+const LONG_GUNS: readonly WeaponCategory[] = ['rifle', 'smg', 'sniper', 'shotgun'];
+type PartName = 'mag' | 'bolt' | 'slide' | 'pump' | 'shell' | 'cyl';
 
 /** Moving part handle: the object and its rest transform. */
 interface Part { obj: THREE.Object3D; rest: THREE.Vector3 }
@@ -70,7 +77,16 @@ export class ViewModel {
   private bobPhase = 0;
   private swayX = 0;
   private swayY = 0;
-  private knifeSwing = 0;
+  /** Seconds since the last knife slash started (>= VM_KNIFE.duration = idle). */
+  private knifeT = 99;
+  /** 1 = forehand (right to left), -1 = backhand; flips every slash. */
+  private knifeSide = -1;
+  private model: WeaponModelKind = 'pistol';
+  /**
+   * Skin id for a weapon id (the local player's choice); null = factory.
+   * Game wires this to WeaponSkinChoice + Progression.level.
+   */
+  skinFor: ((weaponId: string) => string) | null = null;
   /** Blowback (1 at the shot, decays) and the fire-cycle clock for pump / bolt. */
   private blow = 0;
   private cycleT = 1;
@@ -79,13 +95,13 @@ export class ViewModel {
   private gloveMat: THREE.MeshLambertMaterial;
   private armR: THREE.Group;
   private armL: THREE.Group;
-  private cache = new Map<WeaponCategory, THREE.Group>();
+  private cache = new Map<string, THREE.Group>();
   private tmp = new THREE.Vector3();
   private hand = new THREE.Vector3();
   private dir = new THREE.Vector3();
   /** Camera-space holder position while fully aimed (sight on crosshair). */
   private adsPos: [number, number, number] = [0, 0, 0];
-  private parts: Partial<Record<'mag' | 'bolt' | 'slide' | 'pump' | 'shell', Part>> = {};
+  private parts: Partial<Record<PartName, Part>> = {};
   /** Model-space support-hand points. */
   private fore: THREE.Vector3 | null = null;
   private magBottom = new THREE.Vector3();
@@ -108,23 +124,32 @@ export class ViewModel {
     scene.add(this.root);
   }
 
-  /** Switches the displayed weapon (models are cached per category). */
-  setWeapon(category: WeaponCategory): void {
+  /**
+   * Switches the displayed weapon: a weapon definition (its own model and the
+   * local player's skin for it) or just a category (factory model).
+   * Models are cached per model kind + skin.
+   */
+  setWeapon(w: WeaponCategory | WeaponDef): void {
     if (this.weapon) this.holder.remove(this.weapon);
+    const category = typeof w === 'string' ? w : w.category;
+    const kind = typeof w === 'string' ? w : modelOf(w);
+    const skin = (typeof w === 'string' ? null : this.skinFor?.(w.id)) ?? DEFAULT_SKIN;
     this.category = category;
-    let model = this.cache.get(category);
-    if (!model) { model = buildWeaponModel(category, { viewmodel: true }); this.cache.set(category, model); }
+    this.model = kind;
+    const key = `${kind}:${skin}`;
+    let model = this.cache.get(key);
+    if (!model) { model = buildWeaponModel(kind, { viewmodel: true, skin }); this.cache.set(key, model); }
     this.weapon = model;
     this.holder.add(model);
     this.muzzle = model.getObjectByName('muzzle') ?? null;
     const aim = model.getObjectByName('aim');
-    const dist = VM_ADS_SIGHT_DIST[category];
+    const dist = VM_ADS_SIGHT_DIST[kind];
     this.adsPos = aim && dist !== undefined
       ? [-aim.position.x, -aim.position.y, -dist - aim.position.z]
       : [...VM_PLACEMENT[category].ads];
 
     this.parts = {};
-    for (const name of ['mag', 'bolt', 'slide', 'pump', 'shell'] as const) {
+    for (const name of ['mag', 'bolt', 'slide', 'pump', 'shell', 'cyl'] as const) {
       const obj = model.getObjectByName(name);
       if (!obj) continue;
       const rest = (obj.userData.rest as THREE.Vector3 | undefined) ?? obj.position.clone();
@@ -170,7 +195,7 @@ export class ViewModel {
    * @param cycle     seconds between shots (1 / fireRate): pump and bolt actions fit inside it
    */
   onShot(strength = 1, cycle = 0.1): void {
-    if (this.category === 'knife') { this.knifeSwing = 1; return; }
+    if (this.category === 'knife') { this.knifeT = 0; this.knifeSide = -this.knifeSide; return; }
     this.kick = Math.min(1.5, this.kick + 0.6 * strength);
     this.kickRot = Math.min(1.5, this.kickRot + 0.5 * strength);
     this.flashTime = 0.05;
@@ -202,7 +227,7 @@ export class ViewModel {
 
     this.kick += (0 - this.kick) * damp(14, dt);
     this.kickRot += (0 - this.kickRot) * damp(10, dt);
-    this.knifeSwing = Math.max(0, this.knifeSwing - dt * 4);
+    this.knifeT = Math.min(99, this.knifeT + dt);
     this.blow *= Math.exp(-VM_SHOT.blowbackReturn * dt);
     this.cycleT = Math.min(1e3, this.cycleT + dt);
 
@@ -211,27 +236,54 @@ export class ViewModel {
     let z = hip[2] + (ads[2] - hip[2]) * a + this.kick * 0.05;
     let rx = this.kickRot * 0.08, ry = this.swayX * 2 * swayK, rz = 0;
 
-    if (s.reload >= 0) {
+    const t = s.reload;
+    if (t >= 0 && this.model === 'revolver') {
+      // Cant the gun left to open the cylinder; tip the muzzle up to dump the empties.
+      const RV = VM_REVOLVER_RELOAD;
+      const k = smooth(seg(t, 0, 0.12)) * (1 - smooth(seg(t, 0.88, 1)));
+      x -= 0.03 * k; y += 0.05 * k; rz += 0.45 * k; ry += 0.2 * k;
+      rx += RV.dumpPitch * bump(t, RV.dumpStart, RV.dumpEnd - RV.dumpStart);
+      y += 0.015 * bump(t, RV.swingIn[1] - 0.04, 0.08); // flick closed
+    } else if (t >= 0) {
       // Tilt the gun so the magazine well faces the camera, hold, then tilt back.
       const R = VM_MAG_RELOAD;
-      const k = smooth(seg(s.reload, 0, R.tiltIn)) * (1 - smooth(seg(s.reload, R.tiltOut, 1))) * (R.tiltScale[this.category] ?? 1);
+      const k = smooth(seg(t, 0, R.tiltIn)) * (1 - smooth(seg(t, R.tiltOut, 1))) * (R.tiltScale[this.category] ?? 1);
       x += R.tiltPos[0] * k; y += R.tiltPos[1] * k; z += R.tiltPos[2] * k;
       rx += R.tiltRot[0] * k; ry += R.tiltRot[1] * k; rz += R.tiltRot[2] * k;
+      const feel = VM_RELOAD_FEEL[this.category];
+      if (feel) {
+        // The new magazine is slapped home, then the bolt / slide snaps forward.
+        y += feel.seatJolt * bump(t, R.insertEnd - 0.02, 0.08);
+        rx += feel.seatJolt * 3 * bump(t, R.insertEnd - 0.02, 0.08);
+        z += feel.chargeJolt * bump(t, R.chargeEnd - 0.01, 0.07);
+        rz += feel.roll * k;
+      }
     }
     if (s.equip >= 0) {
       const k = 1 - s.equip;
       y -= VM_EQUIP.dropY * k * k; rx -= VM_EQUIP.pitch * k * k;
       if (this.category === 'pistol') rz += VM_EQUIP.pistolTwist * k * k;
       if (this.category === 'knife') rx -= Math.PI * 2 * VM_EQUIP.knifeFlips * smooth(k);
+      if (LONG_GUNS.includes(this.category)) { rz -= VM_EQUIP.rollIn * k * k; x += 0.08 * k * k; }
     }
-    if (this.knifeSwing > 0) {
-      const k = Math.sin(this.knifeSwing * Math.PI);
-      x -= 0.15 * k; rz += 1.0 * k; ry += 0.6 * k; z -= 0.1 * k;
+    if (this.category === 'knife') {
+      const K = VM_KNIFE, u = this.knifeT / K.duration;
+      rz += Math.sin(this.bobPhase * 0.5) * K.idleTilt;
+      if (u < 1) {
+        // Wind up, cut fast across the screen, recover; backhands mirror the forehand.
+        let a: number, c: number;
+        if (u < K.windEnd) { a = smooth(u / K.windEnd); c = 0; }
+        else if (u < K.cutEnd) { const q = seg(u, K.windEnd, K.cutEnd); c = 1 - (1 - q) ** 3; a = 1 - c; }
+        else { a = 0; c = 1 - smooth(seg(u, K.cutEnd, 1)); }
+        const m = this.knifeSide, W = K.wind, C = K.cut;
+        x += m * (W.x * a + C.x * c); y += m * (W.y * a + C.y * c); z += W.z * a + C.z * c;
+        rx += m * (W.rx * a + C.rx * c); ry += m * (W.ry * a + C.ry * c); rz += m * (W.rz * a + C.rz * c);
+      }
     }
     this.holder.position.set(x, y, z);
     this.holder.rotation.set(rx, ry, rz);
 
-    this.animateMechanism(s.reload);
+    this.animateMechanism(s.reload, s.equip);
     this.poseArms();
 
     // Muzzle flash.
@@ -251,11 +303,12 @@ export class ViewModel {
   }
 
   /** Moves the weapon's parts and sets `this.hand` (model space) for the support hand. */
-  private animateMechanism(reload: number): void {
+  private animateMechanism(reload: number, equip = -1): void {
     const P = this.parts, cat = this.category;
-    for (const p of Object.values(P)) { p.obj.position.copy(p.rest); p.obj.rotation.set(0, 0, 0); }
-    if (P.shell) P.shell.obj.visible = false;
-    if (P.mag) P.mag.obj.visible = true;
+    for (const p of Object.values(P)) {
+      p.obj.position.copy(p.rest); p.obj.rotation.set(0, 0, 0);
+      p.obj.visible = !p.obj.userData.reloadOnly;
+    }
     if (this.fore) this.hand.copy(this.fore);
 
     // --- per-shot cycle ---
@@ -268,8 +321,10 @@ export class ViewModel {
       this.hand.z += back;
     }
     if (P.bolt && cat === 'sniper' && u < 1) this.boltAction(P.bolt, u, 1);
+    if (equip >= 0 && reload < 0) this.equipCharge(equip);
 
     if (reload < 0) return;
+    if (this.model === 'revolver') { this.revolverReload(reload); return; }
     if (cat === 'shotgun') { this.shellReload(reload); return; }
     this.magReload(reload);
   }
@@ -284,6 +339,63 @@ export class ViewModel {
     const pull = smooth(seg(u, k1, k2)) * (1 - smooth(seg(u, k2, k3)));
     bolt.obj.rotation.z = VM_SHOT.boltLift * lift * amount;
     bolt.obj.position.z = bolt.rest.z + VM_SHOT.boltPull * pull * amount;
+  }
+
+  /** End of the draw: the support hand racks the pump / works the bolt / charging handle. */
+  private equipCharge(e: number): void {
+    const E = VM_EQUIP, P = this.parts;
+    if (e < E.chargeStart || e >= E.chargeEnd || !this.fore) return;
+    const u = seg(e, E.chargeStart, E.chargeEnd);
+    if (P.pump) {
+      const back = Math.sin(Math.PI * u) * VM_SHOT.pumpTravel;
+      P.pump.obj.position.z += back;
+      this.hand.z += back;
+      return;
+    }
+    const lever = P.slide ?? P.bolt;
+    if (!lever || this.model === 'revolver') return;
+    if (this.category === 'sniper') { this.boltAction(lever, u, 1); return; }
+    const reach = smooth(seg(u, 0, 0.35)) * (1 - smooth(seg(u, 0.75, 1)));
+    const pull = Math.sin(Math.PI * seg(u, 0.3, 0.75)) * VM_MAG_RELOAD.chargeTravel;
+    lever.obj.position.z = lever.rest.z + pull;
+    const ch = this.charge;
+    this.hand.lerp(this.tmp.set(ch.x, ch.y, ch.z + pull), reach);
+  }
+
+  /** Revolver: swing the cylinder out, speed loader in, swing it closed. */
+  private revolverReload(t: number): void {
+    const RV = VM_REVOLVER_RELOAD, P = this.parts, cyl = P.cyl, loader = P.mag;
+    if (!cyl || !loader || !this.fore) return;
+    const open = smooth(seg(t, RV.swingOut[0], RV.swingOut[1])) * (1 - smooth(seg(t, RV.swingIn[0], RV.swingIn[1])));
+    cyl.obj.rotation.z = RV.swing * open;
+    // Where the cylinder's rear face is when fully swung out.
+    const info = revolverCylinder();
+    const px = cyl.rest.x, py = cyl.rest.y;
+    const vx = info.centre.x - px, vy = info.centre.y - py, ca = Math.cos(RV.swing), sa = Math.sin(RV.swing);
+    const tx = px + vx * ca - vy * sa, ty = py + vx * sa + vy * ca;
+    const seat = loader.rest.z - 0.022; // rounds fully in the chambers
+    const fore = this.fore;
+    if (t >= RV.loaderShown && t < RV.loaderGone) {
+      loader.obj.visible = true;
+      const ins = smooth(seg(t, RV.insertStart, RV.insertEnd));
+      const off = RV.loaderOffset * (1 - smooth(seg(t, RV.loaderShown, RV.insertStart)));
+      loader.obj.position.set(tx, ty - off, seat + 0.022 * (1 - ins) + off * 0.6);
+      this.hand.set(loader.obj.position.x, loader.obj.position.y - 0.01, loader.obj.position.z + 0.06);
+      return;
+    }
+    // Support hand: thumbs the cylinder out, drops away, later pushes it closed.
+    const out = this.tmp.set(tx - 0.03, ty - 0.03, info.rearZ + 0.02);
+    if (t < RV.loaderShown) {
+      const k = smooth(seg(t, 0, RV.swingOut[1])) * (1 - smooth(seg(t, RV.dumpStart, RV.loaderShown)));
+      const low = new THREE.Vector3(tx - 0.05, ty - RV.loaderOffset - 0.02, info.rearZ + 0.12);
+      this.hand.lerpVectors(low, out, k);
+      if (t < RV.dumpStart) this.hand.lerpVectors(fore, out, smooth(seg(t, 0, RV.swingOut[1])));
+      return;
+    }
+    const k = smooth(seg(t, RV.loaderGone, RV.swingIn[1]));
+    const k2 = smooth(seg(t, RV.swingIn[1], 1));
+    this.hand.lerpVectors(out, fore, k2 > 0 ? k2 : 0);
+    if (k2 === 0) this.hand.copy(out).lerp(new THREE.Vector3(info.centre.x - 0.03, info.centre.y - 0.03, info.rearZ + 0.02), k);
   }
 
   /** Magazine swap + charge, driven by reload progress t. */

@@ -25,12 +25,17 @@ interface Purchase {
   price: number;
   /** What the purchase replaced, restored on sell. */
   prevPrimary: WeaponInstance | null;
+  /** Sidearm the purchase replaced (sidearm purchases only). */
+  prevSecondary: WeaponInstance | null;
   prevArmor: number;
   /** The instance bought (to verify it is still held when selling). */
   bought: WeaponInstance | null;
 }
 
 export function isArmor(id: ShopItemId): id is 'light' | 'heavy' { return id === 'light' || id === 'heavy'; }
+
+/** True for a buyable sidearm (it replaces the secondary weapon, not the primary). */
+export function isSidearm(id: ShopItemId): boolean { return !isArmor(id) && WEAPONS[id].slot === 'secondary'; }
 
 /** Price of a shop item. */
 export function priceOf(id: ShopItemId): number {
@@ -99,7 +104,7 @@ export class Economy {
   /** True if `c` already has this item (same primary, or at least this much armour). */
   owns(c: Combatant, id: ShopItemId): boolean {
     if (isArmor(id)) return c.health.armor >= ARMOR[id].value;
-    return c.loadout.primary?.def.id === id;
+    return (isSidearm(id) ? c.loadout.secondary : c.loadout.primary)?.def.id === id;
   }
 
   /** Can `c` buy `id` right now? */
@@ -116,9 +121,15 @@ export class Economy {
     const r = this.check(c, id);
     if (r !== 'ok') return r;
     const price = priceOf(id);
-    const rec: Purchase = { item: id, price, prevPrimary: c.loadout.primary, prevArmor: c.health.armor, bought: null };
+    const rec: Purchase = { item: id, price, prevPrimary: c.loadout.primary, prevSecondary: c.loadout.secondary, prevArmor: c.health.armor, bought: null };
     if (isArmor(id)) {
       c.health.armor = ARMOR[id].value;
+    } else if (isSidearm(id)) {
+      const w = new WeaponInstance(WEAPONS[id]);
+      c.loadout.secondary = w;
+      c.activeSlot = 'secondary';
+      w.equip();
+      rec.bought = w;
     } else {
       const w = new WeaponInstance(WEAPONS[id]);
       c.loadout.primary = w;
@@ -141,7 +152,8 @@ export class Economy {
     for (let i = list.length - 1; i >= 0; i--) {
       const p = list[i];
       if (p.item !== id) continue;
-      return isArmor(id) ? c.health.armor === ARMOR[id].value : c.loadout.primary === p.bought;
+      if (isArmor(id)) return c.health.armor === ARMOR[id].value;
+      return (isSidearm(id) ? c.loadout.secondary : c.loadout.primary) === p.bought;
     }
     return false;
   }
@@ -154,7 +166,11 @@ export class Economy {
     for (let i = list.length - 1; i >= 0; i--) if (list[i].item === id) { idx = i; break; }
     const p = list[idx];
     if (isArmor(id)) c.health.armor = p.prevArmor;
-    else {
+    else if (isSidearm(id)) {
+      c.loadout.secondary = p.prevSecondary;
+      if (!c.loadout.secondary && c.activeSlot === 'secondary') c.activeSlot = c.loadout.primary ? 'primary' : 'melee';
+      c.weapon?.equip();
+    } else {
       c.loadout.primary = p.prevPrimary;
       if (!c.loadout.primary && c.activeSlot === 'primary') c.activeSlot = 'secondary';
       c.weapon?.equip();

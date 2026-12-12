@@ -76,13 +76,13 @@ const _q = new THREE.Quaternion();
 const geoCache = new Map<string, THREE.BufferGeometry>();
 
 /** Third-person weapon geometry merged per material, shared by every character holding that kind. */
-const mergedWeaponCache = new Map<WeaponModelKind, { geo: THREE.BufferGeometry; mat: THREE.Material }[]>();
+const mergedWeaponCache = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material }[]>();
 
 /**
  * Replaces the meshes of a freshly built weapon with one merged mesh per
  * material (≈2–4 draws instead of ≈8–12). Non-mesh markers (muzzle, aim) stay.
  */
-function mergeWeaponMeshes(kind: WeaponModelKind, w: THREE.Group): void {
+function mergeWeaponMeshes(kind: string, w: THREE.Group): void {
   w.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(w.matrixWorld).invert();
   const meshes: THREE.Mesh[] = [];
@@ -568,8 +568,8 @@ export class CharacterModel {
     this.applyHighlight();
   }
 
-  /** Hold a third-person weapon in the right hand (null = empty hands). */
-  setWeapon(kind: WeaponModelKind | null): void {
+  /** Hold a third-person weapon in the right hand (null = empty hands), optionally painted with a weapon skin. */
+  setWeapon(kind: WeaponModelKind | null, skin?: string): void {
     if (this.weapon) {
       this.holder.remove(this.weapon);
       for (const mt of this.weaponMats) mt.dispose();
@@ -580,8 +580,8 @@ export class CharacterModel {
       this.foregrip = null;
     }
     if (!kind) return;
-    const w = buildWeaponModel(kind);
-    mergeWeaponMeshes(kind, w);
+    const w = buildWeaponModel(kind, { skin });
+    mergeWeaponMeshes(`${kind}:${(w.userData.skin as string | undefined) ?? ''}`, w);
     // Per-instance material clones so highlight does not tint every weapon.
     const remap = new Map<THREE.Material, THREE.MeshLambertMaterial | THREE.MeshPhongMaterial>();
     w.traverse((o) => {
@@ -591,6 +591,9 @@ export class CharacterModel {
       let c = remap.get(src);
       if (!c) {
         c = src.clone();
+        // Skin patterns live in the shader hook, which clone() does not copy.
+        c.onBeforeCompile = src.onBeforeCompile;
+        c.customProgramCacheKey = src.customProgramCacheKey;
         remap.set(src, c);
         this.weaponMats.push(c);
         this.weaponBaseEmissive.push(c.emissive.clone());

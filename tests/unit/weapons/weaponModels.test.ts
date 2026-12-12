@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { buildWeaponModel } from '../../../src/weapons/WeaponModels';
 import { CharacterModel } from '../../../src/entities/CharacterModel';
 
-const GUNS = ['rifle', 'smg', 'sniper', 'shotgun', 'pistol'] as const;
+const GUNS = ['rifle', 'smg', 'sniper', 'shotgun', 'pistol', 'burst', 'marksman', 'revolver'] as const;
 
 /** Model-space bounds of every mesh (optionally only the visible ones). */
 function bounds(g: THREE.Object3D, filter: (m: THREE.Mesh) => boolean = () => true): THREE.Box3 {
@@ -48,7 +48,7 @@ describe('weapon models', () => {
   }
 
   it('magazine-fed guns carry a magazine and a bolt or slide; the shotgun a pump', () => {
-    for (const kind of ['rifle', 'smg', 'sniper', 'pistol'] as const) {
+    for (const kind of ['rifle', 'smg', 'sniper', 'pistol', 'burst', 'marksman'] as const) {
       const g = buildWeaponModel(kind, { viewmodel: true });
       expect(g.getObjectByName('mag'), kind).toBeTruthy();
       expect(g.getObjectByName('bolt') ?? g.getObjectByName('slide'), kind).toBeTruthy();

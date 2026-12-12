@@ -36,6 +36,7 @@ import { PlayerController } from '../player/PlayerController';
 import { ShootingSystem } from '../weapons/ShootingSystem';
 import { WeaponInstance, computeSpread } from '../weapons/WeaponLogic';
 import { ViewModel } from '../weapons/ViewModel';
+import { weaponSkinChoice } from '../gameplay/WeaponSkinChoice';
 import { Effects } from '../effects/Effects';
 import { SpikeView } from '../effects/SpikeView';
 import { GameHUD, type HudSnapshot } from '../ui/GameHUD';
@@ -87,7 +88,7 @@ import { XpBanner } from '../ui/XpBanner';
 export type GameState = 'menu' | 'playing' | 'paused';
 export type GameMode = 'match' | 'training' | 'duel' | 'tdm' | 'ffa';
 
-const TRAINING_PRIMARIES = ['rifle', 'smg', 'sniper', 'shotgun'] as const;
+const TRAINING_PRIMARIES = ['rifle', 'smg', 'sniper', 'shotgun', 'burst', 'marksman'] as const;
 const DUMMY_KINDS: DummyKind[] = ['static', 'strafe', 'sentry', 'sentry', 'static', 'strafe'];
 /** Seconds after death before the camera switches to spectating a teammate. */
 const SPECTATE_DELAY = 2;
@@ -228,6 +229,7 @@ export class Game {
     this.shooting = new ShootingSystem(this.world, this.bus, this.rng, () => this.combatants);
     this.controller = new PlayerController(this.input, this.world, this.shooting, this.bus);
     this.viewmodel = new ViewModel(this.sm.viewScene, TEAMS.attackers.primary);
+    this.viewmodel.skinFor = (id) => weaponSkinChoice().effectiveId(id, this.progress.level);
 
     // ---- UI.
     this.hud = new GameHUD(uiRoot, this.bus, () => this.player?.id ?? -1, (id) => {
@@ -327,7 +329,7 @@ export class Game {
       }
     });
     this.bus.on('weaponSwitch', (e) => {
-      if (e.id === this.player?.id) { this.viewmodel.setWeapon(WEAPONS[e.weaponId].category); this.controller.resetRecoil(); }
+      if (e.id === this.player?.id) { this.viewmodel.setWeapon(WEAPONS[e.weaponId]); this.controller.resetRecoil(); }
     });
     this.bus.on('round', (e) => { if (e.kind === 'buyStart') this.effects.clearDecals(); this.onRoundEvent(e); });
     this.bus.on('dmRespawn', (e) => { if (e.id === this.player?.id) this.refreshPlayerVisuals(); });
@@ -511,7 +513,7 @@ export class Game {
   /** Viewmodel weapon + sleeve colour + ally name tags follow the player's current side. */
   private refreshPlayerVisuals(): void {
     this.viewmodel.setSleeveColor(TEAMS[this.player.team].primary);
-    if (this.player.weapon) this.viewmodel.setWeapon(this.player.weapon.def.category);
+    if (this.player.weapon) this.viewmodel.setWeapon(this.player.weapon.def);
     this.controller.resetRecoil();
     for (const v of this.views) {
       const c = v.combatant;
@@ -882,7 +884,7 @@ export class Game {
       if (this.parkour) this.tickParkour(dt);
     }
     // Weapon changed outside the controller (spike pickup/plant, round reset).
-    if (p.weapon !== prevWeapon && p.weapon) this.viewmodel.setWeapon(p.weapon.def.category);
+    if (p.weapon !== prevWeapon && p.weapon) this.viewmodel.setWeapon(p.weapon.def);
 
     this.smoothStepUp(dt);
     this.updateHurt(dt);
@@ -1592,7 +1594,7 @@ export class Game {
       if (e.round === 1) for (const c of this.combatants) { c.kills = 0; c.deaths = 0; } // new match / rematch
       if (this.lobby.isOpen) { this.lobby.show('none'); if (this.state === 'playing') this.input.lock(); }
       this.refreshPlayerVisuals();
-      if (this.player.weapon) this.viewmodel.setWeapon(this.player.weapon.def.category);
+      if (this.player.weapon) this.viewmodel.setWeapon(this.player.weapon.def);
       this.hud.announce(`ROUND ${e.round}`, `vs ${d.remoteName} · ${this.keyName('buy')}: change weapon · ${this.abilityKeys()}: abilities`, TEAMS[this.player.team].ui, 3);
     } else if (e.kind === 'live') {
       this.hud.announce('FIGHT', '', '#f2f4f8', 1.5);

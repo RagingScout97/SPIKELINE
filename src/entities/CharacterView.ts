@@ -8,11 +8,14 @@ import type { CharacterAnimState, CharacterPalette } from './ModelTypes';
 import { horizontalSpeed } from '../player/Movement';
 import { labelSprite } from '../map/MapBuilder';
 import { kitFor } from '../data/characterKits';
+import { modelOf } from '../data/weapons';
 
 export class CharacterView {
   readonly model: CharacterModel;
   private anim: CharacterAnimState = { speed: 0, crouch: 0, pitch: 0, grounded: true, aiming: false, dead: 0 };
   private weaponId = '';
+  /** Skin id per weapon id for this character (set for the local player's own body); null = factory skins. */
+  weaponSkin: ((weaponId: string) => string) | null = null;
   private agentId: string | null = null;
   private tag: THREE.Sprite | null = null;
 
@@ -37,8 +40,9 @@ export class CharacterView {
     const c = this.combatant;
     if (this.tag) this.tag.visible = c.alive;
     const w = c.weapon;
-    const id = w?.def.id ?? '';
-    if (id !== this.weaponId) { this.weaponId = id; this.model.setWeapon(w ? w.def.category : null); }
+    const skin = w && this.weaponSkin ? this.weaponSkin(w.def.id) : undefined;
+    const id = w ? `${w.def.id}:${skin ?? ''}` : '';
+    if (id !== this.weaponId) { this.weaponId = id; this.model.setWeapon(w ? modelOf(w.def) : null, skin); }
     if (c.agentId !== this.agentId) { this.agentId = c.agentId; this.model.setKit(kitFor(c.agentId)); }
     const p = c.pos;
     this.model.root.position.set(p.x, p.y, p.z);

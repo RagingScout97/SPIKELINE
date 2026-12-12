@@ -3,7 +3,7 @@
  * Positions are camera-space metres (view camera at the origin looking -Z).
  * Reload keys are fractions of the weapon's reloadTime (0..1).
  */
-import type { WeaponCategory } from './weapons';
+import type { WeaponCategory, WeaponModelKind } from './weapons';
 
 /** Hip / ADS placement per weapon category. */
 export const VM_PLACEMENT: Record<WeaponCategory, { hip: [number, number, number]; ads: [number, number, number] }> = {
@@ -21,8 +21,8 @@ export const VM_PLACEMENT: Record<WeaponCategory, { hip: [number, number, number
  * marker is placed exactly on the screen centre, so the sight lines up with
  * the crosshair. Weapons without a marker use VM_PLACEMENT[..].ads.
  */
-export const VM_ADS_SIGHT_DIST: Partial<Record<WeaponCategory, number>> = {
-  rifle: 0.24, smg: 0.24, pistol: 0.36, shotgun: 0.85,
+export const VM_ADS_SIGHT_DIST: Partial<Record<WeaponModelKind, number>> = {
+  rifle: 0.24, smg: 0.24, pistol: 0.36, shotgun: 0.85, burst: 0.2, marksman: 0.22, revolver: 0.36,
 };
 
 /** Magazine reload (rifle, smg, pistol, sniper): key times as reload fractions. */
@@ -81,10 +81,67 @@ export const VM_SHOT = {
   maxCycle: 1.0,
 };
 
-/** Equip flourish (pistol twist, knife flip). */
+/** Equip flourish (pistol twist, knife flip, rifles roll in, a charge at the end of the draw). */
 export const VM_EQUIP = {
   dropY: 0.3,
   pitch: 0.8,
   pistolTwist: 1.2,
   knifeFlips: 1,
+  /** Long guns roll in from the side (rad). */
+  rollIn: 0.55,
+  /** Equip fractions over which the support hand works the bolt / pump / slide. */
+  chargeStart: 0.55,
+  chargeEnd: 0.92,
+  /** Revolver cylinder spins this many turns as it is drawn. */
+  cylinderSpins: 1,
+};
+
+/**
+ * Per-category reload flavour on top of VM_MAG_RELOAD: an upward "slap"
+ * jolt when the magazine seats and a smaller one when the bolt / slide is
+ * released (camera-space metres / rad).
+ */
+export const VM_RELOAD_FEEL: Partial<Record<WeaponCategory, { seatJolt: number; chargeJolt: number; roll: number }>> = {
+  rifle: { seatJolt: 0.018, chargeJolt: 0.012, roll: 0 },
+  smg: { seatJolt: 0.022, chargeJolt: 0.014, roll: 0.15 },
+  sniper: { seatJolt: 0.012, chargeJolt: 0.008, roll: -0.2 },
+  pistol: { seatJolt: 0.02, chargeJolt: 0.016, roll: 0.1 },
+};
+
+/** Revolver reload: cylinder swings out, speed loader in, cylinder swings back (reload fractions). */
+export const VM_REVOLVER_RELOAD = {
+  /** Cylinder swing-out angle (rad, about the crane axis). */
+  swing: 1.15,
+  swingOut: [0.05, 0.18] as const,
+  /** Gun tips muzzle-up to dump the empties. */
+  dumpStart: 0.18,
+  dumpEnd: 0.32,
+  dumpPitch: 0.9,
+  /** Speed loader appears below the cylinder, rides up and into the chambers. */
+  loaderShown: 0.36,
+  insertStart: 0.46,
+  insertEnd: 0.64,
+  loaderGone: 0.7,
+  /** Distance behind the cylinder the loader starts (m). */
+  loaderOffset: 0.12,
+  swingIn: [0.72, 0.84] as const,
+  /** Cylinder spin (turns) as it closes. */
+  spin: 0.5,
+};
+
+/**
+ * Knife slashes: alternate forehand (right to left, down) and backhand
+ * (left to right, up). Times are fractions of the swing.
+ */
+export const VM_KNIFE = {
+  /** Swing duration (s); shorter than the 2.2/s fire interval so it finishes. */
+  duration: 0.38,
+  /** Wind-up ends, the cut ends (fractions). */
+  windEnd: 0.22,
+  cutEnd: 0.55,
+  /** Offsets at wind-up / end of cut (camera m, rad). */
+  wind: { x: 0.05, y: 0.06, z: 0.04, rx: 0.25, ry: -0.35, rz: -0.7 },
+  cut: { x: -0.2, y: -0.05, z: -0.12, rx: -0.35, ry: 0.7, rz: 1.1 },
+  /** Idle sway: slow breathing tilt of the blade (rad). */
+  idleTilt: 0.04,
 };

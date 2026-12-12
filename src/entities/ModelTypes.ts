@@ -2,7 +2,7 @@
  * Contracts for primitive-geometry models (characters + weapons).
  * Implementations: CharacterModel.ts, WeaponModels.ts.
  */
-import type { WeaponCategory } from '../data/weapons';
+import type { WeaponModelKind } from '../data/weapons';
 
 /** Colours used to paint a blocky character. */
 export interface CharacterPalette {
@@ -34,4 +34,4 @@ export interface CharacterAnimState {
   moveDir?: number;
 }
 
-export type WeaponModelKind = WeaponCategory;
+export type { WeaponModelKind };
