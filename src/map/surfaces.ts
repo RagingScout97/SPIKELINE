@@ -178,6 +178,7 @@ const PHOTO_URLS: Record<PhotoMat, { color: string; normal: string }> = {
   tread: { color: new URL('../../assets/textures/tread_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/tread_normal.jpg', import.meta.url).href },
   planks: { color: new URL('../../assets/textures/planks_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/planks_normal.jpg', import.meta.url).href },
   paving: { color: new URL('../../assets/textures/paving_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/paving_normal.jpg', import.meta.url).href },
+  beach: { color: new URL('../../assets/textures/beach_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/beach_normal.jpg', import.meta.url).href },
 };
 
 interface PhotoTex { color: THREE.Texture; normal: THREE.Texture; ready: { value: number } }

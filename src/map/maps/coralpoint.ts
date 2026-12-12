@@ -11,9 +11,12 @@
  * The cabana is the high ground in the middle; the two lanes around it are
  * short and broken up by huts, planters and crates. No spike sites.
  */
-import { box, span, type MapBlockDef, type MapDef, type MapRampDef, type Vec3T } from '../MapTypes';
+import { box, span, type MapBlockDef, type MapDef, type MapPropDef, type MapRampDef, type Vec3T } from '../MapTypes';
+import type { SurfaceMat } from '../../data/surfaces';
 import { generateNav } from '../navgen';
-import { shell, sym, symAll, symPts, symRamp } from './kit';
+import { propBlocks } from '../propColliders';
+import { dressFace, surroundings } from './dressing';
+import { shell, sym, symPts, symRamp } from './kit';
 
 const HX = 28, HZ = 22;
 
@@ -35,48 +38,77 @@ const C = {
   wood: '#b07a4f',
 };
 
-/** Palm tree: trunk + canopy (canopy overhead, out of jump reach). */
-const palm = (x: number, z: number): MapBlockDef[] => [
-  box(x, z, 0.5, 0.5, 0, 4.2, C.trunk, 'wall'),
-  box(x, z, 3.2, 3.2, 4.2, 0.5, C.palm, 'trim'),
-];
+const props: MapPropDef[] = [];
+/** Blocks with one surface material. */
+const ms = (bs: MapBlockDef[], mat: SurfaceMat): MapBlockDef[] => bs.map(b => ({ ...b, mat }));
+/** Wooden crates with frames. */
+const crates = (bs: MapBlockDef[]): MapBlockDef[] => bs.map(b => {
+  props.push({ kind: 'crateframe', pos: [(b.min[0] + b.max[0]) / 2, b.min[1], (b.min[2] + b.max[2]) / 2], size: [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]], color: '#8a6440' });
+  return { ...b, mat: 'planks' };
+});
 
 const blocks: MapBlockDef[] = [
-  ...shell(HX, HZ, C.sand, C.boundary),
-  // Decor: terrace tiles round the cabana and two shallow-looking pools.
-  span(-9, -12, 9, 12, -0.495, 0.5, C.deckTiles, 'floor'),
-  ...sym(span(-8, 15, 4, 19, -0.49, 0.5, C.pool, 'floor')),
-  ...sym(span(-8.4, 14.6, 4.4, 15, -0.492, 0.5, C.poolEdge, 'floor')),
+  ...shell(HX, HZ, C.sand, C.stucco).map((b, i) => ({ ...b, mat: (i === 0 ? 'beach' : 'plaster') as SurfaceMat })),
+  // Decor: terrace paving round the cabana and two pools (water surface is a prop).
+  { ...span(-9, -12, 9, 12, -0.495, 0.5, C.deckTiles, 'floor'), mat: 'paving' },
+  ...ms(sym(span(-8, 15, 4, 19, -0.49, 0.5, '#2f8fa0', 'floor')), 'tiles'),
+  ...ms(sym(span(-8.4, 14.6, 4.4, 15, -0.492, 0.5, C.poolEdge, 'floor')), 'cement'),
   // Spawn shields (gaps at both ends), coral west / teal east.
-  ...sym(span(-21.5, -6, -20.5, 6, 0, 3.2, C.coral, 'wall'), C.teal),
-  ...sym(span(-21.7, -6.2, -20.3, 6.2, 3.2, 0.3, C.stucco, 'trim')),
+  ...ms(sym(span(-21.5, -6, -20.5, 6, 0, 3.2, C.coral, 'wall'), C.teal), 'plaster'),
+  ...ms(sym(span(-21.7, -6.2, -20.3, 6.2, 3.2, 0.3, C.stucco, 'trim')), 'cement'),
   // Cabana: walkable roof at 3 m, parapets on the west / east edges.
-  span(-6, -4, 6, 4, 0, 3, C.stucco, 'floor'),
-  span(-6, -4.05, 6, -3.95, 2.2, 0.3, C.yellow, 'trim'),
-  span(-6, 3.95, 6, 4.05, 2.2, 0.3, C.yellow, 'trim'),
-  ...sym(span(-6, -4, -5.5, 4, 3, 0.9, C.coral, 'cover'), C.teal),
-  // Huts (solid) with flat stucco roofs.
-  ...sym(span(-16, 8, -9, 14, 0, 4, C.coral, 'wall'), C.teal),
-  ...sym(span(-16.4, 7.6, -8.6, 14.4, 4, 0.4, C.stucco, 'trim')),
-  ...sym(span(9, 9, 14, 13, 0, 3.5, C.purple, 'wall')),
+  { ...span(-6, -4, 6, 4, 0, 3, C.stucco, 'floor'), mat: 'plaster' },
+  { ...span(-6, -4.05, 6, -3.95, 2.2, 0.3, C.yellow, 'trim'), mat: 'plaster' },
+  { ...span(-6, 3.95, 6, 4.05, 2.2, 0.3, C.yellow, 'trim'), mat: 'plaster' },
+  ...ms(sym(span(-6, -4, -5.5, 4, 3, 0.9, C.coral, 'cover'), C.teal), 'plaster'),
+  // Huts (solid) with stucco eaves; thatched roofs are props.
+  ...ms(sym(span(-16, 8, -9, 14, 0, 4, C.coral, 'wall'), C.teal), 'plaster'),
+  ...ms(sym(span(-16.4, 7.6, -8.6, 14.4, 4, 0.4, C.stucco, 'trim')), 'cement'),
+  ...ms(sym(span(9, 9, 14, 13, 0, 3.5, C.purple, 'wall')), 'plaster'),
   // Diving decks in the NE / SW corners (2 m) with a rail.
-  ...sym(span(18, 14, 28, 22, 0, 2, C.wood, 'floor')),
-  ...sym(span(18, 14, 18.4, 18, 2, 1.0, C.yellow, 'cover')),
-  // Cover: planters, loungers, crates.
-  ...sym(box(-12, 0, 2, 2, 0, 1.2, C.palm, 'cover')),
-  ...sym(box(-3, 13, 3, 1, 0, 0.7, C.purple, 'cover'), C.yellow),
-  ...sym(box(20, -15, 2, 2, 0, 2.2, C.crate, 'cover')),
-  ...sym(box(11, -17, 2, 2, 0, 1.2, C.crate, 'cover')),
-  ...sym(box(-17, 3.5, 1.4, 3, 0, 1.2, C.yellow, 'cover')),
-  ...sym(box(13, -4, 1.4, 1.4, 0, 1.2, C.crate, 'cover')),
-  ...symAll([...palm(-24, 16), ...palm(8, 19.5)]),
+  ...ms(sym(span(18, 14, 28, 22, 0, 2, C.wood, 'floor')), 'planks'),
+  ...ms(sym(span(18, 14, 18.4, 18, 2, 1.0, C.yellow, 'cover')), 'sheet'),
+  // Cover: planters (with small palms), loungers, crates.
+  ...ms(sym(box(-12, 0, 2, 2, 0, 1.2, '#efe8da', 'cover')), 'cement'),
+  ...ms(sym(box(-3, 13, 3, 1, 0, 0.7, C.purple, 'cover'), C.yellow), 'plaster'),
+  ...crates(sym(box(20, -15, 2, 2, 0, 2.2, C.crate, 'cover'))),
+  ...crates(sym(box(11, -17, 2, 2, 0, 1.2, C.crate, 'cover'))),
+  ...ms(sym(box(-17, 3.5, 1.4, 3, 0, 1.2, C.yellow, 'cover')), 'plaster'),
+  ...crates(sym(box(13, -4, 1.4, 1.4, 0, 1.2, C.crate, 'cover'))),
 ];
+
+// ---- Dressing (palms collide through their props; the rest is visual).
+for (const [x, z] of [[-24, 16], [8, 19.5], [24, -16], [-8, -19.5]] as [number, number][]) props.push({ kind: 'palm', pos: [x, 0, z], scale: 1.1 });
+for (const [x, z] of [[-12, 0], [12, 0]] as [number, number][]) {
+  props.push({ kind: 'deco', pos: [x, 1.2, z], size: [1.7, 0.04, 1.7], mat: 'beach', color: '#8a6a48' });
+  props.push({ kind: 'palm', pos: [x, 1.2, z], scale: 0.6 });
+}
+for (const [x, z] of [[-2, 15], [2, -15]] as [number, number][]) props.push({ kind: 'water', pos: [x, 0.008, z], size: [12, 0.006, 4], color: '#3ec7c2' });
+props.push({ kind: 'parasol', pos: [-0.6, 0, 11.6], color: '#f07a5a' }, { kind: 'parasol', pos: [0.6, 0, -11.6], color: '#22a99b' });
+for (const [x, z, w, d] of [[-12.5, 11, 7.8, 6.8], [12.5, -11, 7.8, 6.8], [11.5, 11, 5, 4], [-11.5, -11, 5, 4]] as [number, number, number, number][]) {
+  props.push({ kind: 'pagodaroof', pos: [x, z === 11 && x < 0 || z === -11 && x > 0 ? 4.4 : 3.5, z], size: [w, 0, d], color: '#c9a46a', mat: 'planks' });
+}
+// Boundary: white stucco with teal pilasters and windows.
+const WALL = { height: 7, dress: '#22a99b', dressMat: 'plaster' as const, frame: '#1d7f74', windowRate: 0.65 };
+dressFace({ alongX: true, plane: -HZ, normal: 1, a: -HX, b: HX, style: WALL }, props);
+dressFace({ alongX: true, plane: HZ, normal: -1, a: -HX, b: HX, style: WALL }, props);
+dressFace({ alongX: false, plane: -HX, normal: 1, a: -HZ, b: HZ, style: WALL }, props);
+dressFace({ alongX: false, plane: HX, normal: -1, a: -HZ, b: HZ, style: WALL }, props);
+// Outside: pastel beach houses and palms; to the south a beach and the open sea.
+surroundings({
+  minX: -HX, maxX: HX, minZ: -HZ, maxZ: HZ, ground: '#d8c8a4', groundMat: 'beach', trees: ['palm', 'palm', 'tree'], skipSides: [0],
+  palette: [['plaster', '#f6efe2'], ['plaster', '#f0b49a'], ['plaster', '#9fd8d0'], ['plaster', '#f6dc8a'], ['cement', '#e8e2d4']],
+}, props);
+props.push({ kind: 'deco', pos: [0, -1.4, -HZ - 13], size: [400, 1.38, 24], mat: 'beach', color: '#f0dcb0' });
+props.push({ kind: 'water', pos: [0, -1.6, -HZ - 135], size: [420, 0.6, 220], color: '#2f9fb4' });
+for (let x = -60; x <= 60; x += 9) props.push({ kind: 'palm', pos: [x + ((x * 7) % 5), -0.02, -HZ - 6 - ((x * 13) % 4)], scale: 1.5 });
+for (const x of [-20, 6, 30]) props.push({ kind: 'parasol', pos: [x, -0.02, -HZ - 14], color: x > 0 ? '#22a99b' : '#f07a5a' });
 
 const ramps: MapRampDef[] = [
   // Cabana: north ramp (top at the roof edge z = 4), south ramp mirrored.
-  ...symRamp({ min: [-1.5, 4], max: [1.5, 10], axis: 'z', y0: 3, y1: 0, baseY: 0, color: C.ramp }),
+  ...symRamp({ min: [-1.5, 4], max: [1.5, 10], axis: 'z', y0: 3, y1: 0, baseY: 0, color: C.ramp, mat: 'planks' }),
   // NE diving deck: ramp from the south (z 8 → 14).
-  ...symRamp({ min: [18.5, 8], max: [21.5, 14], axis: 'z', y0: 0, y1: 2, baseY: 0, color: C.ramp }),
+  ...symRamp({ min: [18.5, 8], max: [21.5, 14], axis: 'z', y0: 0, y1: 2, baseY: 0, color: C.ramp, mat: 'planks' }),
 ];
 
 const WEST: Vec3T[] = [[-25, 0, -4], [-25, 0, 0], [-25, 0, 4], [-24, 0, -8.5], [-24, 0, 8.5]];
@@ -109,9 +141,10 @@ export const CORALPOINT: MapDef = {
     { name: 'South Pool', min: [-20, -22], max: [20, -4] },
   ],
   dummies: [[-8, 0, 6], [8, 0, -6], [0, 3, 0], [-14, 0, 18], [14, 0, -18], [16, 0, 4]],
-  surfaces: { floor: 'tiles', wall: 'painted', boundary: 'painted', cover: 'wood' },
+  surfaces: { floor: 'paving', wall: 'plaster', boundary: 'plaster', cover: 'planks' },
+  props,
   ultOrbs: [],
-  nav: generateNav(blocks, ramps, { min: [-HX, -HZ], max: [HX, HZ] }, {
+  nav: generateNav([...blocks, ...propBlocks({ props })], ramps, { min: [-HX, -HZ], max: [HX, HZ] }, {
     step: 2,
     tagZones: [
       { tag: 'attackerSpawn', min: [-28, -10], max: [-21, 10] },

@@ -1,10 +1,12 @@
-// Map dressing (Foundry, Tidewater): photo textures, wall structure, props and
+// Map dressing (Foundry, Tidewater, Lanternyard, Coralpoint): photo textures, wall structure, props and
 // surroundings render without errors. Evidence: production/qa/evidence/<map>-dress-<spot>.png.
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const build = (map: string) => `${pathToFileURL(resolve('dist-single/index.html')).href}?manual=1&scene=match&map=${map}`;
+const build = (map: string) => `${pathToFileURL(resolve('dist-single/index.html')).href}?manual=1&${SMALL.includes(map) ? 'mode=ffa' : 'scene=match'}&map=${map}`;
+/** Deathmatch maps (opened in free-for-all). */
+const SMALL = ['lanternyard', 'coralpoint'];
 const EVIDENCE = 'production/qa/evidence';
 type G = { gameDebug: { game: {
   sm: { scene: { traverse(fn: (o: { name: string; count?: number }) => void): void } };
@@ -34,6 +36,20 @@ const MAPS: Record<string, Spot[]> = {
     ['b-garden', -43, 0, 22, Math.PI],
     ['defender-spawn', -4, 0, 44, Math.PI * 0.9],
   ],
+  lanternyard: [
+    ['south-court', 2, 0, -21, Math.PI * 0.95],
+    ['courtyard', -8, 0, -14, Math.PI * 0.85],
+    ['west-alley', -15, 0, -16, Math.PI],
+    ['tea-deck', -21.5, 2.4, 0, -Math.PI / 2],
+    ['pagoda', 6, 0, 13, 0.25],
+  ],
+  coralpoint: [
+    ['west-spawn', -25, 0, 2, -Math.PI * 0.55],
+    ['north-pool', -16, 0, 18, -Math.PI * 0.6],
+    ['cabana-roof', 2, 3, 1, Math.PI * 0.5],
+    ['south-lane', 15, 0, -18, Math.PI * 0.45],
+    ['dive-deck', 23, 2, 18, Math.PI * 0.25],
+  ],
 };
 
 for (const [map, spots] of Object.entries(MAPS)) test(`${map} renders its dressing: photo textures, props and surroundings`, async ({ page }) => {
@@ -52,7 +68,7 @@ for (const [map, spots] of Object.entries(MAPS)) test(`${map} renders its dressi
   });
   const total = Object.values(info).reduce((a, b) => a + b, 0);
   expect(Object.keys(info).length).toBeGreaterThan(8);
-  expect(total).toBeGreaterThan(500);
+  expect(total).toBeGreaterThan(SMALL.includes(map) ? 200 : 500);
   // Let the photo textures decode before the shots.
   await page.waitForTimeout(1500);
   for (const [name, x, y, z, yaw] of spots) {

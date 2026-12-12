@@ -4,7 +4,7 @@
  */
 import { MASK } from '../physics/CollisionWorld';
 import { PROP_COLLIDERS } from '../data/props';
-import type { MapDef, Vec3T } from './MapTypes';
+import type { MapBlockDef, MapDef, Vec3T } from './MapTypes';
 
 export interface PropBox { min: Vec3T; max: Vec3T; mask: number }
 
@@ -21,4 +21,9 @@ export function propColliders(def: Pick<MapDef, 'props'>): PropBox[] {
     out.push({ min: [p.pos[0] - w / 2, p.pos[1], p.pos[2] - d / 2], max: [p.pos[0] + w / 2, p.pos[1] + h, p.pos[2] + d / 2], mask: MASK.ALL });
   }
   return out;
+}
+
+/** Prop colliders as cover blocks, so generateNav keeps nav nodes off them. */
+export function propBlocks(def: Pick<MapDef, 'props'>): MapBlockDef[] {
+  return propColliders(def).map(c => ({ min: c.min, max: c.max, color: '#000000', kind: 'cover', mask: c.mask }));
 }

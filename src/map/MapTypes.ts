@@ -50,7 +50,8 @@ export interface MapRampDef {
 export type PropKind =
   | 'tree' | 'pine' | 'bin' | 'dumpster' | 'barrel' | 'pallet' | 'lamp' | 'ac' | 'pipe' | 'cone'
   | 'deco' | 'window' | 'building' | 'crateframe'
-  | 'palm' | 'bollard' | 'stall' | 'container' | 'crane' | 'ship' | 'water';
+  | 'palm' | 'bollard' | 'stall' | 'container' | 'crane' | 'ship' | 'water'
+  | 'awning' | 'lanternglow' | 'lanternstring' | 'parasol' | 'pagodaroof';
 
 /**
  * A dressing prop. Position is the centre of its footprint at its base (y = bottom).
@@ -64,7 +65,11 @@ export interface MapPropDef {
   yaw?: number;
   /** Uniform size multiplier (trees, barrels, lamps). */
   scale?: number;
-  /** Box size [x, y, z] for sized kinds: deco, window, building, pipe (x = length), crateframe, water. */
+  /**
+   * Box size [x, y, z] for sized kinds: deco, window, building, pipe (x = length), crateframe,
+   * water, awning, lanternglow, pagodaroof; for lanternstring the vector to its far end
+   * [dx, sag, dz].
+   */
   size?: Vec3T;
   color?: string;
   /** Surface material for deco / building / crateframe. */

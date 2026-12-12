@@ -137,3 +137,17 @@
   licence: {id: CC0-1.0}
   date: 2026-12-12
   ships: true
+- path: assets/textures/beach_color.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Ground054_1K-JPG_Color.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Ground054", url: "https://ambientcg.com/view?id=Ground054"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/beach_normal.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Ground054_1K-JPG_NormalGL.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Ground054", url: "https://ambientcg.com/view?id=Ground054"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true

@@ -74,37 +74,68 @@ export function dressWalls(g: WallDressing, props: MapPropDef[]): void {
 
   /** Dresses the face of cells `a..b` (along X when `alongX`) in row/column `o`. */
   function dressRun(alongX: boolean, o: number, a: number, b: number, dx: number, dz: number, yaw: number, st: WallStyle, roof: boolean): void {
-    const L = b - a, H = roof ? (g.roofY ?? 3.4) : st.height, dm = st.dressMat ?? 'cement';
     // Face plane: the cell edge toward the open side.
     const plane = alongX ? (dz > 0 ? o + 1 : o) : (dx > 0 ? o + 1 : o);
-    /** A box hugging the face: `u0..u1` along it, `depth` out from it, `y0..y0+h`. */
-    const strip = (u0: number, u1: number, y0: number, h: number, depth: number, mat: SurfaceMat, color: string) => {
-      const n = alongX ? dz : dx, c = plane + n * depth / 2, mid = (u0 + u1) / 2, len = u1 - u0;
-      props.push({ kind: 'deco', pos: alongX ? [mid, y0, c] : [c, y0, mid], size: alongX ? [len, h, depth] : [depth, h, len], mat, color });
-    };
-    const onFace = (u: number, y: number, out = 0): [number, number, number] =>
-      alongX ? [u, y, plane + dz * out] : [plane + dx * out, y, u];
-    strip(a, b, 0, 0.45, 0.1, 'cement', '#78736d');
-    if (!roof) strip(a - 0.12, b + 0.12, H - 0.32, 0.32, 0.2, dm, st.dress);
-    const bays = L >= 7 ? Math.round(L / 6) : 1;
-    for (let k = 1; k < bays; k++) {
-      const u = a + (k * L) / bays;
-      strip(u - 0.3, u + 0.3, 0, H - (roof ? 0 : 0.32), 0.16, dm, st.dress);
-      if (!roof && h01(u, o, 3) > 0.7) strip(u + 0.45, u + 0.6, 0.3, H - 0.5, 0.14, 'sheet', '#8c9196'); // downpipe
-    }
-    if (roof) {
-      const u = (a + b) / 2;
-      props.push({ kind: 'pipe', pos: onFace(u, H - 0.5, 0.28), yaw: alongX ? 0 : Math.PI / 2, size: [L, 0.24, 0], color: '#7d858c' });
-      props.push({ kind: 'pipe', pos: onFace(u, H - 0.2, 0.2), yaw: alongX ? 0 : Math.PI / 2, size: [L, 0.14, 0], color: '#a2683c' });
-      return;
-    }
-    const bay = L / bays, wr = st.windowRate ?? 0.72;
-    if (bay < 3 || H < 4.9) return;
-    for (let k = 0; k < bays; k++) {
-      const u = a + (k + 0.5) * bay, r = h01(u, o, 7);
-      if (r < 0.18) props.push({ kind: 'ac', pos: onFace(u, 2.5), yaw });
-      else if (r < 0.18 + wr) props.push({ kind: 'window', pos: onFace(u, 2.6), yaw, size: [Math.min(2.2, bay - 1.4), 1.5, 0], color: st.frame });
-    }
+    dressFace({ alongX, plane, normal: alongX ? dz : dx, a, b, style: st, roofY: roof ? (g.roofY ?? 3.4) : undefined, salt: o }, props);
+  }
+}
+
+/** One flat wall face to dress (see dressFace). */
+export interface WallFace {
+  /** The face runs along X (normal ±Z) when true, along Z (normal ±X) otherwise. */
+  alongX: boolean;
+  /** Coordinate of the face plane on the normal axis. */
+  plane: number;
+  /** Which way the face looks along the normal axis: +1 or -1. */
+  normal: number;
+  /** Extent along the face. */
+  a: number; b: number;
+  style: WallStyle;
+  /** Under a low roof at this height: service pipes instead of cornice and windows. */
+  roofY?: number;
+  /** Hash salt (varies windows / AC / downpipes between faces). */
+  salt?: number;
+  /** Lowest y of the face (default 0). */
+  base?: number;
+}
+
+/**
+ * Dresses one wall face: concrete skirting, a cornice under the top, pilasters
+ * every ~6 m and, between them, framed windows or wall AC units (or, under a
+ * roof, service pipes). Appends visual-only props to `props`.
+ */
+export function dressFace(f: WallFace, props: MapPropDef[]): void {
+  const { alongX, plane, normal: n, a, b, style: st } = f;
+  const roof = f.roofY !== undefined, y0 = f.base ?? 0, o = f.salt ?? plane;
+  const L = b - a, H = roof ? f.roofY! : st.height, dm = st.dressMat ?? 'cement';
+  const yaw = alongX ? (n > 0 ? 0 : Math.PI) : (n > 0 ? Math.PI / 2 : -Math.PI / 2);
+  /** A box hugging the face: `u0..u1` along it, `depth` out from it, `y..y+h`. */
+  const strip = (u0: number, u1: number, y: number, h: number, depth: number, mat: SurfaceMat, color: string) => {
+    const c = plane + n * depth / 2, mid = (u0 + u1) / 2, len = u1 - u0;
+    props.push({ kind: 'deco', pos: alongX ? [mid, y, c] : [c, y, mid], size: alongX ? [len, h, depth] : [depth, h, len], mat, color });
+  };
+  const onFace = (u: number, y: number, out = 0): [number, number, number] =>
+    alongX ? [u, y, plane + n * out] : [plane + n * out, y, u];
+  strip(a, b, y0, 0.45, 0.1, 'cement', '#78736d');
+  if (!roof) strip(a - 0.12, b + 0.12, H - 0.32, 0.32, 0.2, dm, st.dress);
+  const bays = L >= 7 ? Math.round(L / 6) : 1;
+  for (let k = 1; k < bays; k++) {
+    const u = a + (k * L) / bays;
+    strip(u - 0.3, u + 0.3, y0, H - y0 - (roof ? 0 : 0.32), 0.16, dm, st.dress);
+    if (!roof && h01(u, o, 3) > 0.7) strip(u + 0.45, u + 0.6, y0 + 0.3, H - y0 - 0.5, 0.14, 'sheet', '#8c9196'); // downpipe
+  }
+  if (roof) {
+    const u = (a + b) / 2;
+    props.push({ kind: 'pipe', pos: onFace(u, H - 0.5, 0.28), yaw: alongX ? 0 : Math.PI / 2, size: [L, 0.24, 0], color: '#7d858c' });
+    props.push({ kind: 'pipe', pos: onFace(u, H - 0.2, 0.2), yaw: alongX ? 0 : Math.PI / 2, size: [L, 0.14, 0], color: '#a2683c' });
+    return;
+  }
+  const bay = L / bays, wr = st.windowRate ?? 0.72;
+  if (bay < 3 || H - y0 < 4.9) return;
+  for (let k = 0; k < bays; k++) {
+    const u = a + (k + 0.5) * bay, r = h01(u, o, 7);
+    if (r < 0.18) props.push({ kind: 'ac', pos: onFace(u, y0 + 2.5), yaw });
+    else if (r < 0.18 + wr) props.push({ kind: 'window', pos: onFace(u, y0 + 2.6), yaw, size: [Math.min(2.2, bay - 1.4), 1.5, 0], color: st.frame });
   }
 }
 

@@ -210,6 +210,63 @@ function propParts(p: MapPropDef): Part[] {
       add('box', 'water', c ?? '#2b6074', local(0, sy / 2, 0, sx, sy, sz), false);
       break;
     }
+    case 'awning': {
+      // Market awning over a stall box (size = the box): corner posts and a sloped striped canopy.
+      const [sx, sy, sz] = p.size ?? [2, 1.2, 2], col = c ?? '#c0453a', top = Math.max(2.6, sy + 1.3);
+      for (const x of [-1, 1]) for (const z of [-1, 1]) add('box', 'planks', '#6e5236', local(x * (sx / 2 + 0.05), top / 2, z * (sz / 2 + 0.05), 0.08, top, 0.08));
+      const stripes = Math.max(3, Math.round((sx + 0.6) / 0.42)), sw = (sx + 0.6) / stripes;
+      for (let i = 0; i < stripes; i++) add('box', 'plain', i % 2 ? '#f1e6d2' : col, local(-(sx + 0.6) / 2 + sw * (i + 0.5), top + 0.05, 0, sw, 0.05, sz + 0.7, -0.18, 0, 0));
+      add('box', 'plain', col, local(0, top - 0.22, -(sz + 0.7) / 2 * Math.cos(0.18) + 0.02, sx + 0.6, 0.3, 0.03, 0, 0, 0), false); // valance
+      break;
+    }
+    case 'lanternglow': {
+      // Paper lantern shell around a lantern block: glowing body, dark caps and ribs.
+      const [sx, sy, sz] = p.size ?? [1, 0.9, 1], col = c ?? '#ffcf4d';
+      add('box', 'glow', col, local(0, sy / 2, 0, sx + 0.04, sy * 0.82, sz + 0.04), false);
+      for (const y of [0.04, sy - 0.04]) add('box', 'plain', '#2a1c1c', local(0, y, 0, sx + 0.1, 0.1, sz + 0.1), false);
+      for (const x of [-1, 1]) add('box', 'plain', '#5a2a22', local(x * (sx / 2 + 0.03), sy / 2, 0, 0.03, sy * 0.8, 0.06), false);
+      add('box', 'plain', '#c8423a', local(0, -0.25, 0, 0.06, 0.4, 0.06), false); // tassel
+      break;
+    }
+    case 'lanternstring': {
+      // A sagging wire from pos to pos + [dx, 0, dz] with small glowing lanterns hanging from it.
+      const [dx, sag, dz] = p.size ?? [10, 0.8, 0], n = Math.max(4, Math.round(Math.hypot(dx, dz) / 2.2));
+      const at = (t: number): [number, number, number] => [dx * t, -sag * 4 * t * (1 - t), dz * t];
+      for (let i = 0; i < n; i++) {
+        const [x0, y0, z0] = at(i / n), [x1, y1, z1] = at((i + 1) / n);
+        const len = Math.hypot(x1 - x0, y1 - y0, z1 - z0), hz = Math.hypot(x1 - x0, z1 - z0);
+        add('box', 'plain', '#2a2422', local((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, 0.03, 0.03, len, Math.atan2(-(y1 - y0), hz), Math.atan2(x1 - x0, z1 - z0), 0), false);
+        if (i === 0) continue;
+        const glow = i % 3 === 0 ? '#ff6f61' : i % 3 === 1 ? '#ffcf4d' : '#ffe9a8';
+        add('box', 'glow', glow, local(x0, y0 - 0.32, z0, 0.3, 0.38, 0.3), false);
+        add('box', 'plain', '#2a1c1c', local(x0, y0 - 0.11, z0, 0.2, 0.05, 0.2), false);
+      }
+      break;
+    }
+    case 'parasol': {
+      const col = c ?? '#f07a5a';
+      add('cyl6', 'plain', '#e8e2d6', local(0, 1.2, 0, 0.07, 2.4, 0.07));
+      add('cone12', 'plain', col, local(0, 2.55, 0, 2.9, 0.55, 2.9));
+      add('cone12', 'plain', '#f6efe2', local(0, 2.56, 0, 1.2, 0.56, 1.2), false);
+      add('ico', 'plain', '#e8e2d6', local(0, 2.86, 0, 0.12, 0.12, 0.12), false);
+      add('cyl12', 'plain', '#d8d0c0', local(0, 0.04, 0, 0.6, 0.08, 0.6));
+      break;
+    }
+    case 'pagodaroof': {
+      // Two flared tiers of tiled roof with up-turned corners and a gold finial (size = footprint).
+      const [sx, , sz] = p.size ?? [8, 0, 8], col = c ?? '#2f2a36', m = p.mat ?? 'sheet';
+      add('box', m, col, local(0, 0.15, 0, sx + 1.8, 0.3, sz + 1.8));
+      add('box', m, col, local(0, 0.55, 0, sx + 0.6, 0.5, sz + 0.6));
+      add('box', m, col, local(0, 1.15, 0, sx * 0.62, 0.3, sz * 0.62));
+      add('box', m, col, local(0, 1.5, 0, sx * 0.42, 0.45, sz * 0.42));
+      add('box', 'plain', m === 'sheet' ? '#c8423a' : '#8a6a44', local(0, 0.95, 0, sx * 0.5, 0.35, sz * 0.5), false);
+      for (const x of [-1, 1]) for (const z of [-1, 1]) {
+        add('box', m, col, local(x * (sx / 2 + 0.75), 0.42, z * (sz / 2 + 0.75), 0.35, 0.25, 0.9, x * z > 0 ? -0.5 : 0.5, Math.PI / 4, 0), false);
+      }
+      add('cone6', 'plain', '#e7b43c', local(0, 2.1, 0, 0.35, 0.8, 0.35), false);
+      add('ico', 'plain', '#e7b43c', local(0, 1.78, 0, 0.3, 0.3, 0.3), false);
+      break;
+    }
     case 'deco': {
       const [sx, sy, sz] = p.size ?? [1, 1, 1];
       add('box', p.mat ?? 'cement', c ?? '#9a9a9a', local(0, sy / 2, 0, sx, sy, sz));

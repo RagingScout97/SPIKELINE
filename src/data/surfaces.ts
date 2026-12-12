@@ -8,12 +8,12 @@ import type { BlockKind } from '../map/MapTypes';
 export type ProcMat = 'concrete' | 'metal' | 'wood' | 'tiles' | 'sand' | 'painted' | 'brick';
 
 /** Photo surface materials: CC0 colour + normal maps from ambientCG (assets/textures, see assets/provenance.yaml). */
-export type PhotoMat = 'asphalt' | 'slab' | 'cement' | 'brickwork' | 'plaster' | 'sheet' | 'tread' | 'planks' | 'paving';
+export type PhotoMat = 'asphalt' | 'slab' | 'cement' | 'brickwork' | 'plaster' | 'sheet' | 'tread' | 'planks' | 'paving' | 'beach';
 
 /** The surface materials a block or ramp can use. 'plain' = untextured (smooth colour). */
 export type SurfaceMat = ProcMat | PhotoMat | 'plain';
 
-export const PHOTO_MATS: readonly PhotoMat[] = ['asphalt', 'slab', 'cement', 'brickwork', 'plaster', 'sheet', 'tread', 'planks', 'paving'];
+export const PHOTO_MATS: readonly PhotoMat[] = ['asphalt', 'slab', 'cement', 'brickwork', 'plaster', 'sheet', 'tread', 'planks', 'paving', 'beach'];
 
 export const SURFACE_MATS: readonly SurfaceMat[] = ['concrete', 'metal', 'wood', 'tiles', 'sand', 'painted', 'brick', ...PHOTO_MATS, 'plain'];
 
@@ -42,6 +42,7 @@ export const PHOTO_SURFACES: Record<PhotoMat, PhotoSpec> = {
   tread: { scale: 1.2, tint: 0.5, normal: 1.0, gain: 3.4 },
   planks: { scale: 1.6, tint: 0.45, normal: 1.0, gain: 3.2 },
   paving: { scale: 2.5, tint: 0.35, normal: 1.0, gain: 1.0 },
+  beach: { scale: 4, tint: 0.5, normal: 0.8, gain: 1.3 },
 };
 
 export interface SurfaceSpec {
