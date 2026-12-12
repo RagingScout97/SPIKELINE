@@ -8,7 +8,7 @@ import type { TeamChoice } from '../../../src/core/matchConfig';
 
 const P = (pid: number, team: TeamChoice = 'auto'): LobbyPlayer => ({ pid, name: `P${pid}`, agent: 'phantom', team, side: 'attackers', ready: false, host: pid === 0 });
 const flush = async (n = 20) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
-const AGENTS = ['phantom', 'vortex', 'echo', 'rift', 'mist', 'tempest', 'aegis', 'trapper'];
+const AGENTS = ['phantom', 'vortex', 'echo', 'rift', 'mist', 'aegis'];
 
 describe('team balancing', () => {
   it('puts the second human on the other side, then alternates', () => {

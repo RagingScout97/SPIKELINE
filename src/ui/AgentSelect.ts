@@ -1,5 +1,5 @@
 /**
- * Agent select screen (Stage 3b): eight agent cards with role and colour;
+ * Agent select screen (Stage 3b): six agent cards with role and colour;
  * selecting one shows its four abilities; LOCK IN starts the match.
  */
 import { AGENTS, agentById } from '../data/agents';

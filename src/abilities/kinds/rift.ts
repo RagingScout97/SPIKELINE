@@ -1,4 +1,4 @@
-/** Rift (Initiator) behaviours: Breach Wave, Seeker, Concussive Charge, Earthbreaker (see data/agents/rift.ts). */
+/** Rift (Initiator) behaviours: Breach Wave, Seeker, Earthbreaker (see data/agents/rift.ts; Launch Pad lives in movers.ts). */
 import { registerKind } from '../registry';
 import type { AbilitySystem } from '../AbilitySystem';
 import type { AbilityDef, AbilityEntity } from '../types';
@@ -191,71 +191,6 @@ registerKind('seeker', {
     else if (s.side === 'attackers' && s.executing && s.sitePos && flatDist(bot.pos, s.sitePos) < def.params.seekRange) target = s.sitePos;
     if (!target) return false;
     sys.lookAt(bot, target);
-    return sys.activate(bot, def.slot) === 'ok';
-  },
-});
-
-// ---------------------------------------------------------------- concussive charge
-
-/** Wall the user faces within `range` (vertical surface), or null. */
-function wallInFront(sys: AbilitySystem, user: Combatant, range: number) {
-  user.eye(tmpA);
-  user.forward(tmpB);
-  const hit = sys.world.raycast(tmpA, tmpB, range, MASK.MOVE);
-  return hit && Math.abs(hit.normal.y) < 0.5 ? hit : null;
-}
-
-/**
- * Concussive Charge: sticks to the wall the user aims at (within `range`;
- * refused without one). After `delay` s it detonates through the wall,
- * concussing for `concuss` s every enemy within `radius` laterally and up to
- * `radius` in front of / `depth` behind the wall.
- */
-registerKind('concussiveCharge', {
-  activate(sys, user, def) {
-    const p = def.params;
-    const hit = wallInFront(sys, user, p.range);
-    if (!hit) return false;
-    const n = hit.normal;
-    const at = { x: hit.point.x + n.x * 0.06, y: hit.point.y, z: hit.point.z + n.z * 0.06 };
-    sys.spawn(user, 'concussiveCharge', def.id, at, {
-      life: p.delay + 0.4, state: 'armed', radius: p.radius,
-      data: { nx: n.x, nz: n.z, delay: p.delay, radius: p.radius, depth: p.depth, concuss: p.concuss },
-      shape: { type: 'box', color: def.color, opacity: 1, size: { x: 0.35, y: 0.35, z: 0.12 }, glow: true, pulse: 3, yaw: Math.atan2(n.x, n.z) },
-    });
-    sys.emit(user.id, def.id, 'impact', at);
-    return true;
-  },
-  update(sys, e) {
-    const d = e.data;
-    if (e.state !== 'armed') {
-      if (e.shape) { const k = Math.min(1, (e.age - d.delay) / 0.4); e.shape.size.x = d.radius * 2 * k; e.shape.opacity = 0.9 * (1 - k); }
-      return;
-    }
-    if (e.age < d.delay) return;
-    e.state = 'boom';
-    sys.emit(e.ownerId, e.abilityId, 'activate', e.pos);
-    for (const c of sys.combatants()) {
-      if (!c.alive || c.squad === e.squad) continue;
-      const rx = c.pos.x - e.pos.x, rz = c.pos.z - e.pos.z, ry = c.pos.y + 1 - e.pos.y;
-      const along = rx * d.nx + rz * d.nz; // + in front of the wall, − behind it
-      const lat = Math.abs(rx * d.nz - rz * d.nx);
-      if (lat > d.radius || along > d.radius || along < -d.depth || Math.abs(ry) > 3) continue;
-      c.status.concuss = Math.max(c.status.concuss, d.concuss);
-      sys.emit(c.id, e.abilityId, 'hit', c.pos);
-    }
-    // Flat shock ring on the ground through the wall.
-    e.pos.y = sys.groundY(e.pos) + 0.05;
-    e.shape = { type: 'ring', color: '#ffb347', opacity: 0.9, size: { x: 0.1, y: 0.05, z: 0 }, glow: true };
-  },
-  botUse(sys, bot, def, s) {
-    if (!s.live || s.enemy || !s.lastEnemyPos || sys.rng() > 0.3) return false;
-    const d = flatDist(bot.pos, s.lastEnemyPos);
-    if (d > def.params.range + def.params.depth) return false;
-    sys.lookAt(bot, s.lastEnemyPos);
-    bot.pitch = 0;
-    const hit = wallInFront(sys, bot, def.params.range);
-    if (!hit || hit.distance > d) return false; // no wall between us and them
     return sys.activate(bot, def.slot) === 'ok';
   },
 });

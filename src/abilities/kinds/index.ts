@@ -4,6 +4,6 @@ import './vortex';
 import './echo';
 import './rift';
 import './mist';
-import './tempest';
+import './zones';
 import './aegis';
-import './trapper';
+import './movers';

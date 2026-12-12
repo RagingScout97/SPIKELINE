@@ -7,7 +7,7 @@ const build = (query: string): string => `${pathToFileURL(resolve('dist-single/i
 const EVIDENCE = 'production/qa/evidence';
 const step = (page: Page, n: number, draw = true) => page.evaluate(([k, d]) => window.game!.step(k as number, d as boolean), [n, draw] as const);
 
-const AGENT_IDS = ['phantom', 'vortex', 'echo', 'rift', 'mist', 'tempest', 'aegis', 'trapper'];
+const AGENT_IDS = ['phantom', 'vortex', 'echo', 'rift', 'mist', 'aegis'];
 
 /** Lines up bots (dressed as `ids`) 3 m in front of the player; `back` turns them away. */
 async function lineup(page: Page, ids: string[], back: boolean): Promise<void> {

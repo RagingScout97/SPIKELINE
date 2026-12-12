@@ -3,7 +3,6 @@ import { registerKind } from '../registry';
 import { ABILITY_TUNING } from '../../data/abilities';
 import { MASK } from '../../physics/CollisionWorld';
 import { flatDist } from './common';
-import { WHO_ENEMIES, aimLob, animateZone, applyZone, canisterShape, flyCanister, openZone, zoneTarget } from './tempest';
 import type { V3 } from '../../utils/math';
 
 /**
@@ -106,40 +105,6 @@ registerKind('smokeWall', {
     const d = flatDist(bot.pos, t);
     if (d < 8 || d > 30 || sys.rng() > 0.3) return false;
     sys.lookAt(bot, { x: t.x, y: bot.pos.y + 1.5, z: t.z });
-    return sys.activate(bot, def.slot) === 'ok';
-  },
-});
-
-/**
- * Toxic Zone: lobbed canister; where it rests, a toxic cloud (radius, duration)
- * deals `dps` to enemies inside and nearsights them while they stay (+`nearsight` s).
- * Does not block sight. States: 'fly' → 'zone'.
- */
-registerKind('toxicZone', {
-  activate(sys, user, def) {
-    const p = def.params;
-    sys.throwFrom(user, def, 'toxicZone', p.speed, p.lob, {
-      radius: 0.13, life: p.maxFlight + p.duration + 0.1, state: 'fly',
-      data: { maxFlight: p.maxFlight, radius: p.radius, duration: p.duration, dps: p.dps, nearsight: p.nearsight, height: 3, who: WHO_ENEMIES, slow: 0 },
-      shape: canisterShape(def.color),
-    });
-    return true;
-  },
-  update(sys, e, dt) {
-    if (e.state === 'fly') {
-      if (flyCanister(sys, e, dt)) {
-        openZone(sys, e, e.data.duration, 2.4, '#5fd36f', 0.3);
-        sys.emit(e.ownerId, e.abilityId, 'impact', e.pos);
-      }
-      return;
-    }
-    animateZone(e, 0.3);
-    applyZone(sys, e, dt);
-  },
-  botUse(sys, bot, def, s) {
-    const t = zoneTarget(bot, s, def.params.radius + 3, 22);
-    if (!t || sys.rng() > 0.35) return false;
-    if (!aimLob(sys, bot, t, def.params.speed, def.params.lob)) return false;
     return sys.activate(bot, def.slot) === 'ok';
   },
 });

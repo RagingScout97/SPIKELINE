@@ -1,5 +1,4 @@
-// Aegis (Barrier Wall, Healing Pulse, Defensive Sensor, Fortress) and
-// Trapper (Tripwire, Proximity Mine, Recon Camera, Lockdown Trap), tested
+// Aegis (Barrier Wall, Healing Pulse, Defensive Sensor, Fortress), tested
 // headlessly in a small walled arena.
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../../../src/core/EventBus';
@@ -12,7 +11,6 @@ import type { AbilityEntity } from '../../../src/abilities/types';
 import { stepMover } from '../../../src/player/Movement';
 import { makeRng } from '../../../src/utils/rng';
 import { AEGIS } from '../../../src/data/agents/aegis';
-import { TRAPPER } from '../../../src/data/agents/trapper';
 
 const DT = 1 / 60;
 
@@ -54,7 +52,6 @@ function arena() {
 
 const P = {
   wall: AEGIS.abilities[0].params, heal: AEGIS.abilities[1].params, sensor: AEGIS.abilities[2].params, fort: AEGIS.abilities[3].params,
-  wire: TRAPPER.abilities[0].params, mine: TRAPPER.abilities[1].params, cam: TRAPPER.abilities[2].params, lock: TRAPPER.abilities[3].params,
 };
 
 describe('Barrier Wall', () => {
@@ -67,7 +64,7 @@ describe('Barrier Wall', () => {
     expect(hit?.distance).toBeCloseTo(P.wall.distance - P.wall.thickness / 2, 1);
     expect(sys.canSee({ x: 1, y: 1.6, z: 0 }, { x: 1, y: 1.6, z: -8 })).toBe(false);
     // An enemy walking toward the wall from the far side stops at it.
-    const enemy = mk(2, 1, 0.5, -8, Math.PI, 'trapper'); // faces +Z
+    const enemy = mk(2, 1, 0.5, -8, Math.PI, 'echo'); // faces +Z
     walking.add(enemy);
     run(3);
     expect(enemy.pos.z).toBeLessThan(-P.wall.distance - 0.2);
@@ -116,9 +113,9 @@ describe('Healing Pulse', () => {
   it('hurt user and nearby ally heal by total, enemy and distant ally do not', () => {
     const { sys, mk, run } = arena();
     const aegis = mk(1, 0, 0, 0, 0, 'aegis');
-    const ally = mk(2, 0, 3, 0, 0, 'trapper');
-    const far = mk(3, 0, 30, 0, 0, 'trapper');
-    const enemy = mk(4, 1, -3, 0, 0, 'trapper');
+    const ally = mk(2, 0, 3, 0, 0, 'echo');
+    const far = mk(3, 0, 30, 0, 0, 'echo');
+    const enemy = mk(4, 1, -3, 0, 0, 'echo');
     for (const c of [aegis, ally, far, enemy]) c.health.hp = 30;
     sys.stateOf(aegis)!.charges[1] = 1;
     expect(sys.activate(aegis, 'ability2')).toBe('ok');
@@ -134,8 +131,8 @@ describe('Defensive Sensor', () => {
   it('enemy in radius with line of sight revealed, enemy behind wall not', () => {
     const { sys, mk, run, ents } = arena();
     const aegis = mk(1, 0, 0, -14, 0, 'aegis');
-    const seen = mk(2, 1, 5, -16, 0, 'trapper');
-    const hidden = mk(3, 1, 0, -23, 0, 'trapper'); // behind the z = −20 wall, within radius
+    const seen = mk(2, 1, 5, -16, 0, 'echo');
+    const hidden = mk(3, 1, 0, -23, 0, 'echo'); // behind the z = −20 wall, within radius
     aegis.pitch = -0.4;
     expect(sys.activate(aegis, 'signature')).toBe('ok');
     const sensor = ents('defensiveSensor')[0];
@@ -160,9 +157,9 @@ describe('Fortress', () => {
   it('ally inside takes reduced damage, enemy inside slowed, enemy outside unaffected', () => {
     const { sys, mk, run } = arena();
     const aegis = mk(1, 0, 0, 0, 0, 'aegis');
-    const ally = mk(2, 0, 2, 0, 0, 'trapper');
-    const inside = mk(3, 1, -3, 0, 0, 'trapper');
-    const outside = mk(4, 1, 20, 0, 0, 'trapper');
+    const ally = mk(2, 0, 2, 0, 0, 'echo');
+    const inside = mk(3, 1, -3, 0, 0, 'echo');
+    const outside = mk(4, 1, 20, 0, 0, 'echo');
     sys.addUlt(aegis, 10);
     expect(sys.activate(aegis, 'ultimate')).toBe('ok');
     run(0.5);
@@ -173,162 +170,5 @@ describe('Fortress', () => {
     expect(outside.status.slow).toBe(0);
     run(P.fort.duration + 0.5);
     expect(ally.status.dmgReduce).toBe(0);
-  });
-});
-
-describe('Tripwire', () => {
-  it('enemy walking through slowed and revealed, wire consumed', () => {
-    const { sys, mk, run, walking, ents } = arena();
-    const trapper = mk(1, 0, 20, -8, -Math.PI / 2, 'trapper'); // faces +X (east wall)
-    sys.stateOf(trapper)!.charges[0] = 1;
-    expect(sys.activate(trapper, 'ability1')).toBe('ok');
-    const w = ents('tripwire')[0];
-    expect(w.shape?.allyOnly).toBe(true);
-    expect(w.shape!.size.x).toBeCloseTo(6, 0); // spans the 6 m corridor
-    // An ally walks through first: nothing happens.
-    const ally = mk(2, 0, 21, -12, Math.PI, 'aegis');
-    walking.add(ally);
-    run(1.5);
-    expect(ally.pos.z).toBeGreaterThan(-8);
-    expect(ally.status.slow).toBe(0);
-    expect(ents('tripwire').length).toBe(1);
-    const enemy = mk(3, 1, 19, -12, Math.PI, 'aegis'); // walks +Z across the wire
-    walking.add(enemy);
-    run(1.5);
-    expect(enemy.status.slowAmount).toBeCloseTo(P.wire.slow);
-    expect(enemy.status.reveal).toBeGreaterThan(0);
-    expect(ents('tripwire').length).toBe(0);
-  });
-
-  it('wall with no opposite wall refused', () => {
-    const { sys, mk } = arena();
-    const trapper = mk(1, 0, 0, -15, 0, 'trapper'); // faces the lone z = −20 wall
-    sys.stateOf(trapper)!.charges[0] = 1;
-    expect(sys.activate(trapper, 'ability1')).toBe('refused');
-    expect(sys.stateOf(trapper)!.charges[0]).toBe(1);
-  });
-
-  it('wire shot destroyed', () => {
-    const { sys, mk, run, shoot, ents } = arena();
-    const trapper = mk(1, 0, 20, -8, -Math.PI / 2, 'trapper');
-    sys.stateOf(trapper)!.charges[0] = 1;
-    sys.activate(trapper, 'ability1');
-    shoot(ents('tripwire')[0], P.wire.hp);
-    run(DT);
-    expect(ents('tripwire').length).toBe(0);
-  });
-});
-
-describe('Proximity Mine', () => {
-  function armedMine() {
-    const a = arena();
-    const trapper = a.mk(1, 0, 0, 0, 0, 'trapper');
-    a.sys.stateOf(trapper)!.charges[1] = 1;
-    trapper.pitch = -0.3;
-    expect(a.sys.activate(trapper, 'ability2')).toBe('ok');
-    a.run(2 + P.mine.armTime);
-    const mine = a.ents('proximityMine')[0];
-    expect(mine.state).toBe('armed');
-    return { ...a, trapper, mine };
-  }
-
-  it('ally next to armed mine ignored, enemy near it damaged', () => {
-    const { mk, run, mine, ents } = armedMine();
-    const ally = mk(2, 0, mine.pos.x + 1, mine.pos.z, 0, 'aegis');
-    run(0.3);
-    expect(ents('proximityMine').length).toBe(1);
-    expect(ally.health.hp).toBe(100);
-    const far = mk(4, 1, mine.pos.x + 30, mine.pos.z, 0, 'aegis');
-    const enemy = mk(3, 1, mine.pos.x - 1, mine.pos.z, 0, 'aegis');
-    run(0.3);
-    expect(enemy.health.hp).toBeLessThan(100);
-    expect(enemy.health.hp).toBeGreaterThan(100 - P.mine.damage - 1);
-    expect(ally.health.hp).toBe(100);
-    expect(far.health.hp).toBe(100);
-    expect(ents('proximityMine').length).toBe(0);
-  });
-
-  it('mine shot destroyed without exploding', () => {
-    const { mk, run, mine, shoot, ents } = armedMine();
-    shoot(mine, P.mine.hp);
-    run(DT);
-    expect(ents('proximityMine').length).toBe(0);
-    const enemy = mk(3, 1, mine.pos.x, mine.pos.z, 0, 'aegis');
-    run(0.3);
-    expect(enemy.health.hp).toBe(100);
-  });
-
-  it('unarmed mine enemy nearby no explosion', () => {
-    const { sys, mk, run, ents } = arena();
-    const trapper = mk(1, 0, 0, 0, 0, 'trapper');
-    sys.stateOf(trapper)!.charges[1] = 1;
-    trapper.pitch = -1.2; // drop it at the feet
-    sys.activate(trapper, 'ability2');
-    const enemy = mk(3, 1, 0, -1.5, 0, 'aegis');
-    run(P.mine.armTime * 0.5);
-    expect(enemy.health.hp).toBe(100);
-    expect(ents('proximityMine').length).toBe(1);
-  });
-});
-
-describe('Recon Camera', () => {
-  it('visible enemy revealed, enemy behind wall not', () => {
-    const { sys, mk, run, ents } = arena();
-    const trapper = mk(1, 0, 0, -15, 0, 'trapper'); // faces the z = −20 wall, 5 m away
-    const seen = mk(2, 1, 8, -5, 0, 'aegis');
-    const hidden = mk(3, 1, 0, -30, 0, 'aegis');
-    expect(sys.activate(trapper, 'signature')).toBe('ok');
-    const cam = ents('reconCamera')[0];
-    expect(cam.pos.z).toBeGreaterThan(-20);
-    run(1);
-    expect(seen.status.reveal).toBeGreaterThan(0);
-    expect(hidden.status.reveal).toBe(0);
-  });
-
-  it('no wall in range refused', () => {
-    const { sys, mk } = arena();
-    const trapper = mk(1, 0, 0, 0, 0, 'trapper'); // wall is 20 m away
-    expect(sys.activate(trapper, 'signature')).toBe('refused');
-  });
-
-  it('camera shot destroyed', () => {
-    const { sys, mk, run, shoot, ents } = arena();
-    const trapper = mk(1, 0, 0, -15, 0, 'trapper');
-    sys.activate(trapper, 'signature');
-    shoot(ents('reconCamera')[0], P.cam.hp);
-    run(DT);
-    expect(ents('reconCamera').length).toBe(0);
-  });
-});
-
-describe('Lockdown Trap', () => {
-  it('after windup enemies inside heavily slowed, outside and allies not', () => {
-    const { sys, mk, run } = arena();
-    const trapper = mk(1, 0, 0, 0, 0, 'trapper');
-    const inside = mk(2, 1, 6, -5, 0, 'aegis');
-    const outside = mk(3, 1, 30, 0, 0, 'aegis');
-    const ally = mk(4, 0, 2, -3, 0, 'aegis');
-    sys.addUlt(trapper, 10);
-    expect(sys.activate(trapper, 'ultimate')).toBe('ok');
-    run(P.lock.windup * 0.5);
-    expect(inside.status.slow).toBe(0);
-    run(P.lock.windup * 0.5 + 0.1);
-    expect(inside.status.slowAmount).toBeCloseTo(P.lock.slow);
-    expect(inside.status.slow).toBeGreaterThan(P.lock.duration - 0.5);
-    expect(outside.status.slow).toBe(0);
-    expect(ally.status.slow).toBe(0);
-  });
-
-  it('shot during windup cancelled', () => {
-    const { sys, mk, run, shoot, ents } = arena();
-    const trapper = mk(1, 0, 0, 0, 0, 'trapper');
-    const inside = mk(2, 1, 6, -5, 0, 'aegis');
-    sys.addUlt(trapper, 10);
-    sys.activate(trapper, 'ultimate');
-    run(0.5);
-    shoot(ents('lockdownTrap')[0], P.lock.hp);
-    run(P.lock.windup + 0.5);
-    expect(ents('lockdownTrap').length).toBe(0);
-    expect(inside.status.slow).toBe(0);
   });
 });

@@ -270,7 +270,7 @@
 #agent-select.hidden { display: none; }
 #agent-select .as-panel { width: min(1100px, 95vw); }
 #agent-select .as-title { font-size: 26px; font-weight: 900; letter-spacing: 6px; margin-bottom: 18px; }
-#agent-select .as-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; }
+#agent-select .as-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
 #agent-select .as-card { cursor: pointer; border: 1px solid var(--line); border-radius: 5px; padding: 10px 8px; text-align: center; background: rgba(255,255,255,0.03); transition: transform 0.08s, border-color 0.08s; }
 #agent-select .as-card:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.4); }
 #agent-select .as-card.sel { border-color: var(--ag); box-shadow: 0 0 18px color-mix(in srgb, var(--ag) 45%, transparent); background: color-mix(in srgb, var(--ag) 14%, transparent); }

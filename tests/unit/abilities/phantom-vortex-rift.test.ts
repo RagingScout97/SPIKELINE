@@ -1,5 +1,5 @@
-// Phantom (Combat Stim, Overdrive), Vortex (Shockwave, Gravity Pull, Phase Step,
-// Cataclysm) and Rift (Breach Wave, Seeker, Concussive Charge, Earthbreaker),
+// Phantom (Grapple Hook, Overdrive), Vortex (Shockwave, Gravity Pull, Phase Step,
+// Cataclysm) and Rift (Breach Wave, Seeker, Launch Pad, Earthbreaker),
 // tested headlessly in the same walled arena as priority.test.ts.
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../../../src/core/EventBus';
@@ -50,23 +50,31 @@ function arena() {
   return { world, bus, sys, all, mk, run, charge, phases };
 }
 
-describe('Combat Stim', () => {
-  it('stim near allies hastes and speeds up fire for user and nearby allies only', () => {
-    const { sys, mk, run } = arena();
-    const user = mk(1, 0, 0, 0, 0, 'phantom');
-    const ally = mk(2, 0, 2, 0, 0, 'mist');
-    const farAlly = mk(3, 0, 20, 0, 0, 'mist');
-    const enemy = mk(4, 1, -2, 0, 0, 'mist');
+describe('Grapple Hook', () => {
+  it('hooks a wall in range and reels the user to it, lifting off the floor', () => {
+    const { sys, mk, all, world } = arena();
+    const user = mk(1, 0, 0, 0, 0, 'phantom'); // looks toward −Z, at the wall at z = −20
+    user.pitch = 0.08;
     expect(sys.activate(user, 'signature')).toBe('ok');
-    run(DT);
-    const p = PHANTOM.abilities[2].params;
-    for (const c of [user, ally]) {
-      expect(c.status.haste).toBeGreaterThan(p.duration - 0.1);
-      expect(c.status.speedMult()).toBeCloseTo(1 + p.haste);
-      expect(c.status.rateMult()).toBeCloseTo(1 + p.fireRate);
+    let peak = 0;
+    for (let t = 0; t < 1.5; t += DT) {
+      sys.preMove();
+      for (const c of all) stepMover(c.mover, { forward: 0, right: 0, jump: false, walk: false, crouch: false, yaw: c.yaw }, world, DT);
+      sys.update(DT);
+      peak = Math.max(peak, user.pos.y);
     }
-    expect(farAlly.status.haste).toBe(0);
-    expect(enemy.status.haste).toBe(0);
+    expect(user.pos.z).toBeLessThan(-16); // pulled most of the 20 m
+    expect(peak).toBeGreaterThan(0.5);
+    expect(sys.entities.some(e => e.kind === 'grappleHook')).toBe(false); // the rope is gone
+  });
+
+  it('is refused with nothing in range, keeping the charge', () => {
+    const { sys, mk } = arena();
+    const user = mk(1, 0, 0, 0, Math.PI, 'phantom'); // looks toward +Z: open floor, no wall
+    user.pitch = 0.6; // up into the sky
+    const before = sys.stateOf(user)!.charges[2];
+    expect(sys.activate(user, 'signature')).not.toBe('ok');
+    expect(sys.stateOf(user)!.charges[2]).toBe(before);
   });
 });
 
@@ -233,32 +241,26 @@ describe('Seeker', () => {
   });
 });
 
-describe('Concussive Charge', () => {
-  it('charge on wall concusses enemies on both sides within depth only', () => {
+describe('Launch Pad', () => {
+  it('drops a pad on the floor ahead that throws anyone on it (friend or foe) up and forward', () => {
     const { sys, mk, run } = arena();
-    const user = mk(1, 0, 0, -14, 0, 'rift'); // wall 6 m ahead
-    const behind = mk(2, 1, 1, -25, 0, 'mist'); // 4 m behind the wall
-    const front = mk(3, 1, -2, -17, 0, 'mist'); // in front of the wall
-    const tooDeep = mk(4, 1, 0, -32, 0, 'mist'); // beyond depth
+    const user = mk(1, 1, 0, 0, Math.PI, 'rift'); // looks toward +Z
+    user.pitch = -0.35; // at the floor a few metres ahead
     expect(sys.activate(user, 'signature')).toBe('ok');
-    const charge = sys.entities.find(e => e.kind === 'concussiveCharge')!;
-    expect(charge.pos.z).toBeGreaterThan(-20);
-    expect(charge.pos.z).toBeLessThan(-19.8);
+    const pad = sys.entities.find(e => e.kind === 'launchPad')!;
+    expect(pad.pos.y).toBeCloseTo(0, 1);
+    expect(pad.pos.z).toBeGreaterThan(2);
+    // An enemy and an ally step onto it.
+    const enemy = mk(2, 0, pad.pos.x, pad.pos.z, 0, 'mist');
+    const ally = mk(3, 1, pad.pos.x + 0.5, pad.pos.z, 0, 'mist');
+    let peakE = 0, peakA = 0;
+    for (let t = 0; t < 1.2; t += DT) { run(DT); peakE = Math.max(peakE, enemy.pos.y); peakA = Math.max(peakA, ally.pos.y); }
     const p = RIFT.abilities[2].params;
-    run(p.delay * 0.5);
-    expect(behind.status.concuss).toBe(0);
-    run(p.delay * 0.5 + 0.05);
-    expect(behind.status.concuss).toBeGreaterThan(p.concuss - 0.2);
-    expect(front.status.concuss).toBeGreaterThan(p.concuss - 0.2);
-    expect(tooDeep.status.concuss).toBe(0);
-    expect(user.status.concuss).toBe(0);
-  });
-
-  it('charge with no wall in range is refused and keeps the charge', () => {
-    const { sys, mk } = arena();
-    const user = mk(1, 0, 0, 0, Math.PI, 'rift'); // faces open floor
-    expect(sys.activate(user, 'signature')).toBe('refused');
-    expect(sys.stateOf(user)!.charges[2]).toBe(1);
+    const apex = (p.up * p.up) / (2 * MOVEMENT.gravity);
+    expect(peakE).toBeGreaterThan(apex * 0.7);
+    expect(peakA).toBeGreaterThan(apex * 0.7);
+    // Standing still: thrown along the pad's facing (+Z).
+    expect(enemy.pos.z - pad.pos.z).toBeGreaterThan(2);
   });
 });
 

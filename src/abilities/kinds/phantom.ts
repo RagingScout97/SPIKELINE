@@ -1,7 +1,7 @@
-/** Phantom (Duelist) behaviours: Flash Burst, Dash, Combat Stim, Overdrive (see data/agents/phantom.ts). */
+/** Phantom (Duelist) behaviours: Flash Burst, Dash, Overdrive (see data/agents/phantom.ts; Grapple Hook lives in movers.ts). */
 import { registerKind } from '../registry';
 import { ABILITY_TUNING } from '../../data/abilities';
-import { DEG, eyeSees, flatDist, forEachInRadius } from './common';
+import { DEG, eyeSees, flatDist } from './common';
 import type { AbilitySystem } from '../AbilitySystem';
 import type { Combatant } from '../../entities/Combatant';
 import type { V3 } from '../../utils/math';
@@ -97,44 +97,6 @@ function knownEnemiesNear(sys: AbilitySystem, bot: Combatant, p: V3, range: numb
   return n;
 }
 const tmpChest: V3 = { x: 0, y: 0, z: 0 };
-
-/**
- * Combat Stim: instant. The user and every ally within `radius` get `haste`
- * movement and `fireRate` bonus for `duration` seconds. A short expanding ring
- * shows the area.
- */
-registerKind('combatStim', {
-  activate(sys, user, def) {
-    const p = def.params;
-    const centre = { x: user.pos.x, y: user.pos.y + 1, z: user.pos.z };
-    forEachInRadius(sys, centre, p.radius, c => {
-      if (c.squad !== user.squad) return;
-      c.status.applyHaste(p.duration, p.haste);
-      c.status.applyFireRate(p.duration, p.fireRate);
-      sys.emit(c.id, def.id, 'hit', c.pos);
-    });
-    sys.spawn(user, 'combatStim', def.id, { x: user.pos.x, y: user.pos.y + 0.05, z: user.pos.z }, {
-      radius: p.radius, life: 0.5, data: { radius: p.radius },
-      shape: { type: 'ring', color: def.color, opacity: 0.9, size: { x: 0.5, y: 0.05, z: 0 }, glow: true },
-    });
-    sys.emit(user.id, def.id, 'activate', user.pos);
-    return true;
-  },
-  update(_sys, e) {
-    if (!e.shape) return;
-    const k = Math.min(1, e.age / e.life);
-    e.shape.size.x = e.data.radius * 2 * k;
-    e.shape.opacity = 0.9 * (1 - k);
-  },
-  botUse(sys, bot, def, s) {
-    if (!s.live || sys.rng() > 0.3) return false;
-    // Pop it going into a fight: an enemy in view, or the team executing onto site.
-    const fight = s.enemy !== null && s.enemyDist < 30;
-    const entry = s.side === 'attackers' && s.executing && s.sitePos !== null && flatDist(bot.pos, s.sitePos) < 25;
-    if (!fight && !entry) return false;
-    return sys.activate(bot, def.slot) === 'ok';
-  },
-});
 
 /**
  * Overdrive (ultimate): for `duration` seconds the user gets haste, fire-rate

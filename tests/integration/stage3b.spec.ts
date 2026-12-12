@@ -37,7 +37,7 @@ test('agent select: pick Mist, lock in, cast a smoke that shows in the world and
   await page.locator('[data-play="bots"]').click();
   await page.locator('[data-team="auto"]').click();
   await expect(page.locator('#agent-select')).toBeVisible();
-  await expect(page.locator('#agent-select .as-card')).toHaveCount(8);
+  await expect(page.locator('#agent-select .as-card')).toHaveCount(6);
   await page.locator('[data-agent="mist"]').click();
   await expect(page.locator('#agent-select .as-big')).toHaveText('MIST');
   await page.screenshot({ path: `${EVIDENCE}/stage3b-agent-select.png` });
@@ -91,9 +91,9 @@ test('ability gallery: walls, zones and ultimates render in the live round', asy
     await step(page, 1, true);
     await page.screenshot({ path: `${EVIDENCE}/stage3b-${shot}.png` });
   };
-  await cast('tempest', [['KeyQ', 30], ['KeyZ', 90]], 'tempest-icewall-fire');
+  await cast('rift', [['KeyE', 30]], 'rift-launchpad');
   await cast('aegis', [['KeyZ', 20], ['KeyX', 20]], 'aegis-barrier-fortress');
-  await cast('mist', [['KeyQ', 60]], 'mist-smokewall');
+  await cast('mist', [['KeyQ', 90], ['KeyE', 40]], 'mist-flame-smokewall');
   await cast('vortex', [['KeyX', 40]], 'vortex-cataclysm');
   expect(errors).toEqual([]);
 });

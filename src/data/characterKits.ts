@@ -30,9 +30,7 @@ export const CHARACTER_KITS: Record<string, KitShape> = {
   echo: { head: 'comms', back: 'radio', shoulders: 'pads' },
   rift: { head: 'horns', back: 'pack', shoulders: 'light' },
   mist: { head: 'respirator', back: 'tanks', shoulders: 'pads' },
-  tempest: { head: 'crest', back: 'coil', shoulders: 'light' },
   aegis: { head: 'heavy', back: 'shield', shoulders: 'heavy' },
-  trapper: { head: 'cap', back: 'spools', shoulders: 'pads' },
 };
 
 /** The kit an agent wears (DEFAULT_KIT for unknown / empty ids). */

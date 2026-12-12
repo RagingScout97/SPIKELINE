@@ -156,7 +156,9 @@ describe('scoring', () => {
     const { all, dm, shooting } = setup(SMALL_MAPS[0].def, 'ffa', 7, { timeLimit: 1 });
     dm.start();
     for (const c of all) dm.statOf(c.id)!.protectedFor = 0;
+    // Two kills: a clear lead over any bot that frags once in the last second.
     shooting.applyDamage(all[3], all[4], 500, 'head', 1, 'rifle');
+    shooting.applyDamage(all[3], all[5], 500, 'head', 1, 'rifle');
     for (let i = 0; i < 40 && dm.phase !== 'matchEnd'; i++) dm.update(DT);
     expect(dm.phase).toBe('matchEnd');
     expect(dm.state.result).toMatchObject({ reason: 'time', winnerId: all[3].id });
