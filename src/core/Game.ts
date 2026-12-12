@@ -45,6 +45,7 @@ import { BuyMenu, type ItemState } from '../ui/BuyMenu';
 import { Minimap, type MinimapMarker } from '../ui/Minimap';
 import { AbilityBar, type AbilitySlotView } from '../ui/AbilityBar';
 import type { AgentSelect } from '../ui/AgentSelect';
+import { SkinChoice } from '../gameplay/SkinChoice';
 import { AbilityView } from '../effects/AbilityView';
 import { ABILITY_SLOTS, type AbilitySlot } from '../abilities/types';
 import { AGENTS } from '../data/agents';
@@ -170,6 +171,8 @@ export class Game {
   readonly account: AccountClient;
   /** Level, XP and profile picture (saved in this browser). */
   readonly progress = new Progression((() => { try { return localStorage; } catch { return null; } })());
+  /** Skin picked per agent (saved in this browser; agent select changes it). */
+  readonly skins = SkinChoice.fromBrowser();
   /** "+XP / level up" banner after a match or parkour finish. */
   private xpBanner!: XpBanner;
   /** Local player's headshot kills since the last match report. */
@@ -259,6 +262,8 @@ export class Game {
     this.abilityBar = new AbilityBar(uiRoot);
     this.abilityBar.setVisible(false);
     this.agentSelect = this.menu.agentSelect;
+    this.agentSelect.skins = this.skins;
+    this.agentSelect.levelOf = () => this.progress.level;
     this.lobby = new OnlineLobby(uiRoot, {
       onQuickMatch: (name) => this.beginMatchmaking('quick', name),
       onCreateRoom: (name) => this.beginMatchmaking('create', name),
@@ -455,6 +460,7 @@ export class Game {
       this.views.push(new CharacterView(c, { primary: t.primary, secondary: t.secondary, accent: t.accent, skin }, this.sm.scene));
     } else {
       this.player = c;
+      c.skinId = this.skins.get(this.agentId, this.progress.level);
     }
     return c;
   }

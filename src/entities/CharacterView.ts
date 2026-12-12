@@ -7,13 +7,14 @@ import type { Combatant } from './Combatant';
 import type { CharacterAnimState, CharacterPalette } from './ModelTypes';
 import { horizontalSpeed } from '../player/Movement';
 import { labelSprite } from '../map/MapBuilder';
-import { kitFor } from '../data/characterKits';
+import { kitForSkin, randomSkin, skinById } from '../data/agentSkins';
 
 export class CharacterView {
   readonly model: CharacterModel;
   private anim: CharacterAnimState = { speed: 0, crouch: 0, pitch: 0, grounded: true, aiming: false, dead: 0 };
   private weaponId = '';
   private agentId: string | null = null;
+  private skinId: string | null = null;
   private tag: THREE.Sprite | null = null;
 
   constructor(readonly combatant: Combatant, palette: CharacterPalette, scene: THREE.Scene) {
@@ -39,7 +40,13 @@ export class CharacterView {
     const w = c.weapon;
     const id = w?.def.id ?? '';
     if (id !== this.weaponId) { this.weaponId = id; this.model.setWeapon(w ? w.def.category : null); }
-    if (c.agentId !== this.agentId) { this.agentId = c.agentId; this.model.setKit(kitFor(c.agentId)); }
+    if (c.agentId !== this.agentId || c.skinId !== this.skinId) {
+      // Bots (and anyone without a skin of their agent) get a random skin of it.
+      if (!c.isPlayer && c.agentId && skinById(c.skinId)?.agentId !== c.agentId) c.skinId = randomSkin(c.agentId)?.id ?? '';
+      this.agentId = c.agentId;
+      this.skinId = c.skinId;
+      this.model.setKit(kitForSkin(c.agentId, c.skinId));
+    }
     const p = c.pos;
     this.model.root.position.set(p.x, p.y, p.z);
     this.model.root.rotation.y = c.yaw;

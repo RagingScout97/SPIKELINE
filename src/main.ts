@@ -2,7 +2,8 @@
  * Entry point: creates the Game, runs the render loop and installs the
  * automated-check hook (window.game, see hook.ts).
  */
-import { renderPortrait } from './entities/portrait';
+import { renderPortrait, type PortraitOptions } from './entities/portrait';
+import { skinsFor } from './data/agentSkins';
 import './ui/ui.css';
 import { Game } from './core/Game';
 import { install, manual, params, seedFrom } from './hook';
@@ -97,7 +98,9 @@ Object.assign(window, {
       return Synth.render(id, { gain: p.gain, pan: p.pan, muffle: p.muffle, rate: 1, delay: 0, dir: p.dir });
     },
     /** PNG data URL of an agent portrait (tests/integration/portraits.spec.ts). */
-    renderPortrait: (agentId: string, w?: number, h?: number) => renderPortrait(agentId, w, h),
+    renderPortrait: (agentId: string, w?: number, h?: number, opts?: PortraitOptions) => renderPortrait(agentId, w, h, opts),
+    /** An agent's skins (tests/integration/skins.spec.ts). */
+    skins: (agentId: string) => skinsFor(agentId),
     game,
   },
 });

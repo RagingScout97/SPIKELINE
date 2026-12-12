@@ -23,14 +23,15 @@
  * Draw-call budget: every rigid part (hips, each leg/arm segment, spine, head)
  * is ONE merged mesh with per-vertex colours and a shared per-character
  * material, so a soldier costs ~14 draws instead of ~48 (×2 with shadows).
- * Glowing pieces (the visor) stay separate meshes with their own emissive
- * material. Materials are per instance (for highlight / hit flash).
+ * Glowing pieces (kit lights, visor slits, goggle lenses) share one emissive
+ * kit-glow material per joint. Faces (eyes, brows, nose, mouth or a visor /
+ * goggles) are built with the kit, since headgear decides what shows. Materials are per instance (for highlight / hit flash).
  */
 import * as THREE from 'three';
 import type { CharacterAnimState, CharacterPalette, WeaponModelKind } from './ModelTypes';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildWeaponModel } from '../weapons/WeaponModels';
-import { DEFAULT_KIT, type CharacterKit } from '../data/characterKits';
+import { DEFAULT_KIT, FACE_FOR_HEAD, type CharacterKit } from '../data/characterKits';
 
 // ---------------------------------------------------------------------------
 // Layout constants (metres / radians)
@@ -161,65 +162,120 @@ const DARK = '#232428';
 type BoxFn = (parent: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number, color: string | null, rx?: number, ry?: number, rz?: number) => void;
 type RoundFn = (parent: THREE.Object3D, w: number, h: number, d: number, r: number, x: number, y: number, z: number, color: string | null) => void;
 
+/** Darker / lighter shade of a colour as hex (k < 1 darkens). */
+function shade(color: string, k: number): string {
+  return `#${new THREE.Color(color).multiplyScalar(k).getHexString()}`;
+}
+
+const EYE_WHITE = '#eef1f5';
+const IRIS = '#2a2320';
+const BROW = '#2b211c';
+const GLASS = '#14181e';
+
+/**
+ * Face on the front of the head (neck-local; head front plane z -0.155, flat
+ * between ±0.105). Eye line y 0.185, brows 0.228, nose 0.145, mouth 0.085.
+ * `covered` = the headgear hides nose and mouth (wrap, mask, chin guard).
+ */
+function buildFace(kit: CharacterKit, neck: THREE.Object3D, P: CharacterPalette, B: BoxFn, covered: boolean): void {
+  const face = kit.face ?? FACE_FOR_HEAD[kit.head];
+  const hair = kit.hair ?? BROW;
+  const Z = -0.155;
+  if (face === 'eyes') {
+    const iris = kit.eyes === undefined ? IRIS : kit.eyes;
+    for (const s of [-1, 1]) {
+      B(neck, 0.072, 0.056, 0.012, s * 0.063, 0.185, Z - 0.004, EYE_WHITE); // eye white
+      B(neck, 0.036, 0.048, 0.012, s * 0.057, 0.183, Z - 0.008, iris); // iris, looking slightly in
+      if (iris !== null) B(neck, 0.012, 0.012, 0.006, s * 0.057 + 0.009, 0.196, Z - 0.0145, EYE_WHITE); // catchlight
+      B(neck, 0.086, 0.02, 0.022, s * 0.064, 0.229, Z - 0.006, hair, 0, 0, s * 0.14); // brow, inner end low
+    }
+  } else if (face === 'visor') {
+    B(neck, 0.29, 0.082, 0.03, 0, 0.187, Z - 0.006, GLASS); // dark glass band
+    for (const s of [-1, 1]) {
+      B(neck, 0.025, 0.07, 0.12, s * 0.153, 0.187, -0.095, GLASS); // wraps round the temples
+      B(neck, 0.068, 0.02, 0.008, s * 0.063, 0.187, Z - 0.024, null, 0, 0, s * 0.12); // glowing eye slit
+    }
+  } else {
+    B(neck, 0.322, 0.03, 0.322, 0, 0.19, 0, DARK); // strap
+    for (const s of [-1, 1]) {
+      B(neck, 0.1, 0.078, 0.032, s * 0.064, 0.19, Z - 0.008, GEAR); // lens frame
+      B(neck, 0.074, 0.054, 0.008, s * 0.064, 0.19, Z - 0.026, null); // glowing lens
+    }
+    B(neck, 0.03, 0.02, 0.02, 0, 0.19, Z - 0.006, GEAR); // bridge
+  }
+  if (!covered) {
+    B(neck, 0.046, 0.05, 0.028, 0, 0.142, Z - 0.012, shade(P.skin, 0.86)); // nose
+    B(neck, 0.08, 0.016, 0.012, 0, 0.085, Z - 0.004, shade(P.skin, 0.5)); // mouth
+  }
+}
+
 /**
  * Kit geometry. Head pieces are neck-local (head spans y 0.025..0.335, ±0.155),
  * back/shoulder pieces spine-local (torso back face at z 0.135). `null` colour
  * = glowing (kit glow material). Everything stays inside the shared hitboxes.
  */
 function buildKit(kit: CharacterKit, neck: THREE.Object3D, spine: THREE.Object3D, P: CharacterPalette, B: BoxFn, R: RoundFn): void {
+  const S = kit.gear ?? P.secondary;
   const helmet = (): void => {
-    R(neck, 0.35, 0.12, 0.35, 0.04, 0, 0.29, 0.005, P.primary);
-    B(neck, 0.36, 0.03, 0.36, 0, 0.245, 0.005, P.secondary); // rim
-    B(neck, 0.05, 0.13, 0.36, 0, 0.29, 0.005, P.accent); // stripe
+    R(neck, 0.35, 0.12, 0.35, 0.04, 0, 0.305, 0.005, P.primary);
+    B(neck, 0.36, 0.03, 0.36, 0, 0.26, 0.005, S); // rim
+    B(neck, 0.05, 0.125, 0.36, 0, 0.305, 0.005, P.accent); // stripe
   };
+  let covered = false;
   switch (kit.head) {
     case 'helmet': helmet(); break;
     case 'heavy':
-      R(neck, 0.36, 0.15, 0.36, 0.04, 0, 0.275, 0.005, P.primary);
+      R(neck, 0.36, 0.15, 0.36, 0.04, 0, 0.295, 0.005, P.primary);
       B(neck, 0.3, 0.07, 0.05, 0, 0.085, -0.15, GEAR); // chin guard
-      for (const s of [-1, 1]) B(neck, 0.025, 0.16, 0.18, s * 0.168, 0.17, 0.01, P.secondary); // ear plates
-      B(neck, 0.06, 0.05, 0.03, 0, 0.33, -0.165, null); // crest light
+      for (const s of [-1, 1]) B(neck, 0.025, 0.16, 0.18, s * 0.168, 0.17, 0.01, S); // ear plates
+      B(neck, 0.06, 0.04, 0.03, 0, 0.335, -0.165, null); // crest light
+      covered = true;
       break;
     case 'hood':
-      B(neck, 0.35, 0.05, 0.35, 0, 0.32, 0.01, P.secondary); // top
-      B(neck, 0.35, 0.29, 0.04, 0, 0.19, 0.16, P.secondary); // back
-      for (const s of [-1, 1]) B(neck, 0.025, 0.27, 0.32, s * 0.167, 0.2, 0.0, P.secondary); // sides
-      B(neck, 0.3, 0.035, 0.06, 0, 0.3, -0.155, P.secondary); // peak
-      B(neck, 0.3, 0.08, 0.04, 0, 0.085, -0.155, DARK); // face wrap
-      B(neck, 0.22, 0.012, 0.01, 0, 0.12, -0.177, null); // wrap seam glow
+      B(neck, 0.35, 0.05, 0.35, 0, 0.32, 0.01, S); // top
+      B(neck, 0.35, 0.29, 0.04, 0, 0.19, 0.16, S); // back
+      for (const s of [-1, 1]) B(neck, 0.025, 0.27, 0.32, s * 0.167, 0.2, 0.0, S); // sides
+      B(neck, 0.3, 0.035, 0.06, 0, 0.3, -0.155, S); // peak
+      B(neck, 0.3, 0.11, 0.04, 0, 0.097, -0.155, DARK); // face wrap over nose and mouth
+      B(neck, 0.05, 0.03, 0.01, 0, 0.3, -0.19, null); // forehead sigil
+      covered = true;
       break;
     case 'dome':
-      R(neck, 0.34, 0.2, 0.34, 0.07, 0, 0.245, 0.0, null); // glowing dome visor
-      B(neck, 0.36, 0.035, 0.36, 0, 0.15, 0.0, P.secondary); // collar ring
+      R(neck, 0.345, 0.13, 0.345, 0.065, 0, 0.3, 0.0, P.primary); // dome
+      B(neck, 0.35, 0.02, 0.35, 0, 0.245, 0.0, null); // glowing brim ring
+      B(neck, 0.08, 0.035, 0.03, 0, 0.33, -0.15, null); // crown light
       break;
     case 'comms':
       helmet();
       for (const s of [-1, 1]) B(neck, 0.035, 0.1, 0.1, s * 0.16, 0.19, 0.0, GEAR); // ear cups
-      B(neck, 0.012, 0.16, 0.012, 0.165, 0.27, 0.05, DARK); // antenna
-      B(neck, 0.02, 0.02, 0.02, 0.165, 0.35, 0.05, null); // antenna tip
-      B(neck, 0.12, 0.015, 0.06, 0.1, 0.1, -0.15, null); // mic boom
+      B(neck, 0.012, 0.16, 0.012, 0.165, 0.28, 0.05, DARK); // antenna
+      B(neck, 0.02, 0.02, 0.02, 0.165, 0.36, 0.05, null); // antenna tip
+      B(neck, 0.1, 0.015, 0.03, 0.12, 0.095, -0.158, DARK); // mic boom
+      B(neck, 0.022, 0.022, 0.022, 0.07, 0.095, -0.165, null); // mic
       break;
     case 'cap':
       R(neck, 0.33, 0.09, 0.33, 0.035, 0, 0.3, 0.01, P.primary);
-      B(neck, 0.26, 0.02, 0.07, 0, 0.27, -0.19, P.secondary); // brim
-      B(neck, 0.33, 0.03, 0.33, 0, 0.225, 0.0, DARK); // goggle strap
-      for (const s of [-1, 1]) B(neck, 0.08, 0.055, 0.03, s * 0.07, 0.225, -0.165, null); // goggle lenses
+      B(neck, 0.26, 0.02, 0.07, 0, 0.262, -0.19, S); // brim
+      B(neck, 0.335, 0.025, 0.335, 0, 0.3, 0.0, DARK); // goggle strap
+      for (const s of [-1, 1]) B(neck, 0.075, 0.05, 0.03, s * 0.065, 0.305, -0.172, null); // goggles up on the cap
       break;
     case 'crest':
       helmet();
-      B(neck, 0.03, 0.04, 0.28, 0, 0.35, 0.01, null); // fin
+      B(neck, 0.03, 0.03, 0.28, 0, 0.36, 0.01, null); // fin
       break;
     case 'horns':
       helmet();
-      for (const s of [-1, 1]) B(neck, 0.028, 0.05, 0.15, s * 0.165, 0.3, 0.06, null, 0.35, 0, 0); // swept horns
+      for (const s of [-1, 1]) B(neck, 0.028, 0.05, 0.15, s * 0.165, 0.31, 0.06, null, 0.35, 0, 0); // swept horns
       break;
     case 'respirator':
       helmet();
-      B(neck, 0.16, 0.09, 0.05, 0, 0.1, -0.16, GEAR); // mask
+      B(neck, 0.16, 0.09, 0.05, 0, 0.098, -0.16, GEAR); // mask
       for (const s of [-1, 1]) B(neck, 0.055, 0.055, 0.04, s * 0.09, 0.085, -0.155, DARK); // filters
-      B(neck, 0.1, 0.012, 0.01, 0, 0.12, -0.186, null); // mask light
+      B(neck, 0.06, 0.012, 0.01, 0, 0.11, -0.186, null); // mask light
+      covered = true;
       break;
   }
+  buildFace(kit, neck, P, B, covered);
 
   // --- shoulders ---
   const SX = SHOULDER_X;
@@ -228,7 +284,7 @@ function buildKit(kit: CharacterKit, neck: THREE.Object3D, spine: THREE.Object3D
     else if (kit.shoulders === 'heavy') {
       B(spine, 0.19, 0.11, 0.25, s * (SX + 0.005), 0.515, 0, P.primary);
       B(spine, 0.195, 0.025, 0.255, s * (SX + 0.005), 0.475, 0, P.accent);
-    } else B(spine, 0.13, 0.05, 0.17, s * SX, 0.5, 0, P.secondary);
+    } else B(spine, 0.13, 0.05, 0.17, s * SX, 0.5, 0, S);
   }
 
   // --- signature: chest sigil + shoulder trim in the agent's colour ---
@@ -237,13 +293,13 @@ function buildKit(kit: CharacterKit, neck: THREE.Object3D, spine: THREE.Object3D
 
   // --- back (torso back face at z 0.135) ---
   const pack = (w: number, h: number): void => {
-    B(spine, w, h, 0.12, 0, 0.27, 0.195, P.secondary);
+    B(spine, w, h, 0.12, 0, 0.27, 0.195, S);
     B(spine, w - 0.06, 0.06, 0.03, 0, 0.36, 0.265, P.accent);
   };
   switch (kit.back) {
     case 'pack': pack(0.36, 0.38); break;
     case 'cape':
-      B(spine, 0.42, 0.56, 0.03, 0, 0.2, 0.155, P.secondary, -0.06);
+      B(spine, 0.42, 0.56, 0.03, 0, 0.2, 0.155, S, -0.06);
       B(spine, 0.42, 0.015, 0.032, 0, -0.07, 0.17, null, -0.06); // glowing hem
       break;
     case 'tanks':
@@ -386,7 +442,6 @@ export class CharacterModel {
     const primary = m(palette.primary);
     const secondary = m(palette.secondary);
     const accent = m(palette.accent);
-    const visor = m(palette.accent, 0.9);
     const skin = m(palette.skin);
     const gear = m('#3b3e38');
     const dark = m('#232428');
@@ -467,10 +522,7 @@ export class CharacterModel {
     this.neck.rotation.order = 'YXZ';
     this.spine.add(this.neck);
     box(this.neck, 0.13, 0.06, 0.13, 0, 0.02, 0, skin); // neck
-    add(this.neck, roundedBoxGeo(0.31, 0.31, 0.31, 0.05), skin, 0, 0.18, 0); // head
-    box(this.neck, 0.29, 0.075, 0.05, 0, 0.19, -0.145, visor); // visor / eye band
-    box(this.neck, 0.33, 0.03, 0.04, 0, 0.19, -0.13, dark); // visor strap
-    box(this.neck, 0.08, 0.06, 0.03, 0, 0.09, -0.155, secondary); // mouth guard
+    add(this.neck, roundedBoxGeo(0.31, 0.31, 0.31, 0.05), skin, 0, 0.18, 0); // head (face: buildKit)
 
     // --- arms ---
     const makeArm = (side: number): Arm => {
@@ -519,7 +571,7 @@ export class CharacterModel {
    * merged into one plain + one glowing mesh per joint, like the body.
    */
   setKit(kit: CharacterKit): void {
-    const key = `${kit.head}|${kit.back}|${kit.shoulders}|${kit.glow ?? ''}`;
+    const key = `${kit.head}|${kit.back}|${kit.shoulders}|${kit.glow ?? ''}|${kit.face ?? ''}|${kit.eyes === null ? 'glow' : kit.eyes ?? ''}|${kit.hair ?? ''}|${kit.gear ?? ''}`;
     if (key === this.kitKey) return;
     this.kitKey = key;
     for (const m of this.gear) { m.removeFromParent(); m.geometry.dispose(); }
