@@ -54,7 +54,7 @@ registerKind('grappleHook', {
     const e = sys.spawn(user, 'grappleHook', def.id, t, {
       radius: 0.05, life: p.maxTime, state: 'pull',
       data: { tx: t.x, ty: t.y, tz: t.z, pull: p.pull, hop: p.hop },
-      shape: { type: 'beam', color: def.color, opacity: 0.95, glow: true, size: { x: 1, y: 0.05, z: 0.05 } },
+      shape: { type: 'beam', color: def.color, opacity: 0.95, glow: true, size: { x: 1, y: 0.05, z: 0.05 }, fx: 'rope' },
     });
     poseRope(e, user);
     sys.emit(user.id, def.id, 'activate', user.pos);
@@ -113,7 +113,7 @@ registerKind('launchPad', {
     sys.spawn(user, 'launchPad', def.id, at, {
       radius: p.radius, life: p.duration, state: 'ready',
       data: { up: p.up, push: p.push, fx, fz, radius: p.radius },
-      shape: { type: 'cylinder', color: def.color, opacity: 0.95, glow: true, pulse: 2, size: { x: p.radius * 2, y: 0.12, z: p.radius * 2 } },
+      shape: { type: 'cylinder', color: def.color, opacity: 0.95, glow: true, pulse: 2, size: { x: p.radius * 2, y: 0.12, z: p.radius * 2 }, fx: 'pad' },
     });
     sys.emit(user.id, def.id, 'activate', at);
     return true;

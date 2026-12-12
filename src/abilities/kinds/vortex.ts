@@ -77,7 +77,7 @@ registerKind('shockwave', {
     const width = 2 * p.range * Math.tan(Math.min(half, 75 * DEG)) * 0.6;
     sys.spawn(user, 'shockwave', def.id, { x: user.pos.x + f.x * p.range / 2, y: user.pos.y + 1 + f.y * p.range / 2, z: user.pos.z + f.z * p.range / 2 }, {
       life: 0.35, radius: p.range,
-      shape: { type: 'box', color: def.color, opacity: 0.6, size: { x: width, y: 1.6, z: p.range }, glow: true, yaw: user.yaw, pitch: user.pitch },
+      shape: { type: 'box', color: def.color, opacity: 0.6, size: { x: width, y: 1.6, z: p.range }, glow: true, yaw: user.yaw, pitch: user.pitch, fx: 'shock' },
     });
     sys.emit(user.id, def.id, 'activate', user.pos);
     return true;
@@ -104,7 +104,7 @@ registerKind('gravityPull', {
     sys.throwFrom(user, def, 'gravityPull', p.speed, p.lob, {
       radius: 0.15, life: p.fuse + p.duration, state: 'fly',
       data: { fuse: p.fuse, radius: p.radius, pull: p.pull, duration: p.duration, slow: p.slow },
-      shape: { type: 'orb', color: def.color, opacity: 1, size: { x: 0.35, y: 0.35, z: 0.35 }, glow: true },
+      shape: { type: 'orb', color: def.color, opacity: 1, size: { x: 0.35, y: 0.35, z: 0.35 }, glow: true, trail: 'glow' },
     });
     return true;
   },
@@ -119,7 +119,7 @@ registerKind('gravityPull', {
       e.pos.y = sys.groundY(e.pos) + 0.05;
       e.life = e.age + d.duration;
       e.radius = d.radius;
-      e.shape = { type: 'ring', color: '#a07bff', opacity: 0.9, size: { x: d.radius * 2, y: 0.05, z: 0 }, glow: true, pulse: 3 };
+      e.shape = { type: 'ring', color: '#a07bff', opacity: 0.9, size: { x: d.radius * 2, y: 0.05, z: 0 }, glow: true, pulse: 3, fx: 'vortex' };
       sys.emit(e.ownerId, e.abilityId, 'activate', e.pos);
       pullEnemies(sys, e, d.radius, d.pull, d.slow, c => sys.emit(c.id, e.abilityId, 'hit', c.pos));
       return;
@@ -229,7 +229,7 @@ registerKind('cataclysm', {
     sys.spawn(user, 'cataclysm', def.id, at, {
       radius: p.radius, life: p.duration,
       data: { radius: p.radius, pull: p.pull, slow: p.slow, dmg: p.dps * p.tick, tick: p.tick, next: p.tick },
-      shape: { type: 'ring', color: def.color, opacity: 0.95, size: { x: p.radius * 2, y: 0.05, z: 0 }, glow: true, pulse: 1.5 },
+      shape: { type: 'ring', color: def.color, opacity: 0.95, size: { x: p.radius * 2, y: 0.05, z: 0 }, glow: true, pulse: 1.5, fx: 'vortex' },
     });
     sys.emit(user.id, def.id, 'activate', at);
     return true;

@@ -326,6 +326,7 @@ export class Game {
         this.flinchSide = Math.random() < 0.5 ? -1 : 1;
       }
     });
+    this.bus.on('ability', (e) => this.abilityView.onEvent(e.abilityId, e.phase, e.pos ?? this.combatants.find(c => c.id === e.id)?.pos ?? null));
     this.bus.on('weaponSwitch', (e) => {
       if (e.id === this.player?.id) { this.viewmodel.setWeapon(WEAPONS[e.weaponId].category); this.controller.resetRecoil(); }
     });
@@ -788,7 +789,7 @@ export class Game {
     this.effects.update(dt);
     if (this.match) this.spikeView.update(dt, this.match.spike);
     const ab = this.abilities;
-    if (ab) this.abilityView.update(dt, ab.entities, this.player.squad);
+    if (ab) this.abilityView.update(dt, ab.entities, this.player.squad, this.sm.camera);
     for (const v of this.views) v.update(dt);
     this.updateTouch();
     this.updateListener();

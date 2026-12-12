@@ -7,18 +7,20 @@ import type { Combatant } from '../../entities/Combatant';
 import type { V3 } from '../../utils/math';
 
 /**
- * Flash Burst: bouncing projectile that bursts after `fuse` seconds. Everyone
- * with line of sight to the burst (smoke blocks it) within `range` is blinded:
- * fully if looking within `fullAngleDeg` of it, briefly if within
- * `partialAngleDeg`, not at all if facing away. Like any flash it hits the
- * thrower and allies too (self-flash): throw it round a corner or look away.
+ * Flash Burst: a glowing, trailing projectile that bursts after `fuse`
+ * seconds. For the last `windup` seconds it swells, pulses and whines (the
+ * 'windup' phase) so anyone who sees or hears it can turn away. Blindness is
+ * decided only at the pop: everyone with line of sight to the burst (smoke
+ * blocks it) within `range` is blinded fully if looking within `fullAngleDeg`
+ * of it, briefly if within `partialAngleDeg`, not at all if facing away. Like
+ * any flash it hits the thrower and allies too (self-flash).
  */
 registerKind('flashBurst', {
   activate(sys, user, def) {
     sys.throwFrom(user, def, 'flashBurst', def.params.speed, def.params.lob, {
       radius: 0.12, life: def.params.fuse, state: 'fly',
-      data: { range: def.params.range, full: def.params.blindFull, partial: def.params.blindPartial, fa: def.params.fullAngleDeg, pa: def.params.partialAngleDeg },
-      shape: { type: 'sphere', color: def.color, opacity: 1, size: { x: 0.22, y: 0.22, z: 0.22 }, glow: true },
+      data: { windup: def.params.windup, wound: 0, range: def.params.range, full: def.params.blindFull, partial: def.params.blindPartial, fa: def.params.fullAngleDeg, pa: def.params.partialAngleDeg },
+      shape: { type: 'sphere', color: def.color, opacity: 1, size: { x: 0.22, y: 0.22, z: 0.22 }, glow: true, fx: 'flash', trail: 'glow', charge: 0 },
     });
     return true;
   },
@@ -26,6 +28,11 @@ registerKind('flashBurst', {
     if (e.state !== 'fly') return;
     const r = sys.stepProjectile(e, dt, ABILITY_TUNING.gravity, 0.45);
     if (r === 'bounce') sys.emit(e.ownerId, e.abilityId, 'bounce', e.pos);
+    // Windup tell: the last `windup` seconds before the pop (life = fuse while flying).
+    const wd = e.data;
+    const wind = wd.windup > 0 ? Math.max(0, Math.min(1, 1 - (e.life - e.age - dt) / wd.windup)) : 0;
+    if (wind > 0 && !wd.wound) { wd.wound = 1; sys.emit(e.ownerId, e.abilityId, 'windup', e.pos); }
+    if (e.shape) { e.shape.charge = wind; e.shape.size.x = e.shape.size.y = e.shape.size.z = 0.22 * (1 + 0.9 * wind); }
     if (e.age + dt < e.life) return;
     // Burst.
     e.state = 'burst';
@@ -45,8 +52,8 @@ registerKind('flashBurst', {
       sys.emit(c.id, e.abilityId, 'hit', c.pos);
     }
     // Brief bright flare for rendering, then gone.
-    e.life = e.age + 0.15;
-    e.shape = { type: 'sphere', color: '#ffffff', opacity: 0.9, size: { x: 1.6, y: 1.6, z: 1.6 }, glow: true };
+    e.life = e.age + 0.3;
+    e.shape = { type: 'sphere', color: '#ffffff', opacity: 0.9, size: { x: 1.6, y: 1.6, z: 1.6 }, glow: true, fx: 'flare' };
   },
   botUse(sys, bot, def, s) {
     // Flash a known-but-unseen enemy position before peeking it.

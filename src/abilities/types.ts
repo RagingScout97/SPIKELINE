@@ -21,7 +21,7 @@ export const ABILITY_SLOTS: readonly AbilitySlot[] = ['ability1', 'ability2', 's
 export type AgentRole = 'Duelist' | 'Controller' | 'Initiator' | 'Sentinel';
 
 /** Event phases sent on the bus (sound designers hook these names). */
-export const ABILITY_PHASES = ['cast', 'deny', 'bounce', 'impact', 'activate', 'trigger', 'hit', 'expire', 'destroyed', 'ultReady', 'orb'] as const;
+export const ABILITY_PHASES = ['cast', 'deny', 'bounce', 'impact', 'windup', 'activate', 'trigger', 'hit', 'expire', 'destroyed', 'ultReady', 'orb'] as const;
 export type AbilityPhase = typeof ABILITY_PHASES[number];
 
 export interface AbilityDef {
@@ -77,6 +77,22 @@ export interface ShapeDesc {
    * by this angle, so pitched beams/waves follow the caster's aim.
    */
   pitch?: number;
+  /**
+   * Particle look (AbilityView): replaces/augments the plain mesh with pooled
+   * camera-facing sprites. 'smoke' = billowing volume of radius size.x/2;
+   * 'fire' = burning ground patch; 'flash' = glowing grenade (charge = windup
+   * 0..1); 'flare' = flash pop; 'shock' = cone blast; 'wave' = lane wave
+   * (charge = build-up; size.y > 1 = erupted); 'seeker' = hunting drone;
+   * 'pad' = launch pad; 'rope' = grapple line; 'vortex' = gravity ring;
+   * 'darkwave' = Blackout cloud / shock ring.
+   */
+  fx?: 'smoke' | 'fire' | 'flash' | 'flare' | 'shock' | 'wave' | 'seeker' | 'pad' | 'rope' | 'vortex' | 'darkwave';
+  /** Leaves a particle trail while moving: additive sparks or grey puffs. */
+  trail?: 'glow' | 'smoke';
+  /** 0..1 effect intensity for `fx` (flash windup, wave build-up). */
+  charge?: number;
+  /** Floor height under a 'smoke' volume: sprites fade out softly where they meet it. */
+  ground?: number;
 }
 
 export interface AbilityEntity {

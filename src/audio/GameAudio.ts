@@ -17,7 +17,7 @@ export type SoundId =
   | 'hitmarker' | 'headshot' | 'hurt' | 'kill' | 'impact' | 'armor_break'
   | 'beep' | 'plant_tick' | 'planted' | 'defused' | 'explode'
   | 'buy_start' | 'round_start' | 'round_win' | 'round_lose'
-  | 'ability_cast' | 'ability_pop' | 'ability_hit' | 'bounce' | 'ult_ready' | 'deny';
+  | 'ability_cast' | 'flash_windup' | 'ability_pop' | 'ability_hit' | 'bounce' | 'ult_ready' | 'deny';
 
 /** Playback parameters for one sound. */
 export interface PlayOpts {
@@ -132,6 +132,8 @@ export class GameAudio {
       const pos = e.pos ?? this.world.posOf(e.id);
       switch (e.phase) {
         case 'cast': if (pos) this.at('ability_cast', pos, AUDIO.ranges.ability, e.id, 0, 1, 0, rate); break;
+        // Flash about to pop: a sharp rising whine everyone nearby hears (time to turn away).
+        case 'windup': if (pos) this.at('flash_windup', pos, AUDIO.ranges.ability, -1, 0, 1, 0.25); break;
         case 'activate': case 'impact': case 'trigger': case 'destroyed':
           if (pos) this.at('ability_pop', pos, AUDIO.ranges.ability, -1, 0, 1, 0, rate); break;
         case 'hit': if (pos) this.at('ability_hit', pos, AUDIO.ranges.ability, -1, 0, 0.8, 0, rate); break;

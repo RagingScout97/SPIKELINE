@@ -40,7 +40,7 @@ function spawnWave(sys: AbilitySystem, user: Combatant, def: AbilityDef, kind: s
   return sys.spawn(user, kind, def.id, centre, {
     life: p.delay + 0.35, state: 'charge', radius: p.length / 2,
     data: { ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z, len: p.length, w: p.width, delay: p.delay, ...extra },
-    shape: { type: 'box', color: def.color, opacity: 0.25, size: { x: p.width, y: 0.1, z: p.length }, glow: true, yaw: user.yaw, pitch: Math.asin(Math.max(-1, Math.min(1, d.y))), pulse: 2 },
+    shape: { type: 'box', color: def.color, opacity: 0.25, size: { x: p.width, y: 0.1, z: p.length }, glow: true, yaw: user.yaw, pitch: Math.asin(Math.max(-1, Math.min(1, d.y))), pulse: 2, fx: 'wave' },
   });
 }
 
@@ -134,7 +134,7 @@ registerKind('seeker', {
     const e = sys.spawn(user, 'seeker', def.id, start, {
       vel: { x: dx * p.speed, y: 0, z: dz * p.speed }, radius: SEEK_HALF, life: p.life, state: 'seek', hp: p.hp,
       data: { speed: p.speed, range: p.seekRange, nearsight: p.nearsight, turn: p.turnRate, target: -1 },
-      shape: { type: 'orb', color: def.color, opacity: 1, size: { x: 0.45, y: 0.45, z: 0.45 }, glow: true, pulse: 3 },
+      shape: { type: 'orb', color: def.color, opacity: 1, size: { x: 0.45, y: 0.45, z: 0.45 }, glow: true, pulse: 3, fx: 'seeker', trail: 'glow' },
     });
     sys.addCollider(e, { x: start.x - SEEK_HALF, y: start.y - SEEK_HALF, z: start.z - SEEK_HALF },
       { x: start.x + SEEK_HALF, y: start.y + SEEK_HALF, z: start.z + SEEK_HALF }, MASK.BULLET);

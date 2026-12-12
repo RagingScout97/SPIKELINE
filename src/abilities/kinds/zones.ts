@@ -82,7 +82,7 @@ export function animateZone(e: AbilityEntity, baseOpacity: number): void {
 
 /** Canister shape while flying. */
 export function canisterShape(color: string): ShapeDesc {
-  return { type: 'sphere', color, opacity: 1, size: { x: 0.26, y: 0.26, z: 0.26 }, glow: true };
+  return { type: 'sphere', color, opacity: 1, size: { x: 0.26, y: 0.26, z: 0.26 }, glow: true, trail: 'glow' };
 }
 
 const eyeTmp: V3 = { x: 0, y: 0, z: 0 };
@@ -149,7 +149,7 @@ registerKind('flameZone', {
     if (e.state === 'fly') {
       if (flyCanister(sys, e, dt)) {
         openZone(sys, e, e.data.duration, 0.7, '#ff7b00', 0.55);
-        if (e.shape) e.shape.glow = true;
+        if (e.shape) { e.shape.glow = true; e.shape.fx = 'fire'; }
         sys.emit(e.ownerId, e.abilityId, 'impact', e.pos);
       }
       return;
