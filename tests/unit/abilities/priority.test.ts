@@ -114,7 +114,7 @@ describe('Smoke Orb', () => {
 });
 
 describe('Flash Burst', () => {
-  it('blinds enemies looking at it, not those facing away, behind walls, or the thrower', () => {
+  it('blinds everyone looking at it (the thrower too), not those facing away or behind walls', () => {
     const { sys, mk, run } = arena();
     const thrower = mk(1, 0, 0, 0, 0, 'phantom'); // looks toward −Z
     const facing = mk(2, 1, 0, -12, Math.PI, 'mist'); // looks toward +Z (at the flash)
@@ -126,6 +126,17 @@ describe('Flash Burst', () => {
     expect(facing.status.blind).toBeGreaterThan(1);
     expect(away.status.blind).toBe(0);
     expect(hidden.status.blind).toBe(0);
+    // Self-flash: the thrower still watching their own flash is blinded too.
+    expect(thrower.status.blind).toBeGreaterThan(1);
+  });
+
+  it('does not blind a thrower who turns away before it bursts', () => {
+    const { sys, mk, run } = arena();
+    const thrower = mk(1, 0, 0, 0, 0, 'phantom');
+    thrower.pitch = 0.05;
+    expect(sys.activate(thrower, 'ability1')).toBe('ok');
+    thrower.yaw = Math.PI; // turn round to face +Z, away from the flash
+    run(PHANTOM.abilities[0].params.fuse + 0.1);
     expect(thrower.status.blind).toBe(0);
   });
 });

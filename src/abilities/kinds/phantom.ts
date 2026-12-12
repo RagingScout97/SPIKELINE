@@ -10,7 +10,8 @@ import type { V3 } from '../../utils/math';
  * Flash Burst: bouncing projectile that bursts after `fuse` seconds. Everyone
  * with line of sight to the burst (smoke blocks it) within `range` is blinded:
  * fully if looking within `fullAngleDeg` of it, briefly if within
- * `partialAngleDeg`, not at all if facing away. The thrower is immune.
+ * `partialAngleDeg`, not at all if facing away. Like any flash it hits the
+ * thrower and allies too (self-flash): throw it round a corner or look away.
  */
 registerKind('flashBurst', {
   activate(sys, user, def) {
@@ -32,7 +33,8 @@ registerKind('flashBurst', {
     const d = e.data;
     const eye = { x: 0, y: 0, z: 0 };
     for (const c of sys.combatants()) {
-      if (!c.alive || c.id === e.ownerId) continue;
+      // Bots "turn away" from their own flash (botUse marks it); players do not.
+      if (!c.alive || (d.ownerSafe && c.id === e.ownerId)) continue;
       c.eye(eye);
       const dist = Math.hypot(eye.x - e.pos.x, eye.y - e.pos.y, eye.z - e.pos.z);
       if (dist > d.range || !sys.canSee(eye, e.pos)) continue;
@@ -52,7 +54,10 @@ registerKind('flashBurst', {
     const d = flatDist(bot.pos, s.lastEnemyPos);
     if (d < 6 || d > 25 || sys.rng() > 0.4) return false;
     sys.lookAt(bot, { x: s.lastEnemyPos.x, y: s.lastEnemyPos.y + 3, z: s.lastEnemyPos.z });
-    return sys.activate(bot, def.slot) === 'ok';
+    if (sys.activate(bot, def.slot) !== 'ok') return false;
+    const flash = sys.entities.findLast(e => e.kind === 'flashBurst' && e.ownerId === bot.id);
+    if (flash) flash.data.ownerSafe = 1;
+    return true;
   },
 });
 
