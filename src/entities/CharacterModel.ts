@@ -557,7 +557,9 @@ export class CharacterModel {
         merged.computeBoundingSphere();
         const mesh = new THREE.Mesh(merged, mat);
         mesh.name = 'gear';
-        mesh.castShadow = true;
+        // Kit add-ons sit on body parts that already cast shadows; their own shadow is not
+        // visible at play distance but would cost a shadow-pass draw per piece per player.
+        mesh.castShadow = false;
         mesh.receiveShadow = true;
         parent.add(mesh);
         this.gear.push(mesh);

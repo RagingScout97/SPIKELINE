@@ -35,6 +35,9 @@ function makeMaterial(k: MatKey): THREE.Material {
   return surfaceMaterial(k);
 }
 
+/** Prop kinds whose parts cast sun shadows (the rest only receive them). */
+const SHADOW_KINDS = new Set<MapPropDef['kind']>(['tree', 'pine', 'palm', 'dumpster', 'container']);
+
 /** Deterministic 0..1 hash of a position (same props look the same every load). */
 function hash(x: number, z: number, salt = 0): number {
   const s = Math.sin(x * 12.9898 + z * 78.233 + salt * 37.719) * 43758.5453;
@@ -54,7 +57,9 @@ function propParts(p: MapPropDef): Part[] {
   const c = p.color;
   const [px, , pz] = p.pos;
   const out: Part[] = [];
-  const add = (geo: GeoKey, mat: MatKey, color: string, m: THREE.Matrix4, shadow = true) => out.push({ geo, mat, color, m, shadow });
+  // Only large props cast shadows: every shadow-casting batch costs a draw call in the shadow pass.
+  const shadow = SHADOW_KINDS.has(p.kind);
+  const add = (geo: GeoKey, mat: MatKey, color: string, m: THREE.Matrix4, _detail = true) => out.push({ geo, mat, color, m, shadow });
   switch (p.kind) {
     case 'tree': {
       const h = hash(px, pz);
@@ -85,7 +90,7 @@ function propParts(p: MapPropDef): Part[] {
       const col = c ?? '#2f5c6e';
       add('box', 'sheet', col, local(0, 0.68, 0, 1.9, 1.08, 1.1));
       add('box', 'sheet', '#2b2f33', local(0, 1.27, 0.02, 1.94, 0.1, 1.12, -0.08, 0, 0));  // lid
-      add('box', 'tread', '#55585c', local(0, 0.16, 0, 1.7, 0.16, 0.95));                  // base skid
+      add('box', 'sheet', '#55585c', local(0, 0.16, 0, 1.7, 0.16, 0.95));                  // base skid
       for (const x of [-0.7, 0.7]) add('cyl12', 'plain', '#1c1c1c', local(x, 0.08, 0.42, 0.16, 0.1, 0.16, 0, 0, Math.PI / 2));
       add('box', 'plain', '#d9b23a', local(0, 0.95, 0.56, 1.4, 0.08, 0.02), false);       // hazard stripe
       break;
@@ -119,7 +124,7 @@ function propParts(p: MapPropDef): Part[] {
       add('cyl12', 'plain', '#2a2d30', local(0.15, 0.36, 0.505, 0.5, 0.02, 0.5, Math.PI / 2, 0, 0), false);
       add('box', 'plain', '#8d9296', local(0.15, 0.36, 0.52, 0.52, 0.04, 0.02), false);
       add('box', 'plain', '#8d9296', local(0, -0.04, 0.3, 0.06, 0.08, 0.5));                  // bracket
-      add('cyl6', 'plain', '#d6d6d6', local(-0.38, -0.5, 0.06, 0.05, 1.0, 0.05), false);       // drain line
+      add('cyl12', 'plain', '#d6d6d6', local(-0.38, -0.5, 0.06, 0.05, 1.0, 0.05), false);      // drain line
       break;
     }
     case 'pipe': {
@@ -245,7 +250,7 @@ function propParts(p: MapPropDef): Part[] {
     }
     case 'parasol': {
       const col = c ?? '#f07a5a';
-      add('cyl6', 'plain', '#e8e2d6', local(0, 1.2, 0, 0.07, 2.4, 0.07));
+      add('cyl12', 'plain', '#e8e2d6', local(0, 1.2, 0, 0.07, 2.4, 0.07));
       add('cone12', 'plain', col, local(0, 2.55, 0, 2.9, 0.55, 2.9));
       add('cone12', 'plain', '#f6efe2', local(0, 2.56, 0, 1.2, 0.56, 1.2), false);
       add('ico', 'plain', '#e8e2d6', local(0, 2.86, 0, 0.12, 0.12, 0.12), false);
@@ -331,9 +336,11 @@ export function buildProps(props: readonly MapPropDef[]): BuiltProps {
     q.setFromAxisAngle(up, p.yaw ?? 0);
     world.compose(new THREE.Vector3(...p.pos), q, new THREE.Vector3(s, s, s));
     for (const part of propParts(p)) {
-      const key = `${part.geo}|${part.mat}|${part.shadow !== false}`;
+      // One batch per geometry + material: a batch casts shadows when any of its parts does.
+      const key = `${part.geo}|${part.mat}`;
       let b = batches.get(key);
-      if (!b) batches.set(key, b = { geo: part.geo, mat: part.mat, shadow: part.shadow !== false, items: [] });
+      if (!b) batches.set(key, b = { geo: part.geo, mat: part.mat, shadow: false, items: [] });
+      if (part.shadow) b.shadow = true;
       b.items.push({ m: new THREE.Matrix4().multiplyMatrices(world, part.m), color: part.color });
     }
   }

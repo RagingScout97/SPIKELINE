@@ -41,11 +41,14 @@ export function buildMap(def: MapDef, world: CollisionWorld, scene: THREE.Scene)
   const unit = new THREE.BoxGeometry(1, 1, 1);
   disposables.push(unit);
 
-  // ---- Blocks → colliders + instanced meshes grouped by kind + surface material.
+  // ---- Blocks → colliders + instanced meshes, one per surface material + render style
+  // (kinds that render alike share a draw call: e.g. walls, cover and trim on the same texture).
   const groups = new Map<string, { kind: BlockKind; surf: SurfaceMat; blocks: typeof def.blocks }>();
   for (const b of def.blocks) {
     world.addBox({ x: b.min[0], y: b.min[1], z: b.min[2] }, { x: b.max[0], y: b.max[1], z: b.max[2] }, b.mask ?? MASK.ALL, b.kind);
-    const kind = b.kind ?? 'wall', surf = blockSurface(def, b), key = `${kind}/${surf}`;
+    const kind = b.kind ?? 'wall', surf = blockSurface(def, b), st = KIND_STYLE[kind];
+    const casts = st.shadow && kind !== 'floor';
+    const key = `${surf}/${casts}/${st.opacity ?? 1}`;
     let g = groups.get(key);
     if (!g) groups.set(key, g = { kind, surf, blocks: [] });
     g.blocks.push(b);

@@ -290,7 +290,7 @@ for (const [x, z, yaw] of [[-12, -50.4, Math.PI], [12, -50.4, Math.PI], [-12, 49
 // Planted trees in the spawn yards (raised concrete planters are cover blocks).
 for (const [x, z] of [[-20.5, -61.5], [20.5, -61.5], [-20.5, 61.5], [20.5, 61.5]] as [number, number][]) {
   blocks.push({ ...box(x, z, 2.2, 2.2, 0, 0.55, '#9b958c', 'cover'), mat: 'cement' });
-  props.push({ kind: 'deco', pos: [x, 0.55, z], size: [1.9, 0.04, 1.9], mat: 'asphalt', color: '#5a4632' });
+  props.push({ kind: 'deco', pos: [x, 0.55, z], size: [1.9, 0.04, 1.9], mat: 'cement', color: '#5a4632' });
   props.push({ kind: 'tree', pos: [x, 0.55, z], scale: 0.95 });
 }
 

@@ -80,7 +80,7 @@ const blocks: MapBlockDef[] = [
 // ---- Dressing (palms collide through their props; the rest is visual).
 for (const [x, z] of [[-24, 16], [8, 19.5], [24, -16], [-8, -19.5]] as [number, number][]) props.push({ kind: 'palm', pos: [x, 0, z], scale: 1.1 });
 for (const [x, z] of [[-12, 0], [12, 0]] as [number, number][]) {
-  props.push({ kind: 'deco', pos: [x, 1.2, z], size: [1.7, 0.04, 1.7], mat: 'beach', color: '#8a6a48' });
+  props.push({ kind: 'deco', pos: [x, 1.2, z], size: [1.7, 0.04, 1.7], mat: 'cement', color: '#8a6a48' });
   props.push({ kind: 'palm', pos: [x, 1.2, z], scale: 0.6 });
 }
 for (const [x, z] of [[-2, 15], [2, -15]] as [number, number][]) props.push({ kind: 'water', pos: [x, 0.008, z], size: [12, 0.006, 4], color: '#3ec7c2' });

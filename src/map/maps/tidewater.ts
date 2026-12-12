@@ -294,7 +294,7 @@ dressWalls({
 /** A palm in a raised stone planter (the planter is cover). */
 const plantedPalm = (x: number, z: number, scale = 1) => {
   blocks.push({ ...box(x, z, 1.8, 1.8, 0, 0.6, '#d8c8a8', 'cover'), mat: 'cement' });
-  props.push({ kind: 'deco', pos: [x, 0.6, z], size: [1.5, 0.04, 1.5], mat: 'asphalt', color: '#5a4632' });
+  props.push({ kind: 'deco', pos: [x, 0.6, z], size: [1.5, 0.04, 1.5], mat: 'cement', color: '#5a4632' });
   props.push({ kind: 'palm', pos: [x, 0.6, z], scale });
 };
 // Spawns and the plaza corners get planted palms.

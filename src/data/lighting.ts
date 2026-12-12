@@ -6,8 +6,12 @@
 export const LIGHTING = {
   /** ACES filmic exposure (1 = neutral). */
   exposure: 0.92,
-  hemi: { sky: '#cfe2ff', ground: '#4d4238', intensity: 1.6 },
-  sun: { color: '#ffe6c4', intensity: 2.9, position: [50, 55, 30] as const },
+  /**
+   * Sky / ground fill. The ground colour is the light bounced off the floor onto walls
+   * in shade; a warm mid tone keeps shaded walls readable instead of near-black.
+   */
+  hemi: { sky: '#d6e6ff', ground: '#9a8670', intensity: 1.85 },
+  sun: { color: '#ffe6c4', intensity: 2.7, position: [50, 55, 30] as const },
   /** First-person weapon scene: lit to match the world but never dark. */
   view: { hemi: 2.6, sun: 2.4, /** Camera-side fill: lights the faces the player sees and gives metal its highlights. */ fill: 1.3 },
   /** Distance fog (m). */
