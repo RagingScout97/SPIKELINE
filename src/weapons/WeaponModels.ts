@@ -712,61 +712,73 @@ function smg(b: Builder): THREE.Group {
 function sniper(b: Builder): THREE.Group {
   const M = b.mats('#2ec4b6');
   const { body, mid, frame, steel, accent, lens, rubber } = M;
-  // Chassis with a raised action.
-  b.ch(0.07, 0.1, 0.4, 0, 0.06, -0.1, body);
-  b.box(0.072, 0.004, 0.36, 0, 0.034, -0.1, frame); // seam
-  b.box(0.072, 0.006, 0.3, 0, 0.11, -0.12, frame); // top seam
-  b.box(0.05, 0.016, 0.34, 0, 0.12, -0.11, frame); // scope rail
-  // Fluted barrel + brake.
-  b.cylZ(0.016, 0.45, 0, 0.065, -0.525, frame, 8);
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2 + Math.PI / 4;
-    b.box(0.004, 0.004, 0.36, Math.cos(a) * 0.016, 0.065 + Math.sin(a) * 0.016, -0.53, body);
+  // Action: a steel receiver sat in a full painted stock (magnum bolt-action look).
+  b.cylZ(0.026, 0.26, 0, 0.085, -0.06, steel, 12); // round receiver
+  b.box(0.05, 0.014, 0.3, 0, 0.116, -0.07, frame); // scope rail
+  railTeeth(b, 0.123, 0.06, -0.2, 0.05, frame);
+  b.box(0.004, 0.022, 0.07, 0.027, 0.09, -0.02, frame); // ejection port
+  // Stock body: deep forend + action bed, painted (skins cover most of the gun).
+  b.ch(0.076, 0.07, 0.34, 0, 0.045, -0.1, body); // action bed
+  b.ch(0.07, 0.07, 0.3, 0, 0.04, -0.42, body); // forend
+  b.wedge(0.068, 0.06, 0.05, 0.026, 0, 0.036, -0.595, body); // tapered tip
+  b.ch(0.078, 0.04, 0.24, 0, 0.045, -0.4, accent, 0, 0, 0.004); // two-tone side panels
+  b.box(0.08, 0.005, 0.24, 0, 0.066, -0.4, frame); // panel edge
+  slots(b, 0.08, 0.04, -0.31, 3, 0.07, frame, 0.035, 0.012);
+  // Heavy fluted barrel and a big two-chamber muzzle brake.
+  b.cylZ(0.019, 0.5, 0, 0.082, -0.53, steel, 10);
+  for (let i = 0; i < 6; i++) {
+    const ang = (i * Math.PI) / 3;
+    b.box(0.004, 0.004, 0.36, Math.cos(ang) * 0.019, 0.082 + Math.sin(ang) * 0.019, -0.56, frame);
   }
-  b.ch(0.048, 0.048, 0.075, 0, 0.065, -0.778, body);
-  for (let i = 0; i < 3; i++) b.box(0.05, 0.03, 0.01, 0, 0.065, -0.755 - i * 0.02, rubber); // ports
-  // Forestock (skeleton) + folded bipod.
-  b.ch(0.072, 0.07, 0.3, 0, 0.03, -0.42, mid);
-  slots(b, 0.074, 0.03, -0.33, 4, 0.06, frame, 0.04, 0.03);
-  b.box(0.076, 0.008, 0.26, 0, 0.06, -0.42, accent);
-  for (const s of [-1, 1]) b.box(0.008, 0.008, 0.2, s * 0.018, -0.012, -0.47, steel);
-  b.box(0.05, 0.018, 0.02, 0, -0.008, -0.57, body);
-  // Scope + rings + turrets.
-  b.cylZ(0.03, 0.3, 0, 0.17, -0.1, frame, 12);
-  b.cylZ(0.044, 0.07, 0, 0.17, -0.28, body, 12, 0.03); // objective bell
-  b.cylZ(0.038, 0.05, 0, 0.17, 0.07, body, 12); // eyepiece
-  b.cylZ(0.04, 0.012, 0, 0.17, 0.04, accent, 12); // magnification ring
-  b.cylZ(0.036, 0.006, 0, 0.17, -0.318, lens, 12); // lens
-  b.cylY(0.013, 0.03, 0, 0.21, -0.1, accent, 8); // elevation turret
-  b.cylX(0.012, 0.026, 0.04, 0.17, -0.1, accent, 8); // windage turret
-  b.cylX(0.01, 0.02, -0.038, 0.17, -0.1, body, 8); // parallax
-  b.ch(0.028, 0.05, 0.03, 0, 0.138, -0.02, body); // mounts
-  b.ch(0.028, 0.05, 0.03, 0, 0.138, -0.18, body);
-  b.cylZ(0.034, 0.014, 0, 0.17, -0.02, body, 12); // rings
-  b.cylZ(0.034, 0.014, 0, 0.17, -0.18, body, 12);
-  // Bolt: body along the bore + handle on the right; lifts (rotates about Z) then pulls back.
+  b.ch(0.056, 0.05, 0.1, 0, 0.082, -0.83, body);
+  for (let i = 0; i < 2; i++) b.box(0.06, 0.034, 0.016, 0, 0.082, -0.805 - i * 0.04, rubber); // ports
+  b.box(0.058, 0.008, 0.1, 0, 0.11, -0.83, accent);
+  // Folded bipod under the forend.
+  b.ch(0.05, 0.02, 0.03, 0, 0.0, -0.55, frame);
+  for (const sx of [-1, 1]) {
+    b.cylZ(0.006, 0.22, sx * 0.02, -0.008, -0.43, steel, 6);
+    b.box(0.014, 0.014, 0.02, sx * 0.02, -0.008, -0.32, rubber); // feet
+  }
+  // Scope: long tube, flared objective + sunshade, chunky turrets (kept slim at the eye end).
+  b.cylZ(0.027, 0.32, 0, 0.17, -0.09, frame, 14);
+  b.cylZ(0.043, 0.07, 0, 0.17, -0.28, body, 14, 0.027); // objective bell
+  b.cylZ(0.043, 0.06, 0, 0.17, -0.345, frame, 14); // sunshade
+  b.cylZ(0.04, 0.006, 0, 0.17, -0.377, lens, 14); // lens
+  b.cylZ(0.033, 0.045, 0, 0.17, 0.065, body, 14); // eyepiece
+  b.cylZ(0.035, 0.012, 0, 0.17, 0.04, accent, 14); // magnification ring
+  b.cylY(0.014, 0.032, 0, 0.21, -0.09, accent, 10); // elevation turret
+  b.cylY(0.015, 0.007, 0, 0.228, -0.09, frame, 10);
+  b.cylX(0.013, 0.026, 0.04, 0.17, -0.09, accent, 10); // windage turret
+  b.cylX(0.011, 0.02, -0.037, 0.17, -0.09, body, 10); // parallax
+  for (const z of [-0.01, -0.17]) {
+    b.cylZ(0.031, 0.018, 0, 0.17, z, body, 14); // rings
+    b.ch(0.028, 0.045, 0.024, 0, 0.14, z, body);
+  }
+  // Bolt: body along the bore + long handle with a tactical knob; lifts then pulls back.
   b.part('bolt', 0, 0.085, 0.03);
-  b.cylZ(0.012, 0.09, 0.018, 0.09, 0.02, steel, 8);
-  b.box(0.05, 0.008, 0.01, 0.045, 0.085, 0.045, steel);
-  b.cylX(0.012, 0.018, 0.072, 0.085, 0.045, frame, 8); // knob
+  b.cylZ(0.013, 0.1, 0.0, 0.09, 0.03, steel, 8);
+  b.box(0.055, 0.008, 0.012, 0.045, 0.085, 0.05, steel);
+  b.cylX(0.016, 0.024, 0.078, 0.085, 0.05, rubber, 10); // knob
   b.end();
   // Detachable box magazine.
-  b.ch(0.058, 0.02, 0.092, 0, 0.0, -0.13, body);
+  b.ch(0.06, 0.02, 0.094, 0, 0.0, -0.13, frame);
   b.part('mag', 0, -0.02, -0.13);
-  b.ch(0.05, 0.08, 0.08, 0, -0.04, -0.13, frame);
+  b.ch(0.05, 0.08, 0.08, 0, -0.04, -0.13, body);
   b.box(0.052, 0.012, 0.084, 0, -0.082, -0.13, accent);
+  b.box(0.051, 0.004, 0.06, 0, -0.03, -0.13, frame);
   b.end();
-  grip(b, frame, 0.045, 0.11, 0.058, -0.3, body);
-  trigger(b, body, -0.055, 0.005, steel);
-  // Skeleton stock: top tube, bottom bar, butt plate, cheek riser.
-  b.ch(0.05, 0.03, 0.26, 0, 0.09, 0.2, mid);
-  b.ch(0.04, 0.024, 0.2, 0, -0.03, 0.23, mid);
-  b.ch(0.04, 0.12, 0.03, 0, 0.03, 0.1, body); // front upright
-  b.ch(0.054, 0.04, 0.16, 0, 0.125, 0.22, accent); // cheek rest
-  for (const s of [-1, 1]) b.cylY(0.005, 0.03, s * 0.016, 0.105, 0.2, steel, 6); // cheek posts
-  b.ch(0.066, 0.16, 0.03, 0, 0.03, 0.335, rubber); // butt
-  b.box(0.02, 0.05, 0.03, 0, -0.06, 0.3, body); // monopod stub
-  return b.finish('sniper', [0, 0.065, -0.815], [0, -0.03, -0.4]);
+  trigger(b, frame, -0.055, 0.005, steel);
+  // Thumbhole stock: grip upright, top comb, lower bar and a tall butt.
+  b.ch(0.05, 0.13, 0.05, 0, -0.025, 0.06, body, -0.25); // grip (front of the thumbhole)
+  b.ch(0.058, 0.05, 0.28, 0, 0.085, 0.2, body); // comb
+  b.ch(0.06, 0.03, 0.18, 0, 0.122, 0.22, accent); // adjustable cheek piece
+  for (const sx of [-1, 1]) b.cylY(0.005, 0.03, sx * 0.018, 0.1, 0.17, steel, 6);
+  b.ch(0.05, 0.035, 0.22, 0, -0.07, 0.22, body, 0.08); // lower bar
+  b.ch(0.062, 0.2, 0.05, 0, 0.015, 0.33, body); // butt
+  b.ch(0.066, 0.2, 0.024, 0, 0.015, 0.365, rubber); // recoil pad
+  b.box(0.064, 0.008, 0.16, 0, 0.06, 0.24, frame); // stock line
+  b.box(0.022, 0.05, 0.03, 0, -0.1, 0.31, mid); // monopod
+  return b.finish('sniper', [0, 0.082, -0.885], [0, -0.03, -0.4]);
 }
 
 function shotgun(b: Builder): THREE.Group {
