@@ -234,7 +234,7 @@ export class ViewModel {
     this.cycleT = Math.min(1e3, this.cycleT + dt);
 
     let x = hip[0] + (ads[0] - hip[0]) * a + bobX + this.swayX * swayK;
-    let y = hip[1] + (ads[1] - hip[1]) * a + bobY + this.swayY * swayK - s.crouch * 0.01;
+    let y = hip[1] + (ads[1] - hip[1]) * a + bobY + this.swayY * swayK - s.crouch * 0.01 * (1 - a);
     let z = hip[2] + (ads[2] - hip[2]) * a + this.kick * 0.05;
     let rx = this.kickRot * 0.08, ry = this.swayX * 2 * swayK, rz = 0;
 

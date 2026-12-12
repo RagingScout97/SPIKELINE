@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { WEAPONS } from '../../../src/data/weapons';
 import * as THREE from 'three';
 import { ViewModel, type ViewModelState } from '../../../src/weapons/ViewModel';
 
@@ -137,5 +138,21 @@ describe('knife draw', () => {
     const arm2 = armQ(), knife2 = knifeQ();
     expect(knife1.angleTo(knife2)).toBeGreaterThan(0.3);
     expect(arm1.angleTo(arm2)).toBeLessThan(0.15);
+  });
+});
+
+describe('aim alignment while crouched', () => {
+  it('crouching does not move a fully aimed gun off the crosshair (every weapon)', () => {
+    for (const id of Object.keys(WEAPONS)) {
+      const def = WEAPONS[id];
+      if (def.category === 'knife' || def.category === 'spike') continue;
+      const pose = (crouch: number): THREE.Vector3 => {
+        const vm = new ViewModel(new THREE.Scene(), '#ff6a3d');
+        vm.setWeapon(def);
+        for (let i = 0; i < 120; i++) vm.update(1 / 60, { ...AIMED, grounded: true, crouch });
+        return (vm as unknown as { holder: THREE.Group }).holder.position.clone();
+      };
+      expect(pose(1).distanceTo(pose(0)), id).toBeLessThan(1e-4);
+    }
   });
 });
