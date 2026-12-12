@@ -285,6 +285,17 @@
 #agent-select .as-nm { font-weight: 800; letter-spacing: 1px; margin-top: 8px; }
 #agent-select .as-role { font-size: 11px; opacity: 0.6; letter-spacing: 2px; text-transform: uppercase; }
 @media (max-width: 760px) { #agent-select .as-panel { grid-template-columns: 1fr; } #agent-select .as-hero { display: none; } #agent-select .as-grid { grid-template-columns: repeat(3, 1fr); } }
+#agent-select .as-skins { display: flex; align-items: stretch; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+#agent-select .as-skl { align-self: center; font-size: 11px; font-weight: 800; letter-spacing: 3px; opacity: 0.6; margin-right: 4px; }
+#agent-select .as-skin { cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 5px; border: 1px solid var(--line); border-radius: 5px; background: rgba(255,255,255,0.03); color: inherit; font: inherit; font-size: 13px; font-weight: 700; transition: border-color 0.08s, transform 0.08s; }
+#agent-select .as-skin:hover, #agent-select .as-skin:focus-visible { border-color: rgba(255,255,255,0.4); transform: translateY(-1px); outline: none; }
+#agent-select .as-skin.sel { border-color: var(--g); box-shadow: 0 0 12px color-mix(in srgb, var(--g) 40%, transparent); background: color-mix(in srgb, var(--g) 12%, transparent); }
+#agent-select .as-sw { position: relative; width: 30px; height: 30px; border-radius: 4px; flex: none; background: linear-gradient(135deg, var(--p) 0 52%, var(--s) 52% 78%, var(--a) 78%); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18); }
+#agent-select .as-sw::after { content: ''; position: absolute; right: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--g); box-shadow: 0 0 6px var(--g); }
+#agent-select .as-skin.locked { cursor: not-allowed; opacity: 0.55; }
+#agent-select .as-skin.locked .as-sw { filter: grayscale(0.7) brightness(0.7); }
+#agent-select .as-skin.locked:hover { transform: none; border-color: var(--line); }
+#agent-select .as-lock { font-size: 10px; font-weight: 800; letter-spacing: 1px; padding: 2px 6px; border-radius: 3px; background: rgba(0,0,0,0.45); color: #ffd166; white-space: nowrap; }
 #agent-select .as-detail { margin-top: 18px; border: 1px solid var(--line); border-left: 4px solid var(--ag); border-radius: 5px; padding: 14px 18px; background: rgba(255,255,255,0.03); }
 #agent-select .as-head { display: flex; align-items: baseline; gap: 14px; }
 #agent-select .as-big { font-size: 30px; font-weight: 900; letter-spacing: 4px; color: var(--ag); }
@@ -298,6 +309,19 @@
 #agent-select .as-abd { font-size: 13px; opacity: 0.75; }
 #agent-select .as-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 #agent-select .as-actions .btn { width: auto; display: inline-block; padding-left: 22px; padding-right: 22px; }
+@media (max-height: 520px) {
+  #agent-select { overflow-y: auto; }
+  #agent-select .as-title { font-size: 20px; margin-bottom: 8px; }
+  #agent-select .as-face { height: 70px; }
+  #agent-select .as-skins { flex-wrap: nowrap; overflow-x: auto; margin-top: 8px; gap: 6px; }
+  #agent-select .as-skl { display: none; }
+  #agent-select .as-skin { padding: 3px 8px 3px 3px; font-size: 11px; gap: 6px; flex: none; }
+  #agent-select .as-sw { width: 20px; height: 20px; }
+  #agent-select .as-sw::after { width: 5px; height: 5px; right: 2px; top: 2px; }
+  #agent-select .as-lock { font-size: 9px; padding: 1px 4px; }
+  #agent-select .as-detail { margin-top: 8px; padding: 8px 14px; }
+  #agent-select .as-actions { margin-top: 10px; }
+}
 #buy .buy-abilities { display: flex; gap: 12px; margin-top: 4px; }
 #buy .buy-abilities h4 { margin: 0 0 8px; font-size: 12px; letter-spacing: 3px; opacity: 0.65; }
 #buy .buy-abilities .buy-item { width: 230px; }
