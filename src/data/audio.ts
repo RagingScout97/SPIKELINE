@@ -53,14 +53,16 @@ export const AUDIO = {
   reloadRack: 0.85,
   /** Master volume shaping: slider value is raised to this power (perceived loudness). */
   volumeCurve: 1.6,
+  /** Overall output trim on top of the Volume setting (the mix was too loud at default settings). */
+  outputTrim: 0.6,
 } as const;
 
 /** Background music levels (fractions of master × the Music volume setting). */
 export const MUSIC = {
   /** On menus. */
-  menuLevel: 0.6,
+  menuLevel: 0.35,
   /** During play: a faint bed under the action. */
-  gameLevel: 0.12,
+  gameLevel: 0.07,
   /** Seconds to fade between the two. */
   fadeSeconds: 1.2,
 } as const;

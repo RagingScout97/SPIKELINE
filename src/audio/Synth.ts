@@ -203,7 +203,7 @@ export class Synth implements SoundOut {
   /** Master volume, 0..1 (the settings slider). */
   setVolume(v: number): void {
     this.volume = v;
-    if (this.ctx && this.master) this.master.gain.setTargetAtTime(masterGain(v), this.ctx.currentTime, 0.02);
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(masterGain(v) * AUDIO.outputTrim, this.ctx.currentTime, 0.02);
   }
 
   /** Volume of one group, 0..1 (Effects / Footsteps / Interface sliders), on top of the master volume. */
@@ -265,7 +265,7 @@ export class Synth implements SoundOut {
     this.meterBuf = new Float32Array(this.meter.fftSize);
     comp.connect(this.meter);
     this.master = ctx.createGain();
-    this.master.gain.value = masterGain(this.volume);
+    this.master.gain.value = masterGain(this.volume) * AUDIO.outputTrim;
     this.master.connect(comp);
     const bus = (b: SoundBus): GainNode => {
       const g = ctx.createGain();
