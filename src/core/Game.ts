@@ -82,6 +82,7 @@ import { eyeHeight } from '../player/Movement';
 import { MASK } from '../physics/CollisionWorld';
 import { GameAudio } from '../audio/GameAudio';
 import { Synth } from '../audio/Synth';
+import { Music } from '../audio/Music';
 import { audioContext, params } from '../hook';
 import { AccountClient, type StatKind } from '../net/account';
 import { Progression, matchXp, parkourXp, type XpAward } from '../gameplay/Progression';
@@ -151,6 +152,8 @@ export class Game {
   private minimap: Minimap;
   /** Procedural sound output (Web Audio) and the event → sound mapping. */
   readonly synth = new Synth(audioContext);
+  /** Background music (off under automation: navigator.webdriver). */
+  readonly music = new Music(typeof navigator === 'undefined' || !navigator.webdriver);
   private audio: GameAudio;
   private markers: MinimapMarker[] = Array.from({ length: 16 }, () => ({ x: 0, z: 0, kind: 'ally' as const, color: '#fff' }));
   private spotted = new Set<number>();
@@ -773,6 +776,7 @@ export class Game {
     this.synth.setBusVolume('sfx', s.sfxVolume);
     this.synth.setBusVolume('steps', s.stepVolume);
     this.synth.setBusVolume('ui', s.uiVolume);
+    this.music.setVolume(s.volume * s.musicVolume);
     (this.hud.el.querySelector('#fps') as HTMLElement).style.display = s.showFps ? '' : 'none';
     // A new 5v5 map picked on the main menu: rebuild the backdrop match on it.
     if (this.state === 'menu' && this.match && this.mapDef !== this.selectedMatchMap()) this.setupMatch();
@@ -790,6 +794,7 @@ export class Game {
       this.input.endFrame();
       return;
     }
+    this.music.update(dt, this.state !== 'playing');
     if (this.state === 'playing' || (this.state === 'paused' && (this.mode === 'duel' || this.netLink))) this.tick(dt);
     else this.menuCamera(dt);
     if (this.state !== 'menu') {

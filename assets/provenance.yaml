@@ -181,3 +181,10 @@
   model: "claude-opus-5-5"
   date: 2026-12-12
   ships: true
+- path: assets/audio/music_menu.ogg
+  origin: cc0
+  tool: "OpenGameArt download (menu_3.ogg), unmodified"
+  source: {vendor: "OpenGameArt (wipics)", product: "Menu Music", url: "https://opengameart.org/content/menu-music-1"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true

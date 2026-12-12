@@ -54,3 +54,13 @@ export const AUDIO = {
   /** Master volume shaping: slider value is raised to this power (perceived loudness). */
   volumeCurve: 1.6,
 } as const;
+
+/** Background music levels (fractions of master × the Music volume setting). */
+export const MUSIC = {
+  /** On menus. */
+  menuLevel: 0.6,
+  /** During play: a faint bed under the action. */
+  gameLevel: 0.12,
+  /** Seconds to fade between the two. */
+  fadeSeconds: 1.2,
+} as const;

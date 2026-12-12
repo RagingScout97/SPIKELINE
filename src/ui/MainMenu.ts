@@ -464,6 +464,7 @@ export class MainMenu {
         ${pct('Effects volume', 'sfxVolume', s.sfxVolume)}
         ${pct('Footsteps volume', 'stepVolume', s.stepVolume)}
         ${pct('Interface volume', 'uiVolume', s.uiVolume)}
+        ${pct('Music volume', 'musicVolume', s.musicVolume)}
         <label class="setting">Scroll wheel weapon switch<select data-key="wheel">${WHEEL.map(w => `<option value="${w.id}" ${s.wheel === w.id ? 'selected' : ''}>${w.label}</option>`).join('')}</select><span class="val"></span></label>
         <label class="setting">Bot difficulty<select data-key="botDifficulty">${DIFFICULTY.map(d => `<option value="${d.id}" ${s.botDifficulty === d.id ? 'selected' : ''}>${d.label}</option>`).join('')}</select><span class="val"></span></label>
         <label class="setting">Graphics quality<select data-key="graphics">${QUALITY.map(q => `<option value="${q.id}" ${s.graphics === q.id ? 'selected' : ''}>${q.label}</option>`).join('')}</select><span class="val"></span></label>
