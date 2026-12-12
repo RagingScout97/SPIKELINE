@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 const build = (map: string) => `${pathToFileURL(resolve('dist-single/index.html')).href}?manual=1&${map === 'arena' ? 'scene=training' : SMALL.includes(map) ? 'mode=ffa' : 'scene=match'}&map=${map}`;
 /** Deathmatch maps (opened in free-for-all; Crucible in training). */
-const SMALL = ['lanternyard', 'coralpoint', 'arena'];
+const SMALL = ['lanternyard', 'coralpoint', 'skydeck', 'arena'];
 const EVIDENCE = 'production/qa/evidence';
 type G = { gameDebug: { game: {
   sm: { scene: { traverse(fn: (o: { name: string; count?: number }) => void): void } };
@@ -49,6 +49,13 @@ const MAPS: Record<string, Spot[]> = {
     ['cabana-roof', 2, 3, 1, Math.PI * 0.5],
     ['south-lane', 15, 0, -18, Math.PI * 0.45],
     ['dive-deck', 23, 2, 18, Math.PI * 0.25],
+  ],
+  skydeck: [
+    ['south-stairs', 3, 0, -20, Math.PI * 0.95],
+    ['vents', -6, 0, -6, Math.PI * 0.8],
+    ['west-deck', -16, 1.8, -6, Math.PI * 0.9],
+    ['lift-top', 1, 3.2, -1, Math.PI * 0.75],
+    ['parapet-view', 12, 0, 12, -Math.PI * 0.75],
   ],
   arena: [
     ['south-spawn', 3, 0, -26, Math.PI * 0.92],

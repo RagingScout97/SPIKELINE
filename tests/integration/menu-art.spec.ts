@@ -25,7 +25,7 @@ test('map cards show the map pictures; editor-style maps keep the drawn card', a
   await page.click('[data-act=play]');
   await page.click('[data-mode=spike]');
   const art = page.locator('#menu .mm-card.map .map-art.photo');
-  await expect(art).toHaveCount(2);
+  await expect(art).toHaveCount(2); // Foundry, Tidewater
   // Each picture actually loads (inlined data URL in the single-file build).
   const sizes = await art.evaluateAll(els => Promise.all(els.map(el => new Promise<number>((res) => {
     const url = getComputedStyle(el).backgroundImage.slice(5, -2);
@@ -36,7 +36,7 @@ test('map cards show the map pictures; editor-style maps keep the drawn card', a
   await page.screenshot({ path: `${EVIDENCE}/menu-art-maps-spike.png` });
   await page.keyboard.press('Escape');
   await page.click('[data-mode=tdm]');
-  await expect(art).toHaveCount(2);
+  await expect(art).toHaveCount(3); // Lanternyard, Coralpoint, Skydeck
   await page.screenshot({ path: `${EVIDENCE}/menu-art-maps-small.png` });
   expect(errors).toEqual([]);
 });

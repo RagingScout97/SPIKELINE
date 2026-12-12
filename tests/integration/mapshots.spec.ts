@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const MAPS = ['foundry', 'tidewater', 'lanternyard', 'coralpoint', 'arena'];
+const MAPS = ['foundry', 'tidewater', 'lanternyard', 'coralpoint', 'skydeck', 'arena'];
 
 test('render the map pictures for the menu cards', async ({ page }) => {
   test.skip(!process.env.MAPSHOTS, 'set MAPSHOTS=1 to re-render assets/maps/*.jpg');

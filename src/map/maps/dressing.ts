@@ -150,6 +150,12 @@ export interface Surroundings {
   palette: [SurfaceMat, string][];
   /** Sides left empty (0 = -Z, 1 = +X, 2 = +Z, 3 = -X), e.g. for a sea view. */
   skipSides?: number[];
+  /**
+   * Rooftop maps: height of the play area above the street. The street, the
+   * apron and the skyline start this far below y = 0, the host building fills
+   * the gap under the roof, and the tree ring is left out.
+   */
+  elevated?: number;
 }
 
 /** A ground apron, a ring of trees just outside the boundary (crowns show over it) and a skyline beyond. */
@@ -157,7 +163,13 @@ export function surroundings(s: Surroundings, props: MapPropDef[]): void {
   // Apron: 155 m out on every side except skipped ones (a sea side keeps it to the boundary).
   const ext = (side: number) => (s.skipSides?.includes(side) ? 1 : 155);
   const gx0 = s.minX - ext(3), gx1 = s.maxX + ext(1), gz0 = s.minZ - ext(0), gz1 = s.maxZ + ext(2);
-  props.push({ kind: 'deco', pos: [(gx0 + gx1) / 2, -1.4, (gz0 + gz1) / 2], size: [gx1 - gx0, 1.38, gz1 - gz0], mat: s.groundMat ?? 'slab', color: s.ground });
+  const lift = s.elevated ?? 0, base = -lift;
+  props.push({ kind: 'deco', pos: [(gx0 + gx1) / 2, base - 1.4, (gz0 + gz1) / 2], size: [gx1 - gx0, 1.38, gz1 - gz0], mat: s.groundMat ?? 'slab', color: s.ground });
+  if (lift > 0) {
+    // The host building under the roof, a little wider than the parapet.
+    props.push({ kind: 'deco', pos: [(s.minX + s.maxX) / 2, base, (s.minZ + s.maxZ) / 2],
+      size: [s.maxX - s.minX + 2.4, lift - 0.5, s.maxZ - s.minZ + 2.4], mat: s.palette[0][0], color: s.palette[0][1] });
+  }
   const ring = (fn: (u: number, side: number) => void, step: number) => {
     for (let side = 0; side < 4; side++) {
       if (s.skipSides?.includes(side)) continue;
@@ -168,14 +180,16 @@ export function surroundings(s: Surroundings, props: MapPropDef[]): void {
   /** Point at `u` along a side, `off` metres out from the boundary. */
   const out = (u: number, side: number, off: number): [number, number] =>
     side === 0 ? [u, s.minZ - 1 - off] : side === 1 ? [s.maxX + 1 + off, u] : side === 2 ? [u, s.maxZ + 1 + off] : [s.minX - 1 - off, u];
-  ring((u, side) => {
+  if (lift === 0) ring((u, side) => {
     const r = h01(u, side, 1), [x, z] = out(u + (r - 0.5) * 3, side, 3 + r * 4);
     props.push({ kind: s.trees[Math.floor(h01(u, side, 11) * s.trees.length)], pos: [x, -0.02, z], scale: 1.7 + r * 0.9 });
   }, 7);
   ring((u, side) => {
-    const r = h01(u, side, 2), w = 12 + r * 10, d = 10 + h01(u, side, 4) * 10, h = 12 + h01(u, side, 5) * 20;
-    const [x, z] = out(u, side, 16 + d / 2 + h01(u, side, 6) * 10);
+    const r = h01(u, side, 2), w = 12 + r * 10, d = 10 + h01(u, side, 4) * 10;
+    // Rooftops: a mix of lower roofs to look down on and towers above the deck.
+    const h = lift > 0 ? lift * (0.55 + h01(u, side, 5) * 1.3) : 12 + h01(u, side, 5) * 20;
+    const [x, z] = out(u, side, (lift > 0 ? 12 : 16) + d / 2 + h01(u, side, 6) * 10);
     const [mat, color] = s.palette[Math.floor(h01(u, side, 8) * s.palette.length)];
-    props.push({ kind: 'building', pos: [x, -0.02, z], size: side % 2 ? [d, h, w] : [w, h, d], mat, color });
+    props.push({ kind: 'building', pos: [x, base - 0.02, z], size: side % 2 ? [d, h, w] : [w, h, d], mat, color });
   }, 21);
 }

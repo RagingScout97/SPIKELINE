@@ -65,6 +65,16 @@ export const MAP_SHOTS: Record<string, MapShots> = {
       { pos: [-10.9, 6.7, 10.9], look: [3.4, 0, -3.4], drift: 2 },
     ],
   },
+  skydeck: {
+    card: { pos: [-24, 15, -28], look: [0, 0, 0] },
+    tour: [
+      { pos: [-24, 15, -28], look: [0, 0, 0], drift: 5 },
+      { pos: [10, 7, -12], look: [-3, 0, 4], drift: 2 },
+      { pos: [24, 13, 28], look: [0, 0, 0], drift: 5 },
+      { pos: [-14, 6, 4], look: [4, 0, -2], drift: 2 },
+      { pos: [0, 8, -18], look: [0, 0, 5], drift: 2 },
+    ],
+  },
   coralpoint: {
     card: { pos: [30.8, 14, -24.2], look: [0, 0, 0] },
     tour: [

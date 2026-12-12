@@ -97,7 +97,7 @@ test('small-map modes: TDM / FFA list the small maps and start vs bots; 1v1 is o
     await page.click('[data-act=play]');
     await page.click(`[data-mode=${mode}]`);
     const maps = page.locator('#menu [data-map] .map-name');
-    await expect(maps).toHaveCount(2); // the small maps, never the 5v5 ones
+    await expect(maps).toHaveCount(3); // the small maps, never the 5v5 ones
     await expect(maps).not.toContainText(['Foundry']);
     await page.click('#menu [data-map]:nth-child(2)');
     const picked = (await page.locator('[data-map].sel .map-name').textContent())!;

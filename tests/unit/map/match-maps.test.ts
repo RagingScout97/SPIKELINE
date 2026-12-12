@@ -177,10 +177,10 @@ describe.each(SMALL_MAPS.map((m) => [m.def.name, m.def] as const))('%s (small de
   const world = buildWorld(map);
   const flat = (a: Vec3T, b: Vec3T) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 
-  it('is 40-60 m across, has no spike sites and a boundary', () => {
+  it('is 32-60 m across (32 m+ for 1v1 / 2v1 rooftops), has no spike sites and a boundary', () => {
     for (const k of [0, 1]) {
       const size = map.bounds.max[k] - map.bounds.min[k];
-      expect(size).toBeGreaterThanOrEqual(40);
+      expect(size).toBeGreaterThanOrEqual(32);
       expect(size).toBeLessThanOrEqual(60);
     }
     expect(map.sites).toEqual([]);

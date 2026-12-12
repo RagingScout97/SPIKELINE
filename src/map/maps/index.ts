@@ -10,6 +10,7 @@ import { FOUNDRY } from './foundry';
 import { TIDEWATER } from './tidewater';
 import { LANTERNYARD } from './lanternyard';
 import { CORALPOINT } from './coralpoint';
+import { SKYDECK } from './skydeck';
 
 /** A selectable map. */
 export interface MatchMapEntry {
@@ -46,6 +47,7 @@ export const MATCH_MAPS: readonly MatchMapEntry[] = [
 export const SMALL_MAPS: readonly MatchMapEntry[] = [
   { id: 'lanternyard', def: LANTERNYARD, blurb: 'Dusk night-market courtyard, roofed pagoda, tea decks', size: 'small', modes: ['tdm', 'ffa'] },
   { id: 'coralpoint', def: CORALPOINT, blurb: 'Beach-club terrace, cabana roof, diving decks', size: 'small', modes: ['tdm', 'ffa'] },
+  { id: 'skydeck', def: SKYDECK, blurb: 'Compact rooftop for 1v1 / 2v1: lift-house high ground, timber decks', size: 'small', modes: ['tdm', 'ffa'] },
 ];
 
 /** Id of the default 5v5 map. */
