@@ -22,6 +22,8 @@ import { normaliseCode } from '../net/PeerMatchmaker';
 import { AGENTS } from '../data/agents';
 import { params } from '../hook';
 import { BOT_DIFFICULTIES, setBotDifficulty, type BotDifficulty } from '../data/bots';
+import { AccountPanel } from './AccountPanel';
+import type { AccountClient } from '../net/account';
 
 export interface MenuCallbacks {
   /** Start (or, online, set up) a match. Return false when the mode is not available yet. */
@@ -34,7 +36,6 @@ export interface MenuCallbacks {
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-const NAME_KEY = 'spikeline.name';
 /** Quick match: seconds to look for players before bots fill the rest. */
 const QUICK_SEARCH_SECONDS = 30;
 
@@ -83,10 +84,10 @@ const WHEEL: { id: WheelMode; label: string }[] = [
   { id: 'normal', label: 'Down = next' }, { id: 'inverted', label: 'Down = previous' }, { id: 'off', label: 'Off' },
 ];
 
-export type MenuView = 'main' | 'pause' | 'controls' | 'settings' | 'keybinds' | 'modes' | 'maps' | 'playtype' | 'hostsetup' | 'join' | 'team' | 'none';
+export type MenuView = 'main' | 'pause' | 'controls' | 'settings' | 'keybinds' | 'modes' | 'maps' | 'playtype' | 'hostsetup' | 'join' | 'team' | 'account' | 'none';
 
 /** Where Back / Esc goes from each play-flow screen. */
-const PARENT: Partial<Record<MenuView, MenuView>> = { modes: 'main', maps: 'modes', playtype: 'maps', hostsetup: 'maps', join: 'main', keybinds: 'settings' };
+const PARENT: Partial<Record<MenuView, MenuView>> = { modes: 'main', maps: 'modes', playtype: 'maps', hostsetup: 'maps', join: 'main', keybinds: 'settings', account: 'main' };
 
 /** The choices made so far on the play flow. */
 interface Draft { mode: GameMode; mapId: string; play: PlayType | 'host' | 'join'; team: TeamChoice; code: string; bots: boolean }
@@ -107,7 +108,12 @@ export class MainMenu {
   private error = '';
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(root: HTMLElement, private cb: MenuCallbacks) {
+  private accountPanel: AccountPanel;
+
+  constructor(root: HTMLElement, private cb: MenuCallbacks, private readonly account: AccountClient) {
+    this.accountPanel = new AccountPanel(account, () => { if (this.view === 'account') this.show('account', false); });
+    // Name changes (log in / out) update the main screen's "playing as" line.
+    account.onChange(() => { if (this.view === 'main') this.show('main'); });
     // `?botskill=easy|normal|hard` overrides the saved difficulty (tests, quick checks).
     const skill = params.get('botskill') as BotDifficulty | null;
     setBotDifficulty(skill && BOT_DIFFICULTIES.includes(skill) ? skill : this.settings.botDifficulty);
@@ -119,6 +125,10 @@ export class MainMenu {
     this.lobbyView = new LobbyScreen(root, () => this.show(this.draft.play === 'host' ? 'hostsetup' : this.draft.play === 'join' ? 'join' : 'playtype'), () => this.playerName);
     this.el.addEventListener('click', this.onClick);
     this.el.addEventListener('input', this.onInput);
+    this.el.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (this.view === 'account') this.accountPanel.submit(e.target as HTMLFormElement);
+    });
     this.el.addEventListener('change', this.onInput);
     applyCrosshair(this.settings);
     addEventListener('keydown', this.onKeyCapture, true);
@@ -139,10 +149,12 @@ export class MainMenu {
   /** Live binding table (defaults + the player's overrides). */
   get bindings(): Bindings { return resolveBindings(this.settings.bindings); }
 
-  /** Online name (shared with the 1v1 OnlineLobby). */
-  get playerName(): string { try { return (localStorage.getItem(NAME_KEY) ?? '').trim() || 'Player'; } catch { return 'Player'; } }
+  /** Online name: the username, or '' for a guest (the room numbers guests). */
+  get playerName(): string { return this.account.displayName; }
 
-  show(view: MenuView): void {
+  /** Opens a screen. `fresh` = false re-renders the same screen without resetting it (keeps focus order). */
+  show(view: MenuView, fresh = true): void {
+    if (view === 'account' && fresh) this.accountPanel.opened();
     this.listening = null;
     if (view === 'main' || view === 'pause') this.back = view;
     if (view === 'main' || view === 'none' || view === 'pause') {
@@ -183,6 +195,7 @@ export class MainMenu {
       case 'join': return this.renderJoin();
       case 'hostsetup': return this.renderHostSetup();
       case 'team': return this.renderTeam();
+      case 'account': return `${this.head(['Profile'])}<div class="mm-body narrow acc">${this.accountPanel.render()}</div>`;
       default: return '';
     }
   }
@@ -208,10 +221,19 @@ export class MainMenu {
           ${this.item('editor', '05', 'Map Editor', 'Build your own map, test it, play it vs bots')}
           ${this.item('settings', '06', 'Settings', 'Mouse, video, audio, key bindings')}
           ${this.item('controls', '07', 'Controls', 'Every key at a glance')}
+          ${!this.account.available ? '' : this.account.signedIn ? this.item('account', '08', 'Profile', `${esc(this.account.displayName)} · stats, username, published maps`) : this.item('account', '08', 'Log in / Register', 'Keep your stats, pick a username, publish maps')}
         </nav>
         <div class="mm-foot"><span class="mm-kbd">↑↓</span> select <span class="mm-kbd">Enter</span> open <span class="mm-kbd">Esc</span> back</div>
       </div>
       <div class="mm-showcase" aria-hidden="true"><div class="mm-cap">Now showing</div><div class="mm-mapname">${esc(map.def.name)}</div><div class="mm-mapblurb">${esc(map.blurb)}</div></div>`;
+  }
+
+  /** "Playing as …" line on the play screens (replaces the old free-text callsign). */
+  private identityLine(): string {
+    if (!this.account.available) return '<div class="mm-sub acc-id">Playing as a guest (Guest 1, Guest 2… in rooms).</div>';
+    return this.account.signedIn
+      ? `<div class="mm-sub acc-id">Playing as <b>${esc(this.account.displayName)}</b></div>`
+      : `<div class="mm-sub acc-id">Playing as a guest (Guest 1, Guest 2… in rooms). <button class="acc-link" data-act="account">Log in</button> to use your name and keep stats.</div>`;
   }
 
   private renderPause(): string {
@@ -290,7 +312,7 @@ export class MainMenu {
       <div class="mm-body">
         <h1 class="mm-title">Room settings</h1>
         <div class="mm-sub">You get a code to share. Friends use Join with code on the main menu${info.teams ? ' and pick their team in the room' : ''}.</div>
-        <label class="mm-field">Callsign<input id="mm-name" maxlength="16" value="${esc(this.playerName === 'Player' ? '' : this.playerName)}" placeholder="Player" autocomplete="off" spellcheck="false"></label>
+        ${this.identityLine()}
         ${info.maxPlayers > 2 ? `<div class="mm-cards plays">${opt(false, 'Friends only', info.teams ? 'No bots. Teams play exactly as picked: 1v1, 2v1, 3v2, 5v1…' : 'No bots. Just the players in the room.')}${opt(true, 'Fill with bots', 'Empty slots are filled with bots when the match starts.')}</div>` : ''}
         <div class="mm-actions"><button class="mm-cta" data-act="host-go" data-nav>Create room ›</button></div>
       </div>`;
@@ -301,7 +323,7 @@ export class MainMenu {
     return `${this.head(['Play', MODE_INFO[mode].label, this.selectedMap().name, 'Play'])}
       <div class="mm-body">
         <h1 class="mm-title">How do you want to play?</h1>
-        <label class="mm-field">Callsign<input id="mm-name" maxlength="16" value="${esc(this.playerName === 'Player' ? '' : this.playerName)}" placeholder="Player" autocomplete="off" spellcheck="false"></label>
+        ${this.identityLine()}
         ${custom ? '<div class="mm-sub">Custom maps live in this browser only, so they are offline-only.</div>' : ''}
         <div class="mm-cards plays">${PLAY_TYPES.filter(p => (p.online || mode !== 'duel') && !(custom && p.online)).map(p => `
           <button class="mm-card play ${p.online ? 'online' : 'offline'}" data-play="${p.id}" data-nav>
@@ -322,7 +344,7 @@ export class MainMenu {
           <button class="mm-cta" data-act="join-go" data-nav>Join ›</button>
         </div>
         ${this.error ? `<div class="mm-error">${esc(this.error)}</div>` : ''}
-        <label class="mm-field">Callsign<input id="mm-name" maxlength="16" value="${esc(this.playerName === 'Player' ? '' : this.playerName)}" placeholder="Player" autocomplete="off" spellcheck="false"></label>
+        ${this.identityLine()}
       </div>`;
   }
 
@@ -534,6 +556,7 @@ export class MainMenu {
     const target = e.target as HTMLElement;
     if (target.tagName === 'INPUT' && (target as HTMLInputElement).type !== 'range' && target.getAttribute('type') !== 'checkbox') {
       if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+        if (target.id.startsWith('acc-')) return; // the form submits itself
         if (target.id === 'mm-code') this.submitJoin();
         else this.el.querySelector<HTMLElement>('[data-nav]')?.focus();
       }
@@ -583,6 +606,8 @@ export class MainMenu {
     else if (act === 'joincode') { this.draft = { ...this.draft, mode: 'spike', mapId: '', play: 'join', code: '' }; this.show('join'); }
     else if (act === 'training') this.startTraining();
     else if (act === 'editor') this.cb.onOpenEditor?.();
+    else if (act === 'account') this.show('account');
+    else if (this.view === 'account' && this.accountPanel.act(act, t.closest<HTMLElement>('[data-act]')!)) { /* handled */ }
     else if (act === 'next') this.show(this.draft.play === 'host' ? 'hostsetup' : 'playtype');
     else if (act === 'join-go') this.submitJoin();
     else if (act === 'resume') this.cb.onResume();
@@ -601,7 +626,6 @@ export class MainMenu {
 
   private onInput = (e: Event): void => {
     const input = e.target as HTMLInputElement;
-    if (input.id === 'mm-name') { try { localStorage.setItem(NAME_KEY, input.value.slice(0, 16)); } catch { /* private mode */ } return; }
     if (input.id === 'mm-code') { this.draft.code = input.value.toUpperCase(); return; }
     const key = input.dataset.key as keyof Settings | undefined;
     if (!key || key === 'bindings' || key === 'map' || key === 'smallMap') return;

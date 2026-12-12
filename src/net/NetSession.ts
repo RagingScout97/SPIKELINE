@@ -21,7 +21,7 @@
 import { MODE_INFO, type GameMode, type MatchConfig, type TeamChoice } from '../core/matchConfig';
 import { NetError, type Conn, type Listener, type NetBackend } from './transport';
 import { balanceTeams, buildRoster, hasRoom, qmSlotId, QM_SLOTS, roomId, type LobbyPlayer, type RosterSlot } from './lobby';
-import { cleanName } from './protocol';
+import { cleanName, rosterName } from './protocol';
 import { AGENTS, agentById } from '../data/agents';
 
 export const NET_VERSION = 3;
@@ -301,7 +301,7 @@ export class NetSession {
     this.isHost = true;
     this.localPid = 0;
     this.listener = listener;
-    this.players = [{ pid: 0, name: this.opts.name, agent: this.opts.agent, team: this.myTeam, side: 'attackers', ready: true, host: true }];
+    this.players = [{ pid: 0, name: rosterName(this.opts.name, []), agent: this.opts.agent, team: this.myTeam, side: 'attackers', ready: true, host: true }];
     listener.onConnection = (c) => this.onVisitor(c);
     this.publish();
   }
@@ -321,7 +321,7 @@ export class NetSession {
         pid = this.nextPid++;
         this.conns.set(pid, c);
         const team = (['attackers', 'defenders', 'auto'] as const).includes(m.team as TeamChoice) ? m.team as TeamChoice : 'auto';
-        this.players.push({ pid, name: this.uniqueName(cleanName(String(m.name ?? ''))), agent: agentById(String(m.agent)) ? String(m.agent) : AGENTS[0].id, team, side: 'attackers', ready: false, host: false });
+        this.players.push({ pid, name: rosterName(String(m.name ?? ''), this.players.map(p => p.name)), agent: agentById(String(m.agent)) ? String(m.agent) : AGENTS[0].id, team, side: 'attackers', ready: false, host: false });
         c.send({ t: 'welcome', pid, code: this.code });
         this.publish();
         if (this.quick && !hasRoom(this.players, this.mode)) this.start();
@@ -342,11 +342,6 @@ export class NetSession {
     };
   }
 
-  private uniqueName(name: string): string {
-    let n = name, k = 2;
-    while (this.players.some(p => p.name.toLowerCase() === n.toLowerCase())) n = `${name.slice(0, 13)} ${k++}`;
-    return n;
-  }
 
   /** Host: re-balance and send the lobby to everyone. */
   private publish(): void {

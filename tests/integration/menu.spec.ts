@@ -33,7 +33,7 @@ test('main menu: seven entries (Play, Custom Game, Join with code, …, Map Edit
   const errors = await open(page);
   await step(page, 20);
   const items = page.locator('#menu .mm-item');
-  await expect(items).toHaveText([/Play/, /Custom Game/, /Join with code/, /Training/, /Map Editor/, /Settings/, /Controls/]);
+  await expect(items).toHaveText([/Play/, /Custom Game/, /Join with code/, /Training/, /Map Editor/, /Settings/, /Controls/]); // + Log in when an account server is set (accounts.spec)
   await shot(page, 'main-desktop');
   // Keyboard: arrows move focus, Enter opens, Esc returns.
   await page.locator('#menu [data-act=play]').focus();
@@ -69,7 +69,7 @@ test('PLAY → 5v5 Spike → map → vs bots → team → agent starts a match o
   await page.click('[data-act=next]');
   await expect(page.locator('#menu [data-play]')).toHaveCount(2); // vs bots, quick match (hosting is Custom Game)
   await expect(page.locator('#menu .mm-crumbs')).toContainText('Tidewater');
-  await page.fill('#mm-name', 'Ace');
+  await expect(page.locator('#menu .acc-id')).toContainText('Playing as a guest');
   await shot(page, 'playtype-desktop');
 
   await page.click('[data-play=bots]');
@@ -86,7 +86,6 @@ test('PLAY → 5v5 Spike → map → vs bots → team → agent starts a match o
   await step(page, 5);
   const s = await state(page);
   expect(s).toMatchObject({ state: 'playing', mode: 'match', map: 'Tidewater', agent: 'mist' });
-  expect(await page.evaluate(() => localStorage.getItem('spikeline.name'))).toBe('Ace');
   expect(errors).toEqual([]);
 });
 
@@ -143,7 +142,6 @@ test('online: host room lobby (NetSession) with team columns, quick-match search
   await page.click('[data-mode=tdm]');
   await page.click('[data-act=next]');
   await expect(page.locator('#menu [data-bots=off]')).toHaveClass(/sel/);
-  await page.fill('#mm-name', 'Host');
   await shot(page, 'custom-game-settings-desktop');
   await page.click('[data-bots=on]');
   await page.click('[data-act=host-go]');
@@ -152,7 +150,7 @@ test('online: host room lobby (NetSession) with team columns, quick-match search
   await expect(lobby).toBeVisible();
   await expect(page.locator('#lv-code')).toHaveText(/^[A-Z2-9]{5}$/);
   await expect(lobby.locator('.lv-col')).toHaveCount(2);
-  await expect(lobby.locator('.lv-p.me')).toContainText('Host');
+  await expect(lobby.locator('.lv-p.me')).toContainText('Guest 1'); // guests are numbered by the room
   await expect(lobby.locator('[data-lv=start]')).toBeEnabled();
   await page.click('[data-lv-team=defenders]'); // → NetSession.setTeam → players event
   await expect(lobby.locator('.lv-col.defenders .lv-p.me')).toHaveCount(1);

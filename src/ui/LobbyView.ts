@@ -116,7 +116,7 @@ export class LobbyScreen implements LobbyView {
     this.secondsLeft = config.online?.searchSeconds ?? -1;
     this.found = 1;
     const team = config.online?.team;
-    this.players = [{ id: 'me', name: this.myName(), team: MODE_INFO[config.mode].teams ? (team === 'defenders' ? 'defenders' : 'attackers') : null, me: true, host: this.isHost }];
+    this.players = [{ id: 'me', name: this.myName() || 'You', team: MODE_INFO[config.mode].teams ? (team === 'defenders' ? 'defenders' : 'attackers') : null, me: true, host: this.isHost }];
     this.started = performance.now();
     if (this.timer) clearInterval(this.timer);
     this.timer = kind === 'search' ? setInterval(() => this.tickTimer(), 1000) : null;

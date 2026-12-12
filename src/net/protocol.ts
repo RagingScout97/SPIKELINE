@@ -1,3 +1,4 @@
+import { GUEST_PREFIX } from '../data/account';
 /**
  * Duel wire protocol (JSON over the NetLink). Every message has a short `t`.
  * Bump PROTOCOL_VERSION whenever a message changes shape: players on different
@@ -63,8 +64,25 @@ export function parseMsg(raw: unknown): NetMsg | null {
   }
 }
 
-/** Display names: printable, trimmed, at most 16 characters. */
+/** Display names: printable, trimmed, at most 16 characters ('' if nothing is left). */
 export function cleanName(s: string): string {
-  const t = s.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 16);
-  return t || 'Player';
+  return s.replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 16);
+}
+
+/**
+ * The name a player gets in a room. Signed-in players send their username;
+ * guests send '' and are numbered Guest 1, Guest 2... (the lowest number not
+ * in use). A name already in the room gets " 2", " 3"... added.
+ */
+export function rosterName(sent: string, taken: readonly string[]): string {
+  const lower = new Set(taken.map(n => n.toLowerCase()));
+  const name = cleanName(sent);
+  if (!name || new RegExp(`^${GUEST_PREFIX}\\b`, 'i').test(name)) {
+    let k = 1;
+    while (lower.has(`${GUEST_PREFIX} ${k}`.toLowerCase())) k++;
+    return `${GUEST_PREFIX} ${k}`;
+  }
+  let n = name, k = 2;
+  while (lower.has(n.toLowerCase())) n = `${name.slice(0, 13)} ${k++}`;
+  return n;
 }

@@ -88,7 +88,6 @@ test('menu leads to the 1v1 online options, code check and agent select', async 
   await page.click('[data-act=next]');
   await expect(page.locator('[data-play=quick]')).toBeVisible();
   await expect(page.locator('[data-play=bots]')).toHaveCount(0);
-  await page.fill('#mm-name', 'Tester');
   await step(page, 2);
   await page.screenshot({ path: `${EVIDENCE}/online-lobby.png` });
   const toMain = async () => {
@@ -113,7 +112,6 @@ test('menu leads to the 1v1 online options, code check and agent select', async 
   await page.keyboard.press('Escape');
   await toMain();
   await expect(page.locator('#menu [data-act=play]')).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('spikeline.name'))).toBe('Tester');
   expect(errors).toEqual([]);
 });
 
@@ -133,7 +131,6 @@ test('two players duel: hits, a kill and the score reach both sides', async ({ b
   await host.click('[data-act=host]');
   await host.click('[data-mode=duel]');
   await host.click('[data-act=next]');
-  await host.fill('#mm-name', 'Alpha');
   await host.click('[data-act=host-go]');
   await host.click('[data-lock]');
 
@@ -157,7 +154,7 @@ test('two players duel: hits, a kill and the score reach both sides', async ({ b
   expect(hs.duel!.host).toBe(true);
   expect(gs.duel!.host).toBe(false);
   expect(hs.duel!.remoteName).toBe('Bravo');
-  expect(gs.duel!.remoteName).toBe('Alpha');
+  expect(gs.duel!.remoteName).toBe('Guest'); // the host plays as a guest (no account)
   expect(gs.duel!.phase).toBe('pre');
   expect(hs.map).toBe('Crucible');
 

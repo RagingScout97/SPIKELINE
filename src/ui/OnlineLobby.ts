@@ -7,7 +7,6 @@ import type { TeamChoice } from '../core/matchConfig';
  * Emits callbacks; Game owns the matchmaking and the duel.
  */
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-const NAME_KEY = 'spikeline.name';
 
 export interface LobbyCallbacks {
   onQuickMatch(name: string): void;
@@ -56,7 +55,8 @@ export class OnlineLobby {
   private room: RoomInfo = { title: '', code: '', isHost: false, localPid: -1, players: [], status: '', secondsLeft: -1, teams: true };
   private ready = false;
 
-  constructor(root: HTMLElement, private cb: LobbyCallbacks) {
+  /** `nameOf` gives the online name: the username, or '' for a guest. */
+  constructor(root: HTMLElement, private cb: LobbyCallbacks, private readonly nameOf: () => string = () => '') {
     this.el = document.createElement('div');
     this.el.className = 'screen hidden';
     this.el.id = 'online';
@@ -65,12 +65,11 @@ export class OnlineLobby {
     this.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement).id === 'ol-code') this.join(); });
     this.el.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
-      if (t.id === 'ol-name') localStorage.setItem(NAME_KEY, t.value.slice(0, 16));
       if (t.id === 'ol-code') this.joinCode = t.value;
     });
   }
 
-  get name(): string { return (localStorage.getItem(NAME_KEY) ?? '').trim() || 'Player'; }
+  get name(): string { return this.nameOf(); }
   get isOpen(): boolean { return this.view !== 'none'; }
 
   /** Opens the lobby; a code pre-fills the join box (from a ?join= link). */
@@ -115,7 +114,7 @@ export class OnlineLobby {
         <div class="menu panel ol">
           <h2>1v1 Online</h2>
           <div class="note" style="margin:0 0 10px">Duel a real player on <b>Crucible</b>, a small arena. One life per round, first to 5 rounds. Abilities refill every round.</div>
-          <label class="ol-row">Your name<input id="ol-name" maxlength="16" value="${esc(this.name === 'Player' ? '' : this.name)}" placeholder="Player"></label>
+          <div class="note" style="margin:0 0 10px">Playing as <b>${esc(this.name || 'a guest')}</b></div>
           <button class="btn primary" data-act="quick">Find a random opponent</button>
           <div class="ol-sep">— or play a friend —</div>
           <button class="btn" data-act="create">Create private room</button>

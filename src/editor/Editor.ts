@@ -33,6 +33,20 @@ export interface EditorHost {
   exit(): void;
   /** Saved maps changed: re-register them for the menu. */
   mapsChanged(): void;
+  /** Published maps on the account server (absent = no publishing). */
+  community?: CommunityMaps;
+}
+
+/** What the editor needs from the account server to publish and download maps. */
+export interface CommunityMaps {
+  /** True if a player is signed in (publishing needs an account). */
+  readonly signedIn: boolean;
+  /** Publishes `data` (a map file), or updates the map published from saved map `localId`. Returns the published id. */
+  publish(localId: string, name: string, data: string): Promise<string>;
+  /** Newest published maps. */
+  list(): Promise<{ id: string; name: string; author: string; downloads: number }[]>;
+  /** A published map's file text. */
+  get(id: string): Promise<string>;
 }
 
 type Tool = 'select' | PlaceTool;
@@ -526,7 +540,7 @@ export class Editor {
         <input class="ed-name" data-f="name" maxlength="40" value="${esc(f.name)}" aria-label="Map name">
         <span class="ed-state">${this.savedId ? (this.dirty ? 'unsaved changes' : 'saved') : 'not saved yet'}</span>
         <button data-act="new">New</button><button data-act="open">Open</button><button data-act="save">Save</button>
-        <button data-act="import">Import</button><button data-act="export">Export</button>
+        <button data-act="import">Import</button><button data-act="export">Export</button>${this.host.community ? '<button data-act="publish">Publish</button>' : ''}
         <span class="sep"></span>
         <button data-act="undo" ${this.undoStack.length ? '' : 'disabled'}>Undo</button><button data-act="redo" ${this.redoStack.length ? '' : 'disabled'}>Redo</button>
         <span class="sep"></span>
@@ -657,12 +671,13 @@ export class Editor {
   };
 
   private onClick = (e: MouseEvent): void => {
-    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tool],[data-act],[data-issue],[data-open],[data-copy],[data-del]');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tool],[data-act],[data-issue],[data-open],[data-copy],[data-del],[data-community]');
     if (!t) return;
     if (t.dataset.tool) { this.setTool(t.dataset.tool as Tool); return; }
     if (t.dataset.issue) { const is = this.issues[Number(t.dataset.issue)]; if (is?.at) this.focus(is.at); return; }
     if (t.dataset.open) { const m = this.store.get(t.dataset.open); if (m) { this.open(m.file, m.id); this.toast(`Opened "${m.file.name}"`); } return; }
     if (t.dataset.copy) { this.openCopy(t.dataset.copy); return; }
+    if (t.dataset.community) { void this.download(t.dataset.community); return; }
     if (t.dataset.del) { this.store.remove(t.dataset.del); if (this.savedId === t.dataset.del) this.savedId = null; this.host.mapsChanged(); this.showOpen(); return; }
     const a = t.dataset.act;
     if (a !== 'exit') this.exitArmed = false;
@@ -671,6 +686,7 @@ export class Editor {
       case 'open': this.showOpen(); break;
       case 'close-open': this.el.querySelector('.ed-open')?.classList.add('hidden'); break;
       case 'save': this.save(); break;
+      case 'publish': void this.publish(); break;
       case 'import': this.importInput.click(); break;
       case 'export': this.exportFile(); break;
       case 'undo': this.undo(); break;
@@ -715,8 +731,41 @@ export class Editor {
       <ul>${saved.length ? saved.map(m => `<li><button data-open="${esc(m.id)}">${esc(m.file.name)}</button><button class="bad" data-del="${esc(m.id)}" title="Delete">✖</button></li>`).join('') : '<li class="ed-hint">No saved maps yet.</li>'}</ul>
       <h3>Start from a built-in map (copy)</h3>
       <ul>${builtins.map(b => `<li><button data-copy="${esc(b.id)}">${esc(b.name)}</button></li>`).join('')}</ul>
+      ${this.host.community ? '<h3>Community maps</h3><ul class="ed-community"><li class="ed-hint">Loading…</li></ul>' : ''}
       <button data-act="close-open">Close</button></div>`;
     box.classList.remove('hidden');
+    const list = box.querySelector<HTMLElement>('.ed-community');
+    if (list && this.host.community) {
+      this.host.community.list().then((maps) => {
+        list.innerHTML = maps.length
+          ? maps.map(m => `<li><button data-community="${esc(m.id)}">${esc(m.name)} <span class="ed-by">by ${esc(m.author)} · ${m.downloads} ↓</span></button></li>`).join('')
+          : '<li class="ed-hint">No published maps yet.</li>';
+      }, (e: Error) => { list.innerHTML = `<li class="ed-hint">${esc(e.message)}</li>`; });
+    }
+  }
+
+  /** Saves, checks and publishes the open map to the account server. */
+  private async publish(): Promise<void> {
+    const c = this.host.community;
+    if (!c) return;
+    if (!c.signedIn) { this.toast('Log in (main menu → Profile) to publish maps', true); return; }
+    this.validate();
+    const errs = this.issues.filter(i => i.level === 'error').length;
+    if (errs) { this.toast(`Fix ${errs} problem(s) first (see Check)`, true); return; }
+    const id = this.save();
+    try {
+      await c.publish(id, this.file.name, serializeMapFile(this.file));
+      this.toast(`Published "${this.file.name}": anyone can open it from Community maps`);
+    } catch (e) { this.toast(`Publish failed: ${(e as Error).message}`, true); }
+  }
+
+  /** Opens a published map as a new, unsaved map. */
+  private async download(id: string): Promise<void> {
+    try {
+      const text = await this.host.community!.get(id);
+      this.el.querySelector('.ed-open')?.classList.add('hidden');
+      this.loadJson(text);
+    } catch (e) { this.toast(`Download failed: ${(e as Error).message}`, true); }
   }
 
   private openCopy(id: string): void {

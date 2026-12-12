@@ -14,7 +14,7 @@ import { Synth } from './audio/Synth';
 import type { SoundId } from './audio/GameAudio';
 import type { V3 } from './utils/math';
 import type { GameMode as MatchMode, MatchConfig } from './core/matchConfig';
-import { Editor } from './editor/Editor';
+import { Editor, type CommunityMaps } from './editor/Editor';
 import { customEntry, MapStore } from './editor/mapStore';
 import { setCustomMaps } from './map/maps';
 
@@ -32,6 +32,26 @@ canvas.addEventListener('click', () => game.handleCanvasClick());
 const mapStore = new MapStore((() => { try { return localStorage; } catch { return null; } })());
 const refreshMaps = (): void => setCustomMaps(mapStore.list().map(customEntry));
 refreshMaps();
+// Published maps: which saved map was published as which id (so a re-publish updates it).
+const PUBLISHED_KEY = 'spikeline.published';
+const published = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(PUBLISHED_KEY) ?? '{}') as Record<string, string>; } catch { return {}; } };
+const community: CommunityMaps | undefined = game.account.available ? {
+  get signedIn() { return game.account.signedIn; },
+  async publish(localId, name, data) {
+    const ids = published();
+    let id: string;
+    try { id = await game.account.publishMap(name, data, ids[localId]); }
+    catch (e) {
+      // The earlier copy was unpublished (or belongs to another account): publish anew.
+      if (!ids[localId] || (e as { status?: number }).status !== 404) throw e;
+      id = await game.account.publishMap(name, data);
+    }
+    try { localStorage.setItem(PUBLISHED_KEY, JSON.stringify({ ...ids, [localId]: id })); } catch { /* private mode */ }
+    return id;
+  },
+  async list() { return (await game.account.listMaps()).maps; },
+  async get(id) { return (await game.account.getMap(id)).data; },
+} : undefined;
 let editor: Editor | null = null;
 const openEditor = (): Editor => {
   const ed = editor ??= new Editor({
@@ -41,6 +61,7 @@ const openEditor = (): Editor => {
     playBots: (id, mode) => game.playMapVsBots(id, mode),
     exit: () => game.leaveTool(),
     mapsChanged: refreshMaps,
+    community,
   }, mapStore);
   game.enterTool(ed, () => ed.open());
   ed.open();

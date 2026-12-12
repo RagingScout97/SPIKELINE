@@ -77,6 +77,7 @@ import { MASK } from '../physics/CollisionWorld';
 import { GameAudio } from '../audio/GameAudio';
 import { Synth } from '../audio/Synth';
 import { audioContext, params } from '../hook';
+import { AccountClient, type StatKind } from '../net/account';
 
 export type GameState = 'menu' | 'playing' | 'paused';
 export type GameMode = 'match' | 'training' | 'duel' | 'tdm' | 'ffa';
@@ -154,6 +155,10 @@ export class Game {
   /** Abilities outside a 5v5 match (training sandbox, duel). */
   private sandboxAbilities: AbilitySystem | null = null;
   private lobby: OnlineLobby;
+  /** Player accounts (log in, profile stats, published maps). */
+  readonly account: AccountClient;
+  /** Local player's headshot kills since the last match report. */
+  private headshotTally = 0;
   private matchmaking: Matchmaking | null = null;
   private uiRoot: HTMLElement;
   private nextId = 1;
@@ -202,13 +207,17 @@ export class Game {
     this.matchHud = new MatchHUD(uiRoot, () => (this.netLink ? this.quitToMenu() : this.startSpikeMatch()), () => this.quitToMenu());
     this.dmHud = new DeathmatchHUD(uiRoot, () => { if (this.netLink) this.quitToMenu(); else if (this.dm) this.startDeathmatch(this.dm.mode, null); }, () => this.quitToMenu());
     this.matchHud.setVisible(false);
+    // ?api= points the game at another account server (tests).
+    this.account = new AccountClient(params.get('api') ?? undefined);
+    void this.account.restore();
+    this.bus.on('kill', (e) => { if (e.killerId === this.player?.id && e.headshot && e.victimId !== e.killerId) this.headshotTally++; });
     this.menu = new MainMenu(uiRoot, {
       onStartMatch: (config) => this.startMatch(config),
       onResume: () => this.resume(),
       onQuitToMenu: () => this.quitToMenu(),
       onSettingsChanged: (s) => this.applySettings(s),
       onOpenEditor: () => this.openEditor?.(),
-    });
+    }, this.account);
     this.buyMenu = new BuyMenu(uiRoot, (id) => this.buyItem(id), (id) => this.sellItem(id), () => this.buyMenu.show(false),
       (slot) => this.buyAbility(slot as AbilitySlot, true), (slot) => this.buyAbility(slot as AbilitySlot, false));
     this.abilityBar = new AbilityBar(uiRoot);
@@ -222,7 +231,7 @@ export class Game {
       onBack: () => { this.cancelMatchmaking(); this.lobby.show('none'); this.menu.show('main'); },
       onRematch: () => this.duel?.requestRematch(),
       onLeave: () => this.quitToMenu(),
-    });
+    }, () => this.account.displayName);
     this.abilityView = new AbilityView(this.sm.scene);
     this.minimap = new Minimap(uiRoot, this.mapDef);
     this.minimap.setVisible(false);
@@ -528,6 +537,7 @@ export class Game {
     this.hud.announce(null);
     this.dmHud.showBoard(false, null, -1, this.dmRowInfo, '');
     this.dmHud.showResults(dm.state, this.player.id, dm.humanWon(), this.dmRowInfo);
+    this.reportMatch(dm.humanWon(), dm.statOf(this.player.id)?.assists ?? 0);
     if (this.state === 'paused') { this.state = 'playing'; this.menu.show('none'); }
     this.input.unlock();
   }
@@ -578,6 +588,7 @@ export class Game {
       const won = m.rounds.winner === this.player.squad;
       this.buyMenu.show(false);
       this.matchHud.showResults(won, m.rounds.score, m.rounds.history.map(h => ({ squad: h.winnerSquad, reason: h.reason })), this.boardRows());
+      this.reportMatch(won);
       this.input.unlock();
     }
   }
@@ -626,7 +637,25 @@ export class Game {
     this.input.lock();
   }
 
+  /**
+   * Adds the finished match to the signed-in player's profile: online if it
+   * was played against people (room, quick match, 1v1), otherwise vs bots.
+   * Training and editor tests are not counted.
+   */
+  private reportMatch(won: boolean, assists = 0): void {
+    const headshots = this.headshotTally;
+    this.headshotTally = 0;
+    if (!this.account.signedIn || this.onQuit || !this.player) return;
+    const kind: StatKind = this.netLink || this.duel ? 'online' : 'bots';
+    const p = this.player;
+    this.account.reportMatch({
+      kind, matchId: crypto.randomUUID(), won,
+      kills: p.kills, deaths: p.deaths, assists, headshots: Math.min(headshots, p.kills),
+    }).catch((e: Error) => console.warn('match not recorded:', e.message));
+  }
+
   quitToMenu(): void {
+    this.headshotTally = 0;
     this.cancelMatchmaking();
     this.duel?.leave();
     this.netLink?.close();
@@ -1433,6 +1462,7 @@ export class Game {
     } else if (e.kind === 'matchEnd') {
       this.hud.announce(null);
       this.lobby.showResults(e.won, d.score[0], d.score[1], d.remoteName);
+      this.reportMatch(e.won);
       if (this.state === 'paused') { this.state = 'playing'; this.menu.show('none'); }
       this.input.unlock();
     } else if (e.kind === 'rematchRequested') {

@@ -272,7 +272,7 @@ describe('duel protocol', () => {
 
   it('cleans display names', () => {
     expect(cleanName('<b>Ace</b>')).toBe('bAceb');
-    expect(cleanName('   ')).toBe('Player');
+    expect(cleanName('   ')).toBe(''); // empty = guest
     expect(cleanName('x'.repeat(40)).length).toBe(16);
   });
 });

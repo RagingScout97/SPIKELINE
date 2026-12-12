@@ -203,7 +203,7 @@ export class DuelController {
     switch (m.t) {
       case 'hello': {
         if (m.v !== PROTOCOL_VERSION) { this.disconnect('Your opponent runs a different game version — refresh the page.'); return; }
-        this.remoteName = cleanName(m.name);
+        this.remoteName = cleanName(m.name) || 'Guest';
         this.remoteAgent = agentById(m.agent) ? m.agent : AGENTS[0].id;
         remote.name = this.remoteName;
         abilities.setAgent(remote, this.remoteAgent);

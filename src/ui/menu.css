@@ -244,3 +244,22 @@ html.touch .mm-foot, html.touch .mm-hint { display: none; }
 .xhair-opts { flex: 1; }
 .xhair-opts .setting { margin: 6px 0; }
 .mm-panel .setting input[type="color"] { width: 48px; height: 26px; padding: 0; border: 0; background: none; cursor: pointer; }
+
+/* ---- profile / account ---- */
+.acc { gap: 12px; }
+.acc-tabs { display: flex; gap: 8px; }
+.acc-form { display: flex; flex-direction: column; gap: 10px; }
+.acc-form[data-form="rename"] { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.acc-form .mm-field input { flex: 1; min-width: 0; }
+.acc-form .mm-field { justify-content: space-between; }
+.acc-hint { color: var(--muted); font-size: 12px; }
+.acc-note { color: var(--good); font-size: 14px; font-weight: 600; }
+.acc-link { background: none; border: 0; padding: 0; color: var(--atk); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.acc-stats { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.acc-stats th, .acc-stats td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--mm-edge); font-size: 14px; }
+.acc-stats thead th { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+.acc-stats tbody th { text-align: left; color: var(--text); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; font-size: 12px; }
+.acc-maps ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.acc-maps li { display: flex; align-items: center; gap: 10px; }
+.acc-maps li .mm-cta { margin-left: auto; padding: 6px 12px; font-size: 11px; }
+.acc-stats tbody th { white-space: nowrap; }

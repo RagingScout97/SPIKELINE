@@ -184,3 +184,8 @@ dist-single/
 
 .vercel
 .env*
+
+# Account server database (live data, never commit)
+*.db
+*.db-wal
+*.db-shm
