@@ -176,7 +176,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     range: 250, falloff: { start: 80, end: 200, minMult: 0.85 }, pellets: 1,
     spread: { base: 0.0008, move: 0.09, air: 0.2, crouchMult: 0.75, adsMult: 0.3, perShot: 0.012, maxBloom: 0.04, recovery: 0.25 },
     recoil: { vertical: 0.028, horizontal: 0.004, climbShots: 1, recovery: 6 },
-    moveSpeedMult: 0.92, ads: { fovScale: 0.55, moveSpeedMult: 0.6, time: 0.22, scoped: false },
+    moveSpeedMult: 0.92, ads: { fovScale: 0.55, moveSpeedMult: 0.6, time: 0.22, scoped: true },
     equipTime: 1.0, armorPen: 0.45,
   },
   revolver: {

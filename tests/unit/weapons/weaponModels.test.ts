@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { buildWeaponModel } from '../../../src/weapons/WeaponModels';
+import { buildWeaponModel, WEAPON_MODEL_KINDS } from '../../../src/weapons/WeaponModels';
+import { VM_ADS_SIGHT_DIST } from '../../../src/data/viewmodel';
 import { CharacterModel } from '../../../src/entities/CharacterModel';
 
 const GUNS = ['rifle', 'smg', 'sniper', 'shotgun', 'pistol', 'burst', 'marksman', 'revolver'] as const;
@@ -85,5 +86,27 @@ describe('third-person muzzle', () => {
     expect(p.y).toBeLessThan(1.7);
     cm.setWeapon(null);
     expect(cm.muzzleWorld(new THREE.Vector3())).toBeNull();
+  });
+});
+
+describe('optics are see-through', () => {
+  it('a ray from the eye through each optic leaves the gun without hitting anything', () => {
+    for (const kind of ['rifle', 'smg', 'burst', 'marksman', 'lmg'] as const) {
+      const g = buildWeaponModel(kind);
+      g.updateMatrixWorld(true);
+      const aim = g.getObjectByName('aim')!.position;
+      const ray = new THREE.Raycaster(new THREE.Vector3(aim.x, aim.y, aim.z + 0.02), new THREE.Vector3(0, 0, -1), 0, 2);
+      const hits = ray.intersectObject(g, true).filter((h) => (h.object as THREE.Mesh).isMesh);
+      expect(hits.map((h) => `${h.object.name || 'mesh'}@${h.distance.toFixed(3)}`), kind).toEqual([]);
+    }
+  });
+});
+
+describe('aim alignment', () => {
+  it('every model with a sight marker has an aimed-view distance (else it aims from the wrong spot)', () => {
+    for (const kind of WEAPON_MODEL_KINDS) {
+      if (!buildWeaponModel(kind).getObjectByName('aim')) continue;
+      expect(VM_ADS_SIGHT_DIST[kind], kind).toBeGreaterThan(0);
+    }
   });
 });

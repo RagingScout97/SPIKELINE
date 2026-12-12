@@ -22,7 +22,8 @@ export const VM_PLACEMENT: Record<WeaponCategory, { hip: [number, number, number
  * the crosshair. Weapons without a marker use VM_PLACEMENT[..].ads.
  */
 export const VM_ADS_SIGHT_DIST: Partial<Record<WeaponModelKind, number>> = {
-  rifle: 0.24, smg: 0.24, pistol: 0.36, shotgun: 0.85, burst: 0.2, marksman: 0.22, revolver: 0.36,
+  rifle: 0.24, smg: 0.24, pistol: 0.36, shotgun: 0.85, burst: 0.2, marksman: 0.12, revolver: 0.36,
+  lmg: 0.26, autoshotgun: 0.85, machinepistol: 0.36,
 };
 
 /** Magazine reload (rifle, smg, pistol, sniper): key times as reload fractions. */

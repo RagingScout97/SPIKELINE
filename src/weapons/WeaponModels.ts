@@ -655,11 +655,12 @@ function marksman(b: Builder): THREE.Group {
   b.ch(0.06, 0.14, 0.026, 0, 0.04, 0.33, rubber);
   b.wedge(0.04, 0.05, 0.06, 0.02, 0, -0.02, 0.29, mid);
   // Low-power scope on a cantilever mount.
-  for (const z of [-0.02, -0.14]) {
-    b.ch(0.026, 0.03, 0.022, 0, 0.152, z, body);
-    b.cylZ(0.027, 0.012, 0, 0.18, z, body, 12);
+  // Short, wide tube so the aimed view is a big window, not a tunnel.
+  for (const z of [-0.01, -0.12]) {
+    b.ch(0.026, 0.026, 0.022, 0, 0.146, z, body);
+    b.tube(0.036, 0.0315, 0.012, 0, 0.18, z, body, 14); // hollow ring: the eye looks through it
   }
-  const aim = tubeOptic(b, 0.18, -0.22, 0.04, 0.024, body, frame, glow, true);
+  const aim = tubeOptic(b, 0.18, -0.16, 0.02, 0.032, body, frame, glow, true);
   return b.finish('marksman', [0, 0.068, -0.88], [0, -0.02, -0.43], aim);
 }
 
@@ -950,10 +951,10 @@ function lmg(b: Builder): THREE.Group {
   b.box(0.0805, 0.004, 0.2, 0, 0.1, -0.08, glow); // glow line
   for (let i = 0; i < 4; i++) b.box(0.076, 0.006, 0.012, 0, 0.147, 0.06 - i * 0.05, frame); // cover ribs
   railTeeth(b, 0.147, -0.12, -0.19, 0.03, frame);
-  // Carry handle over the barrel shroud.
-  b.box(0.012, 0.04, 0.012, 0, 0.16, -0.26, frame);
-  b.box(0.012, 0.04, 0.012, 0, 0.16, -0.38, frame);
-  b.ch(0.022, 0.016, 0.15, 0, 0.185, -0.32, rubber);
+  // Carry handle on the left of the shroud (clear of the sight line).
+  b.box(0.03, 0.012, 0.012, -0.045, 0.1, -0.26, frame);
+  b.box(0.03, 0.012, 0.012, -0.045, 0.1, -0.38, frame);
+  b.ch(0.016, 0.022, 0.15, -0.062, 0.1, -0.32, rubber);
   // Perforated heavy shroud, barrel and flash hider.
   b.ch(0.07, 0.07, 0.34, 0, 0.08, -0.42, mid);
   slots(b, 0.072, 0.09, -0.29, 6, 0.045, frame, 0.025, 0.014);
