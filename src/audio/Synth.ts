@@ -60,6 +60,7 @@ const RECIPES: Record<SoundId, Layer[]> = {
   round_win: [523, 659, 784, 1047].map((f, i) => t('triangle', f, 0.32, 0.25, { at: i * 0.11 })),
   round_lose: [392, 330, 262].map((f, i) => t('triangle', f, 0.4, 0.25, { at: i * 0.16 })),
   ability_cast: [n('bandpass', 400, 0.28, 0.35, { f1: 2400, q: 3 }), t('sine', 600, 0.22, 0.15, { f1: 1200 })],
+  flash_windup: [t('sine', 700, 0.3, 0.32, { f1: 2900 }), t('triangle', 1400, 0.3, 0.14, { f1: 5200 }), n('bandpass', 1800, 0.28, 0.22, { f1: 6000, q: 4 })],
   ability_pop: [n('lowpass', 1500, 0.32, 0.5, { f1: 300 }), t('sine', 320, 0.26, 0.4, { f1: 150 })],
   ability_hit: [t('sawtooth', 800, 0.2, 0.12, { f1: 400 }), n('bandpass', 1800, 0.1, 0.2, { q: 2 })],
   bounce: [n('highpass', 1500, 0.03, 0.25)],

@@ -46,6 +46,7 @@ import { BuyMenu, type ItemState } from '../ui/BuyMenu';
 import { Minimap, type MinimapMarker } from '../ui/Minimap';
 import { AbilityBar, type AbilitySlotView } from '../ui/AbilityBar';
 import type { AgentSelect } from '../ui/AgentSelect';
+import { SkinChoice } from '../gameplay/SkinChoice';
 import { AbilityView } from '../effects/AbilityView';
 import { ABILITY_SLOTS, type AbilitySlot } from '../abilities/types';
 import { AGENTS } from '../data/agents';
@@ -160,6 +161,8 @@ export class Game {
   private parkour: ParkourRun | null = null;
   /** Seconds until a finished parkour run resets to the start line. */
   private parkourResetIn = 0;
+  /** Seconds the game has been playing without holding the mouse (see lockWatchdog). */
+  private unlockedFor = 0;
   /** On-screen controls (phones / tablets only). */
   private touch: TouchControls | null = null;
   /** Abilities outside a 5v5 match (training sandbox, duel). */
@@ -169,6 +172,8 @@ export class Game {
   readonly account: AccountClient;
   /** Level, XP and profile picture (saved in this browser). */
   readonly progress = new Progression((() => { try { return localStorage; } catch { return null; } })());
+  /** Skin picked per agent (saved in this browser; agent select changes it). */
+  readonly skins = SkinChoice.fromBrowser();
   /** "+XP / level up" banner after a match or parkour finish. */
   private xpBanner!: XpBanner;
   /** Local player's headshot kills since the last match report. */
@@ -259,6 +264,8 @@ export class Game {
     this.abilityBar = new AbilityBar(uiRoot);
     this.abilityBar.setVisible(false);
     this.agentSelect = this.menu.agentSelect;
+    this.agentSelect.skins = this.skins;
+    this.agentSelect.levelOf = () => this.progress.level;
     this.lobby = new OnlineLobby(uiRoot, {
       onQuickMatch: (name) => this.beginMatchmaking('quick', name),
       onCreateRoom: (name) => this.beginMatchmaking('create', name),
@@ -328,6 +335,7 @@ export class Game {
         this.flinchSide = Math.random() < 0.5 ? -1 : 1;
       }
     });
+    this.bus.on('ability', (e) => this.abilityView.onEvent(e.abilityId, e.phase, e.pos ?? this.combatants.find(c => c.id === e.id)?.pos ?? null));
     this.bus.on('weaponSwitch', (e) => {
       if (e.id === this.player?.id) { this.viewmodel.setWeapon(WEAPONS[e.weaponId]); this.controller.resetRecoil(); }
     });
@@ -454,6 +462,7 @@ export class Game {
       this.views.push(new CharacterView(c, { primary: t.primary, secondary: t.secondary, accent: t.accent, skin }, this.sm.scene));
     } else {
       this.player = c;
+      c.skinId = this.skins.get(this.agentId, this.progress.level);
     }
     return c;
   }
@@ -790,7 +799,7 @@ export class Game {
     this.effects.update(dt);
     if (this.match) this.spikeView.update(dt, this.match.spike);
     const ab = this.abilities;
-    if (ab) this.abilityView.update(dt, ab.entities, this.player.squad);
+    if (ab) this.abilityView.update(dt, ab.entities, this.player.squad, this.sm.camera);
     for (const v of this.views) v.update(dt);
     this.updateTouch();
     this.updateListener();
@@ -800,6 +809,7 @@ export class Game {
   }
 
   private tick(dt: number): void {
+    this.lockWatchdog(dt);
     const p = this.player;
     const m = this.match;
     // Buy menu: B toggles it during the buy phase; it closes itself when buying ends.
@@ -1681,6 +1691,21 @@ export class Game {
   }
 
   /** Re-locks the pointer when the player clicks the canvas while playing. */
+  /**
+   * A refused or dropped pointer lock (browser re-lock cooldown after Esc, a lock
+   * asked for outside a click, a fullscreen switch) used to leave the match
+   * running with a free cursor that could wander onto another monitor. Playing
+   * without the mouse for longer than GAME.lockGraceSeconds pauses instead, so
+   * Resume (a real click) takes the mouse again. The end-of-match results and
+   * online lobby screens are meant to be unlocked and are left alone.
+   */
+  private lockWatchdog(dt: number): void {
+    const free = this.state === 'playing' && !this.manual && !this.input.touchMode && !this.input.locked
+      && !this.lobby.isOpen && this.match?.phase !== 'matchEnd' && this.dm?.phase !== 'matchEnd';
+    this.unlockedFor = free ? this.unlockedFor + dt : 0;
+    if (this.unlockedFor > GAME.lockGraceSeconds) { this.unlockedFor = 0; this.pause(); }
+  }
+
   handleCanvasClick(): void {
     if (this.state === 'playing' && !this.input.locked && this.match?.phase !== 'matchEnd' && this.dm?.phase !== 'matchEnd' && !this.lobby.isOpen) this.input.lock();
   }

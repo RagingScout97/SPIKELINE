@@ -114,15 +114,17 @@ describe('Smoke Orb', () => {
 });
 
 describe('Flash Burst', () => {
+  const FB = PHANTOM.abilities[0].params;
+
   it('blinds everyone looking at it (the thrower too), not those facing away or behind walls', () => {
     const { sys, mk, run } = arena();
     const thrower = mk(1, 0, 0, 0, 0, 'phantom'); // looks toward −Z
-    const facing = mk(2, 1, 0, -12, Math.PI, 'mist'); // looks toward +Z (at the flash)
-    const away = mk(3, 1, 3, -12, 0, 'mist'); // looks toward −Z (away)
+    const facing = mk(2, 1, 0, -17, Math.PI, 'mist'); // looks toward +Z (at the flash)
+    const away = mk(3, 1, 3, -17, 0, 'mist'); // looks toward −Z (away)
     const hidden = mk(4, 1, 0, -26, Math.PI, 'mist'); // behind the wall
     thrower.pitch = 0.05;
     expect(sys.activate(thrower, 'ability1')).toBe('ok');
-    run(PHANTOM.abilities[0].params.fuse + 0.1);
+    run(FB.fuse + 0.1);
     expect(facing.status.blind).toBeGreaterThan(1);
     expect(away.status.blind).toBe(0);
     expect(hidden.status.blind).toBe(0);
@@ -136,8 +138,88 @@ describe('Flash Burst', () => {
     thrower.pitch = 0.05;
     expect(sys.activate(thrower, 'ability1')).toBe('ok');
     thrower.yaw = Math.PI; // turn round to face +Z, away from the flash
-    run(PHANTOM.abilities[0].params.fuse + 0.1);
+    run(FB.fuse + 0.1);
     expect(thrower.status.blind).toBe(0);
+  });
+
+  it('flies as a glowing, trailing projectile and winds up (event + swelling) before it pops', () => {
+    const { sys, mk, run, bus } = arena();
+    const thrower = mk(1, 0, 0, 0, 0, 'phantom');
+    const phases: { phase: string; t: number }[] = [];
+    let t = 0;
+    bus.on('ability', e => { if (e.abilityId === 'flashBurst') phases.push({ phase: e.phase, t }); });
+    thrower.pitch = 0.05;
+    sys.activate(thrower, 'ability1');
+    const flash = sys.entities.find(e => e.kind === 'flashBurst')!;
+    expect(flash.shape).toMatchObject({ glow: true, fx: 'flash', trail: 'glow' });
+    let maxCharge = 0;
+    for (; t < FB.fuse + 0.1; t += 1 / 60) {
+      run(1 / 60);
+      if (flash.state === 'fly') maxCharge = Math.max(maxCharge, flash.shape!.charge ?? 0);
+    }
+    const windup = phases.find(p => p.phase === 'windup');
+    const pop = phases.find(p => p.phase === 'impact');
+    expect(windup && pop).toBeTruthy();
+    // The tell comes about `windup` seconds before the pop — time to turn.
+    expect(pop!.t - windup!.t).toBeGreaterThan(FB.windup - 0.05);
+    expect(maxCharge).toBeGreaterThan(0.8);
+    // Fuse long enough to react to the throw (≈ human reaction + a flick).
+    expect(FB.fuse).toBeGreaterThanOrEqual(0.7);
+  });
+
+  it('turning away during the windup (before the pop) avoids the blind', () => {
+    const { sys, mk, run } = arena();
+    const thrower = mk(1, 0, 0, 0, 0, 'phantom'); // throws toward −Z, then looks away
+    const victim = mk(2, 1, 0, -17, Math.PI, 'mist'); // watching the flash come in
+    thrower.pitch = 0.05;
+    expect(sys.activate(thrower, 'ability1')).toBe('ok');
+    thrower.yaw = Math.PI;
+    run(FB.fuse - FB.windup + 0.05); // the windup has started: victim sees it swell…
+    expect(victim.status.blind).toBe(0);
+    victim.yaw = 0; // …and turns away before the pop
+    run(FB.windup + 0.1);
+    expect(sys.entities.find(e => e.kind === 'flashBurst')?.state ?? 'burst').toBe('burst');
+    expect(victim.status.blind).toBe(0);
+    expect(thrower.status.blind).toBe(0);
+  });
+
+  it('blindness is decided at the pop: looking at it then blinds, even after looking away in flight', () => {
+    const { sys, mk, run } = arena();
+    const thrower = mk(1, 0, 0, 0, 0, 'phantom');
+    const victim = mk(2, 1, 0, -17, 0, 'mist'); // facing away while it flies
+    thrower.pitch = 0.05;
+    expect(sys.activate(thrower, 'ability1')).toBe('ok');
+    thrower.yaw = Math.PI;
+    run(FB.fuse - 0.1);
+    expect(victim.status.blind).toBe(0);
+    victim.yaw = Math.PI; // turns to look at it just before it pops
+    run(0.2);
+    expect(victim.status.blind).toBeGreaterThan(1);
+  });
+
+  it('the whiteout fades in quickly but not instantly, and eases out', () => {
+    const { mk } = arena();
+    const c = mk(1, 0, 0, 0, 0, 'mist');
+    c.status.applyBlind(2);
+    expect(c.status.blindAlpha()).toBe(0);
+    c.status.update(1 / 60);
+    const first = c.status.blindAlpha();
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(0.5);
+    for (let i = 0; i < 7; i++) c.status.update(1 / 60);
+    expect(c.status.blindAlpha()).toBeGreaterThan(0.95);
+    // A second flash while blinded does not restart the fade-in.
+    c.status.applyBlind(3);
+    expect(c.status.blindAlpha()).toBeGreaterThan(0.95);
+    // Smooth tail: monotonic decrease to 0.
+    let last = 1;
+    for (let t = 0; t < 3.2; t += 1 / 60) {
+      c.status.update(1 / 60);
+      const a = c.status.blindAlpha();
+      expect(a).toBeLessThanOrEqual(last + 1e-9);
+      last = a;
+    }
+    expect(last).toBe(0);
   });
 });
 

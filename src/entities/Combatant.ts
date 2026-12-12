@@ -31,6 +31,8 @@ export class Combatant {
   squad: number = 0;
   /** Agent id (Stage 3b) — empty until agent select exists. */
   agentId = '';
+  /** Agent skin id (src/data/agentSkins.ts); '' or another agent's skin = a bot's random / the default. */
+  skinId = '';
   kills = 0;
   deaths = 0;
   /** Seconds since death (for animation/respawn). */

@@ -7,8 +7,8 @@ export const PHANTOM: AgentDef = {
   id: 'phantom', name: 'Phantom', role: 'Duelist', color: C,
   bio: 'Entry fragger. Pops a flash, grapples to an off-angle and wins the first duel.',
   abilities: [
-    ability('ability1', 'flashBurst', 'Flash Burst', 'flashBurst', 'Throw a bouncing flash that bursts after a short fuse, blinding anyone looking at it.',
-      { max: 2, free: 1, price: 200, color: '#fff4b0', params: { speed: 17, lob: 2, fuse: 0.6, range: 40, blindFull: 2.0, blindPartial: 0.6, fullAngleDeg: 65, partialAngleDeg: 110 } }),
+    ability('ability1', 'flashBurst', 'Flash Burst', 'flashBurst', 'Throw a glowing flash that bursts after a short fuse, blinding anyone looking at it when it pops. It flares and whines just before: look away to dodge it.',
+      { max: 2, free: 1, price: 200, color: '#fff4b0', params: { speed: 17, lob: 2, fuse: 0.75, windup: 0.3, range: 40, blindFull: 2.0, blindPartial: 0.6, fullAngleDeg: 65, partialAngleDeg: 110 } }),
     ability('ability2', 'dash', 'Dash', 'dash', 'Instantly dash a few metres in the direction you are moving.',
       { max: 2, free: 1, price: 150, color: C, params: { speed: 18, time: 0.2 } }),
     ability('signature', 'grappleHook', 'Grapple Hook', 'grappleHook', 'Fire a hook at any surface in range and reel yourself to it, hopping over the lip at the end.',

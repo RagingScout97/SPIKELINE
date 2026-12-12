@@ -72,6 +72,9 @@ test('agent select: pick Mist, lock in, cast a smoke that shows in the world and
   // Blind overlay follows the player's blind status.
   await dbg(page, d => d.game.player.status.applyBlind(2));
   await step(page, 2, true);
+  // Fades in fast but not in a single frame (you see it coming)…
+  expect(await page.locator('#blind-overlay').evaluate(e => Number(getComputedStyle(e).opacity))).toBeLessThan(0.9);
+  await step(page, 8, true);
   const op = await page.locator('#blind-overlay').evaluate(e => Number(getComputedStyle(e).opacity));
   expect(op).toBeGreaterThan(0.9);
   await page.screenshot({ path: `${EVIDENCE}/stage3b-blinded.png` });

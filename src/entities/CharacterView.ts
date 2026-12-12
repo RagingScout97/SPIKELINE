@@ -7,7 +7,7 @@ import type { Combatant } from './Combatant';
 import type { CharacterAnimState, CharacterPalette } from './ModelTypes';
 import { horizontalSpeed } from '../player/Movement';
 import { labelSprite } from '../map/MapBuilder';
-import { kitFor } from '../data/characterKits';
+import { kitForSkin, randomSkin, skinById } from '../data/agentSkins';
 import { modelOf } from '../data/weapons';
 
 export class CharacterView {
@@ -17,6 +17,7 @@ export class CharacterView {
   /** Skin id per weapon id for this character (set for the local player's own body); null = factory skins. */
   weaponSkin: ((weaponId: string) => string) | null = null;
   private agentId: string | null = null;
+  private skinId: string | null = null;
   private tag: THREE.Sprite | null = null;
 
   constructor(readonly combatant: Combatant, palette: CharacterPalette, scene: THREE.Scene) {
@@ -43,7 +44,13 @@ export class CharacterView {
     const skin = w && this.weaponSkin ? this.weaponSkin(w.def.id) : undefined;
     const id = w ? `${w.def.id}:${skin ?? ''}` : '';
     if (id !== this.weaponId) { this.weaponId = id; this.model.setWeapon(w ? modelOf(w.def) : null, skin); }
-    if (c.agentId !== this.agentId) { this.agentId = c.agentId; this.model.setKit(kitFor(c.agentId)); }
+    if (c.agentId !== this.agentId || c.skinId !== this.skinId) {
+      // Bots (and anyone without a skin of their agent) get a random skin of it.
+      if (!c.isPlayer && c.agentId && skinById(c.skinId)?.agentId !== c.agentId) c.skinId = randomSkin(c.agentId)?.id ?? '';
+      this.agentId = c.agentId;
+      this.skinId = c.skinId;
+      this.model.setKit(kitForSkin(c.agentId, c.skinId));
+    }
     const p = c.pos;
     this.model.root.position.set(p.x, p.y, p.z);
     this.model.root.rotation.y = c.yaw;
