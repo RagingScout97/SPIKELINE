@@ -1,8 +1,10 @@
 /**
- * Agent select screen (Stage 3b): six agent cards with role and colour;
- * selecting one shows its four abilities; LOCK IN starts the match.
+ * Agent select screen: the chosen agent's portrait large on the left, six
+ * agent cards with portrait, name and role, and the chosen agent's four
+ * abilities; LOCK IN starts the match.
  */
 import { AGENTS, agentById } from '../data/agents';
+import { agentArt } from './agentArt';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const KEYS: Record<string, string> = { ability1: 'Z', ability2: 'Q', signature: 'E', ultimate: 'X' };
@@ -34,29 +36,36 @@ export class AgentSelect {
   private render(): void {
     const a = agentById(this.selected) ?? AGENTS[0];
     this.el.innerHTML = `
-      <div class="as-panel">
-        <div class="as-title">CHOOSE YOUR AGENT</div>
-        <div class="as-grid">
-          ${AGENTS.map(g => `
-            <div class="as-card${g.id === a.id ? ' sel' : ''}" data-agent="${g.id}" style="--ag:${g.color}">
-              <div class="as-face"><span></span></div>
-              <div class="as-nm">${esc(g.name)}</div>
-              <div class="as-role">${g.role}</div>
-            </div>`).join('')}
+      <div class="as-panel" style="--ag:${a.color}">
+        <div class="as-hero" aria-hidden="true">
+          <div class="as-glow"></div>
+          ${agentArt(a.id) ? `<img class="as-portrait" src="${agentArt(a.id)}" alt="">` : ''}
+          <div class="as-heroname">${esc(a.name.toUpperCase())}</div>
         </div>
-        <div class="as-detail" style="--ag:${a.color}">
-          <div class="as-head"><span class="as-big">${esc(a.name.toUpperCase())}</span><span class="as-role2">${a.role}</span></div>
-          <div class="as-bio">${esc(a.bio)}</div>
-          <div class="as-abs">
-            ${a.abilities.map(ab => `
-              <div class="as-ab" style="--ab:${ab.color}">
-                <div class="as-key">${KEYS[ab.slot]}</div>
-                <div><div class="as-abn">${esc(ab.name)}${ab.slot === 'ultimate' ? ` <small>ULT · ${ab.ultPoints} pts</small>` : ab.slot === 'signature' ? ' <small>SIGNATURE · free</small>' : ` <small>¤${ab.price} · max ${ab.maxCharges}</small>`}</div>
-                <div class="as-abd">${esc(ab.description)}</div></div>
-              </div>`).join('')}
+        <div class="as-main">
+          <div class="as-title">CHOOSE YOUR AGENT</div>
+          <div class="as-grid">
+            ${AGENTS.map(g => `
+              <button class="as-card${g.id === a.id ? ' sel' : ''}" data-agent="${g.id}" style="--ag:${g.color}" aria-pressed="${g.id === a.id}">
+                <span class="as-face">${agentArt(g.id) ? `<img src="${agentArt(g.id)}" alt="">` : ''}</span>
+                <span class="as-nm">${esc(g.name)}</span>
+                <span class="as-role">${g.role}</span>
+              </button>`).join('')}
           </div>
+          <div class="as-detail">
+            <div class="as-head"><span class="as-big">${esc(a.name.toUpperCase())}</span><span class="as-role2">${a.role}</span></div>
+            <div class="as-bio">${esc(a.bio)}</div>
+            <div class="as-abs">
+              ${a.abilities.map(ab => `
+                <div class="as-ab" style="--ab:${ab.color}">
+                  <div class="as-key">${KEYS[ab.slot]}</div>
+                  <div><div class="as-abn">${esc(ab.name)}${ab.slot === 'ultimate' ? ` <small>ULT · ${ab.ultPoints} pts</small>` : ab.slot === 'signature' ? ' <small>SIGNATURE · free</small>' : ` <small>¤${ab.price} · max ${ab.maxCharges}</small>`}</div>
+                  <div class="as-abd">${esc(ab.description)}</div></div>
+                </div>`).join('')}
+            </div>
+          </div>
+          <div class="as-actions"><button class="btn" data-back>Back</button><button class="btn primary" data-lock>LOCK IN</button></div>
         </div>
-        <div class="as-actions"><button class="btn" data-back>Back</button><button class="btn primary" data-lock>LOCK IN</button></div>
       </div>`;
   }
 }

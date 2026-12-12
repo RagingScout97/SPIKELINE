@@ -143,7 +143,7 @@ test('build a map in the editor, validate, save, walk-test and play it vs bots',
   // Exit to the main menu.
   await page.click('[data-act="exit"]');
   await expect(page.locator('#editor')).toBeHidden();
-  await expect(page.locator('#menu [data-act="editor"]')).toBeVisible();
+  await expect(page.locator('#menu [data-act="custom"]')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -159,7 +159,6 @@ test('a saved custom map shows up for Free for All in the menu (offline only)', 
   await page.click('[data-mode="ffa"]');
   await expect(page.locator('[data-map="custom-menu-map"]')).toBeVisible();
   await page.click('[data-map="custom-menu-map"]');
-  await page.click('[data-act="next"]').catch(() => undefined);
   await expect(page.locator('[data-play="bots"]')).toBeVisible();
   await expect(page.locator('[data-play="quick"]')).toHaveCount(0);
   await page.screenshot({ path: `${EVIDENCE}/stage6-cp5-menu.png` });

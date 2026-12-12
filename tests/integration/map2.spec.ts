@@ -74,9 +74,9 @@ test('pick Tidewater on the main menu, it persists, and a 5v5 round plays on it'
   errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.locator('[data-act="next"]').click();
   await page.locator('[data-play="bots"]').click();
   await page.locator('[data-team="auto"]').click();
+  await page.locator('[data-act="start"]').click();
   await expect(page.locator('#agent-select')).toBeVisible();
   await page.locator('[data-lock]').click();
   await step(page, 30, true);

@@ -30,12 +30,12 @@ const dbg = <T>(page: Page, fn: (d: Dbg) => T) => page.evaluate(`(${fn.toString(
 test('agent select: pick Mist, lock in, cast a smoke that shows in the world and the HUD', async ({ page }) => {
   const errors = await open(page, 'manual=1');
   await step(page, 2, true);
-  // PLAY → 5v5 Spike → map → vs bots → auto team → agent select.
+  // PLAY → 5v5 Spike, vs bots, auto side → agent select.
   await page.locator('[data-act="play"]').click();
   await page.locator('[data-mode="spike"]').click();
-  await page.locator('[data-act="next"]').click();
   await page.locator('[data-play="bots"]').click();
   await page.locator('[data-team="auto"]').click();
+  await page.locator('[data-act="start"]').click();
   await expect(page.locator('#agent-select')).toBeVisible();
   await expect(page.locator('#agent-select .as-card')).toHaveCount(6);
   await page.locator('[data-agent="mist"]').click();

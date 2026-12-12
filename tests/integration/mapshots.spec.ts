@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const MAPS = ['foundry', 'tidewater', 'lanternyard', 'coralpoint', 'skydeck', 'arena'];
+const MAPS = ['foundry', 'tidewater', 'lanternyard', 'coralpoint', 'skydeck', 'arena', 'parkour'];
 
 test('render the map pictures for the menu cards', async ({ page }) => {
   test.skip(!process.env.MAPSHOTS, 'set MAPSHOTS=1 to re-render assets/maps/*.jpg');
@@ -15,7 +15,9 @@ test('render the map pictures for the menu cards', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
   // Only the 3D view: hide every UI layer.
   await page.addStyleTag({ content: '#ui > * { visibility: hidden !important; }' });
-  for (const id of MAPS) {
+  // MAPSHOTS_ONLY=parkour,skydeck renders just those.
+  const only = process.env.MAPSHOTS_ONLY?.split(',');
+  for (const id of MAPS.filter(m => !only || only.includes(m))) {
     await page.evaluate((id) => {
       const g = (window as unknown as { gameDebug: { game: { showMenuMap(id: string): void; menuShot: unknown; cardShot(id: string): unknown } } }).gameDebug.game;
       g.showMenuMap(id);

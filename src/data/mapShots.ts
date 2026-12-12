@@ -65,6 +65,14 @@ export const MAP_SHOTS: Record<string, MapShots> = {
       { pos: [-10.9, 6.7, 10.9], look: [3.4, 0, -3.4], drift: 2 },
     ],
   },
+  parkour: {
+    card: { pos: [-26, 20, -72], look: [0, 0, -12] },
+    tour: [
+      { pos: [-26, 20, -72], look: [0, 0, -12], drift: 6 },
+      { pos: [18, 12, -20], look: [0, 2, 10], drift: 4 },
+      { pos: [-20, 14, 60], look: [0, 3, 10], drift: 5 },
+    ],
+  },
   skydeck: {
     card: { pos: [-24, 15, -28], look: [0, 0, 0] },
     tour: [

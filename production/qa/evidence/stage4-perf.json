@@ -21,7 +21,7 @@
     "calls": 305,
     "triangles": 168660
   },
-  "simStepMs": 0.862,
+  "simStepMs": 1.03,
   "during": {
     "phase": "live",
     "alive": 6

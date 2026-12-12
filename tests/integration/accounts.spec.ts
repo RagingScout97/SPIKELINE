@@ -34,8 +34,8 @@ const dbg = <T>(page: Page, fn: string) => page.evaluate(`(g => ${fn})(window.ga
 test('register, profile, rename cooldown, log out and back in', async ({ page }) => {
   const errors = await open(page);
   await page.evaluate(() => localStorage.clear());
-  await page.click('[data-act=account]');
-  await expect(page.locator('#menu .mm-title')).toHaveText('Log in');
+  await page.click('.mm-nav [data-act=account]');
+  await expect(page.locator('#menu .pf-sub')).toHaveText('Log in');
   await page.click('[data-act=acc-tab-register]');
   // Client-side checks first: mismatched passwords.
   await page.fill('#acc-user', 'Ace_01');
@@ -49,13 +49,14 @@ test('register, profile, rename cooldown, log out and back in', async ({ page })
   await shot(page, 'register');
   await page.click('.acc-form button[type=submit]');
   await expect(page.locator('#menu .mm-title')).toHaveText('Ace_01');
+  await expect(page.locator('#menu .pf-sub')).toHaveText('Signed in as Ace_01');
   await expect(page.locator('.acc-stats tbody tr')).toHaveCount(2);
 
   // A finished match vs bots lands on the profile (reported by the game, as at match end).
   await dbg(page, `g.account.reportMatch({ kind: 'bots', matchId: 'e2e-match-1', kills: 14, deaths: 6, assists: 2, headshots: 5, won: true })`);
   await page.click('[data-act=back]');
   await expect(page.locator('#menu .mm-item[data-act=account]')).toContainText('Profile');
-  await page.click('[data-act=account]');
+  await page.click('.mm-nav [data-act=account]');
   await expect(page.locator('.acc-stats tbody tr').nth(1)).toContainText('14');
   await expect(page.locator('.acc-stats tbody tr').nth(1)).toContainText('2.33');
 
@@ -73,14 +74,13 @@ test('register, profile, rename cooldown, log out and back in', async ({ page })
   await expect.poll(() => dbg<string>(page, 'g.account.displayName')).toBe('Ace_02');
   await page.click('[data-act=play]');
   await page.click('[data-mode=tdm]');
-  await page.click('[data-act=next]');
   await expect(page.locator('#menu .acc-id')).toContainText('Playing as Ace_02');
   for (let i = 0; i < 4; i++) await page.keyboard.press('Escape');
 
   // Log out, then log in again with a wrong and the right password.
-  await page.click('[data-act=account]');
+  await page.click('.mm-nav [data-act=account]');
   await page.click('[data-act=acc-logout]');
-  await expect(page.locator('#menu .mm-title')).toHaveText('Log in');
+  await expect(page.locator('#menu .pf-sub')).toHaveText('Log in');
   await page.fill('#acc-user', 'ace_02');
   await page.fill('#acc-pass', 'wrongpassword');
   await page.press('#acc-pass', 'Enter');
@@ -111,6 +111,7 @@ test('publish a map from the editor; another player opens it from Community maps
   await open(a);
   await a.evaluate(() => localStorage.clear());
   await dbg(a, `g.account.register('Mapper', 'longpassword')`);
+  await a.click('.mm-nav [data-act=custom]');
   await a.click('[data-act=editor]');
   await a.click('#editor [data-act=open]');
   await a.click('#editor [data-copy=foundry]');
@@ -120,6 +121,7 @@ test('publish a map from the editor; another player opens it from Community maps
   const b = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const errB = await open(b);
   await b.evaluate(() => localStorage.clear());
+  await b.click('.mm-nav [data-act=custom]');
   await b.click('[data-act=editor]');
   await b.click('#editor [data-act=open]');
   await expect(b.locator('#editor .ed-community button')).toContainText('Foundry (copy)');

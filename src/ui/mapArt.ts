@@ -9,6 +9,7 @@ const ART: Record<string, string> = {
   lanternyard: new URL('../../assets/maps/lanternyard.jpg', import.meta.url).href,
   coralpoint: new URL('../../assets/maps/coralpoint.jpg', import.meta.url).href,
   skydeck: new URL('../../assets/maps/skydeck.jpg', import.meta.url).href,
+  parkour: new URL('../../assets/maps/parkour.jpg', import.meta.url).href,
   arena: new URL('../../assets/maps/arena.jpg', import.meta.url).href,
 };
 

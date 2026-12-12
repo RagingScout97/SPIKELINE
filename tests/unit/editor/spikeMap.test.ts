@@ -8,6 +8,9 @@ import { place } from '../../../src/editor/ops';
 import { setBotDifficulty } from '../../../src/data/bots';
 import { simulate } from '../ai/simHarness';
 
+/** Full-round bot simulations take ~2 s alone; allow for a loaded machine. */
+const SIM_TIMEOUT_MS = 30_000;
+
 /** Two sites (A west, B east), a mid wall with three doors, crates, 5 spawns per team. */
 function spikeMap(): MapFile {
   const f = newMapFile('Yard Two', 30);
@@ -69,5 +72,5 @@ describe('editor spike map', () => {
       expect(r.outOfMap).toEqual([]);
       expect(r.aiMs).toBeLessThan(2);
     }
-  });
+  }, SIM_TIMEOUT_MS);
 });

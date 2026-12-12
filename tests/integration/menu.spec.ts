@@ -1,4 +1,4 @@
-// New menu UI: every path through PLAY (mode → map → play type → team → agent),
+// Menu UI: Quick Play, the one-screen PLAY (mode, map, opponents, side → agent), Custom Games, Profile,
 // training, settings, controls, pause, the online lobby shells (LobbyView) and
 // the scroll-wheel weapon switch. Screenshots: production/qa/evidence/menu-*.png
 // at desktop (1280x720) and phone (844x390 landscape, touch) sizes.
@@ -29,98 +29,133 @@ const unlock = (page: Page) => page.evaluate(() => { if (document.pointerLockEle
 /** Runs fn against window.gameDebug.game (private fields are reachable at runtime). */
 const dbg = <T>(page: Page, fn: string) => page.evaluate(`(g => ${fn})(window.gameDebug.game)`) as Promise<T>;
 
-test('main menu: eight entries (Play, Custom Game, Join with code, …, Skyrun, Map Editor), keyboard navigation, Esc goes back', async ({ page }) => {
+test('main menu: Quick Play, Play, Custom Games, Profile, Settings, Controls; player card; keyboard navigation, Esc goes back', async ({ page }) => {
   const errors = await open(page);
   await step(page, 20);
   const items = page.locator('#menu .mm-item');
-  await expect(items).toHaveText([/Play/, /Custom Game/, /Join with code/, /Training/, /Skyrun/, /Map Editor/, /Settings/, /Controls/]); // + Log in when an account server is set (accounts.spec)
+  await expect(items).toHaveText([/Quick Play/, /Play/, /Custom Games/, /Profile/, /Settings/, /Controls/]);
+  await expect(page.locator('#menu .mm-player')).toContainText('LEVEL 1');
   await shot(page, 'main-desktop');
   // Keyboard: arrows move focus, Enter opens, Esc returns.
-  await page.locator('#menu [data-act=play]').focus();
+  await page.locator('#menu [data-act=quickplay]').focus();
   await page.keyboard.press('ArrowDown');
-  await expect(page.locator('#menu [data-act=host]')).toBeFocused();
-  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('#menu .mm-nav [data-act=play]')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('#menu [data-mode]')).toHaveCount(4);
   await page.keyboard.press('Escape');
-  await expect(page.locator('#menu [data-act=play]')).toBeVisible();
+  await expect(page.locator('#menu [data-act=quickplay]')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test('PLAY → 5v5 Spike → map → vs bots → team → agent starts a match on the picked map', async ({ page }) => {
+test('Quick Play: agent select, then a match vs bots in the last mode played (TDM at first)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = await open(page);
+  await page.click('[data-act=quickplay]');
+  await expect(page.locator('#agent-select')).toBeVisible();
+  await expect(page.locator('#agent-select .as-portrait')).toBeVisible();
+  await page.click('[data-agent=rift]');
+  await shot(page, 'agent-select-desktop');
+  await page.click('[data-lock]');
+  await step(page, 5);
+  expect(await state(page)).toMatchObject({ state: 'playing', mode: 'tdm', agent: 'rift' });
+  expect(errors).toEqual([]);
+});
+
+test('PLAY: mode, map, opponents and side on one screen, then agent select starts the match', async ({ page }) => {
   test.setTimeout(120_000);
   const errors = await open(page);
-  await page.click('[data-act=play]');
+  await page.click('.mm-nav [data-act=play]');
   const modes = page.locator('#menu [data-mode]');
   await expect(modes).toHaveCount(4);
   await expect(modes.locator('.mc-name')).toHaveText(['5v5 Spike', 'Team Deathmatch', 'Free for All', '1v1 Duel']);
-  await expect(page.locator('[data-mode=spike] .mc-players')).toContainText('10 players');
-  await shot(page, 'modes-desktop');
-
   await page.click('[data-mode=spike]');
-  await expect(page.locator('#menu [data-map]')).toHaveCount(2); // Foundry + Tidewater (big maps only)
-  await expect(page.locator('[data-map].sel .map-name')).toHaveText('Foundry');
+  await expect(page.locator('#menu [data-map]')).toHaveCount(3); // Random + Foundry + Tidewater (big maps only)
   await page.click('[data-map=tidewater]');
   await expect(page.locator('[data-map].sel .map-name')).toHaveText('Tidewater');
   await step(page, 20);
   expect((await state(page)).map).toBe('Tidewater'); // backdrop follows the pick
-  await shot(page, 'maps-desktop');
-
-  await page.click('[data-act=next]');
-  await expect(page.locator('#menu [data-play]')).toHaveCount(2); // vs bots, quick match (hosting is Custom Game)
-  await expect(page.locator('#menu .mm-crumbs')).toContainText('Tidewater');
-  await expect(page.locator('#menu .acc-id')).toContainText('Playing as a guest');
-  await shot(page, 'playtype-desktop');
-
-  await page.click('[data-play=bots]');
+  await expect(page.locator('#menu [data-play]')).toHaveCount(2); // vs bots, online
   await expect(page.locator('#menu [data-team]')).toHaveCount(3);
-  await shot(page, 'team-desktop');
-  // Esc on the agent select goes back to the team screen.
+  await expect(page.locator('#menu .acc-id')).toContainText('Playing as a guest');
   await page.click('[data-team=defenders]');
+  await expect(page.locator('#menu .pl-sum')).toContainText('Tidewater · vs bots · defenders');
+  await shot(page, 'play-desktop');
+  // Esc on the agent select goes back to the play screen with the choices kept.
+  await page.click('[data-act=start]');
   await expect(page.locator('#agent-select')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.locator('#menu [data-team]')).toHaveCount(3);
-  await page.click('[data-team=auto]');
+  await expect(page.locator('[data-team=defenders]')).toHaveClass(/sel/);
+  await page.click('[data-act=start]');
   await page.click('[data-agent=mist]');
   await page.click('[data-lock]');
   await step(page, 5);
-  const s = await state(page);
-  expect(s).toMatchObject({ state: 'playing', mode: 'match', map: 'Tidewater', agent: 'mist' });
+  expect(await state(page)).toMatchObject({ state: 'playing', mode: 'match', map: 'Tidewater', agent: 'mist' });
   expect(errors).toEqual([]);
 });
 
-test('small-map modes: TDM / FFA list the small maps and start vs bots; 1v1 is online only', async ({ page }) => {
+test('small-map modes: TDM / FFA list the small maps and start vs bots; Random picks one; 1v1 is online only', async ({ page }) => {
   test.setTimeout(120_000);
   const errors = await open(page);
   const quit = async () => { await unlock(page); await page.evaluate(() => (window as unknown as { gameDebug: { game: { quitToMenu(): void } } }).gameDebug.game.quitToMenu()); };
   for (const mode of ['tdm', 'ffa'] as const) {
-    await page.click('[data-act=play]');
+    await page.click('.mm-nav [data-act=play]');
     await page.click(`[data-mode=${mode}]`);
-    const maps = page.locator('#menu [data-map] .map-name');
+    const maps = page.locator('#menu [data-map]:not([data-map=random]) .map-name');
     await expect(maps).toHaveCount(3); // the small maps, never the 5v5 ones
     await expect(maps).not.toContainText(['Foundry']);
-    await page.click('#menu [data-map]:nth-child(2)');
+    await page.click('#menu [data-map]:nth-child(3)');
     const picked = (await page.locator('[data-map].sel .map-name').textContent())!;
-    if (mode === 'tdm') await shot(page, 'maps-small-desktop');
-    await page.click('[data-act=next]');
     await page.click('[data-play=bots]');
     if (mode === 'tdm') await page.click('[data-team=attackers]');
     else await expect(page.locator('#menu [data-team]')).toHaveCount(0); // no sides in FFA
+    await page.click('[data-act=start]');
     await page.click('[data-lock]');
     await step(page, 5);
     const s = await state(page);
     expect(s).toMatchObject({ state: 'playing', mode });
     expect(s.map.toLowerCase().replace(/\s/g, '')).toBe(picked.toLowerCase().replace(/\s/g, ''));
     await quit();
-    await expect(page.locator('#menu [data-act=play]')).toBeVisible();
+    await expect(page.locator('#menu [data-act=quickplay]')).toBeVisible();
   }
+  // Random: any small map.
+  await page.click('.mm-nav [data-act=play]');
+  await page.click('[data-mode=tdm]');
+  await page.click('[data-map=random]');
+  await expect(page.locator('#menu .pl-sum')).toContainText('Random map');
+  await page.click('[data-act=start]');
+  await page.click('[data-lock]');
+  await step(page, 5);
+  expect(['Lanternyard', 'Coralpoint', 'Skydeck']).toContain((await state(page)).map);
+  await quit();
   // 1v1: Crucible only, and no "vs bots" (there is no 1v1 bot).
-  await page.click('[data-act=play]');
+  await page.click('.mm-nav [data-act=play]');
   await page.click('[data-mode=duel]');
   await expect(page.locator('#menu [data-map] .map-name')).toHaveText(['Crucible']);
-  await page.click('[data-act=next]');
   await expect(page.locator('#menu [data-play]')).toHaveCount(1);
   await expect(page.locator('#menu [data-play=bots]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('Custom Games hub and Profile: level, XP and profile pictures that unlock with level', async ({ page }) => {
+  const errors = await open(page);
+  await page.click('.mm-nav [data-act=custom]');
+  await expect(page.locator('#menu .mm-card.cg')).toHaveText([/Skyrun/, /Training/, /Private Room/, /Join with Code/, /Map Editor/]);
+  await shot(page, 'custom-desktop');
+  await page.keyboard.press('Escape');
+  await page.click('.mm-nav [data-act=account]');
+  await expect(page.locator('#menu .pf-lv')).toContainText('Level 1');
+  await page.click('[data-avatar=crown]', { force: true }); // locked at level 1 (aria-disabled)
+  await expect(page.locator('#menu .mm-toast')).toContainText('unlocks at level 20');
+  await expect(page.locator('[data-avatar=recruit]')).toHaveClass(/sel/);
+  // Earn XP the way a match does, then pick an unlocked agent portrait.
+  await page.evaluate(() => (window as unknown as { gameDebug: { game: { progress: { award(x: number): void } } } }).gameDebug.game.progress.award(2000));
+  await expect(page.locator('#menu .pf-lv')).toContainText('Level 4');
+  await page.click('[data-avatar=phantom]');
+  await expect(page.locator('[data-avatar=phantom]')).toHaveClass(/sel/);
+  await shot(page, 'profile-desktop');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#menu .mm-player')).toContainText('LEVEL 4');
+  await expect(page.locator('#menu .mm-player .av-agent')).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
@@ -138,9 +173,9 @@ test('online: host room lobby (NetSession) with team columns, quick-match search
   await loopback(page);
   const errors = await open(page, 'manual=1&net=loopback');
   // Custom Game (TDM): room settings (bots default off), then the LobbyView with the room code.
+  await page.click('.mm-nav [data-act=custom]');
   await page.click('[data-act=host]');
   await page.click('[data-mode=tdm]');
-  await page.click('[data-act=next]');
   await expect(page.locator('#menu [data-bots=off]')).toHaveClass(/sel/);
   await shot(page, 'custom-game-settings-desktop');
   await page.click('[data-bots=on]');
@@ -173,10 +208,10 @@ test('online: host room lobby (NetSession) with team columns, quick-match search
   await page.evaluate(() => (window as unknown as { gameDebug: { game: { quitToMenu(): void } } }).gameDebug.game.quitToMenu());
 
   // Quick Match (FFA): searching screen with timer, player count, countdown and Cancel.
-  await page.click('[data-act=play]');
+  await page.click('.mm-nav [data-act=play]');
   await page.click('[data-mode=ffa]');
-  await page.click('[data-act=next]');
   await page.click('[data-play=quick]');
+  await page.click('[data-act=start]');
   await page.click('[data-lock]');
   await expect(lobby.locator('.lv-search')).toBeVisible();
   await expect(page.locator('#lv-elapsed')).toHaveText('0:00');
@@ -190,8 +225,9 @@ test('online: host room lobby (NetSession) with team columns, quick-match search
   await expect(page.locator('#menu [data-play]')).toHaveCount(2);
   expect(await page.evaluate(() => (window as unknown as { gameDebug: { game: { session: unknown } } }).gameDebug.game.session)).toBeNull();
 
-  // Join with code (main menu): a bad code shows an error; a good one moves on to agent select.
-  for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+  // Join with code (Custom Games): a bad code shows an error; a good one moves on to agent select.
+  await page.keyboard.press('Escape');
+  await page.click('.mm-nav [data-act=custom]');
   await page.click('[data-act=joincode]');
   await shot(page, 'join-desktop');
   await page.click('[data-act=join-go]');
@@ -214,6 +250,7 @@ test('training, settings, controls and pause screens', async ({ page }) => {
   await expect(page.locator('.keys')).toContainText('Wheel');
   await shot(page, 'controls-desktop');
   await page.keyboard.press('Escape');
+  await page.click('.mm-nav [data-act=custom]');
   await page.click('[data-act=training]');
   await expect(page.locator('#agent-select')).toBeVisible();
   await page.click('[data-lock]');
@@ -275,18 +312,19 @@ test('phone: menu screens fit and work by touch', async ({ browser }) => {
   const errors = await open(page, 'manual=1&net=loopback');
   await step(page, 10);
   await shot(page, 'main-phone');
-  await page.tap('[data-act=play]');
-  await shot(page, 'modes-phone');
+  await page.tap('.mm-nav [data-act=play]');
   await page.tap('[data-mode=spike]');
-  await shot(page, 'maps-phone');
-  await page.tap('[data-act=next]');
-  await shot(page, 'playtype-phone');
   await page.tap('[data-play=bots]');
-  await shot(page, 'team-phone');
-  for (let i = 0; i < 4; i++) await page.tap('[data-act=back]');
+  await shot(page, 'play-phone');
+  await page.tap('[data-act=start]');
+  await expect(page.locator('#agent-select')).toBeVisible();
+  await shot(page, 'agent-select-phone');
+  await page.tap('[data-back]');
+  await page.tap('[data-act=back]');
+  await page.tap('.mm-nav [data-act=custom]');
+  await shot(page, 'custom-phone');
   await page.tap('[data-act=host]');
   await page.tap('[data-mode=spike]');
-  await page.tap('[data-act=next]');
   await page.tap('[data-act=host-go]');
   await page.tap('[data-lock]');
   await expect(page.locator('#lobby-view .lv-col')).toHaveCount(2);
@@ -294,10 +332,10 @@ test('phone: menu screens fit and work by touch', async ({ browser }) => {
   await page.tap('[data-lv=cancel]');
   await page.tap('[data-act=back]');
   await page.tap('[data-act=back]');
-  await page.tap('[data-act=back]');
   await page.tap('[data-act=settings]');
   await shot(page, 'settings-phone');
   await page.tap('[data-act=back]');
+  await page.tap('.mm-nav [data-act=custom]');
   await page.tap('[data-act=training]');
   await page.tap('[data-lock]');
   await step(page, 5);

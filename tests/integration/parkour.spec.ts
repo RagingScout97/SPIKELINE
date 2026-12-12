@@ -22,6 +22,7 @@ test('Skyrun: menu entry starts the course; fall resets to the checkpoint; the f
   await page.goto(URL_);
   await expect.poll(() => page.evaluate(() => typeof window.game?.step)).toBe('function');
   await step(page, 5);
+  await page.click('#menu [data-act=custom]');
   await page.click('#menu [data-act=parkour]');
   await step(page, 30);
   expect(await g<string>(page, 'g.mapDef.name')).toBe('Skyrun');

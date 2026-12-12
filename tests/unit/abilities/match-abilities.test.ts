@@ -13,6 +13,9 @@ import { AGENTS } from '../../../src/data/agents';
 import { getKind } from '../../../src/abilities/registry';
 import '../../../src/abilities/kinds';
 
+/** Full-round bot simulations take ~2 s alone; allow for a loaded machine. */
+const SIM_TIMEOUT_MS = 30_000;
+
 function setup(seed: number) {
   const world = new CollisionWorld();
   for (const b of FOUNDRY.blocks) world.addBox({ x: b.min[0], y: b.min[1], z: b.min[2] }, { x: b.max[0], y: b.max[1], z: b.max[2] }, b.mask ?? MASK.ALL);
@@ -58,5 +61,5 @@ describe('abilities in a real match', () => {
     const total = [...casts.values()].reduce((a, b) => a + b, 0);
     expect(total).toBeGreaterThanOrEqual(6);
     expect(casts.size).toBeGreaterThanOrEqual(4); // several different abilities, not one spammed
-  });
+  }, SIM_TIMEOUT_MS);
 });

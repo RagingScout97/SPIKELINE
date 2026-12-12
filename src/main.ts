@@ -2,6 +2,7 @@
  * Entry point: creates the Game, runs the render loop and installs the
  * automated-check hook (window.game, see hook.ts).
  */
+import { renderPortrait } from './entities/portrait';
 import './ui/ui.css';
 import { Game } from './core/Game';
 import { install, manual, params, seedFrom } from './hook';
@@ -25,7 +26,7 @@ document.body.appendChild(ui);
 
 const game = new Game(canvas, ui, seedFrom(1));
 game.manual = manual;
-if (manual) game.input.fullscreen = false;
+if (manual) { game.input.fullscreen = false; game.input.pointerLock = false; }
 canvas.addEventListener('click', () => game.handleCanvasClick());
 
 // Map editor: saved maps are registered for the menu; the editor is built on first open.
@@ -95,6 +96,8 @@ Object.assign(window, {
       const p = place(ears, src, AUDIO.ranges.shot, 0, occluded);
       return Synth.render(id, { gain: p.gain, pan: p.pan, muffle: p.muffle, rate: 1, delay: 0, dir: p.dir });
     },
+    /** PNG data URL of an agent portrait (tests/integration/portraits.spec.ts). */
+    renderPortrait: (agentId: string, w?: number, h?: number) => renderPortrait(agentId, w, h),
     game,
   },
 });

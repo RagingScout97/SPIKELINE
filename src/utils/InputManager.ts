@@ -17,6 +17,12 @@ export class InputManager {
   private down = new Set<string>();
   private pressedThisFrame = new Set<string>();
   private releasedThisFrame = new Set<string>();
+  /**
+   * False in automated test runs (?manual=1): never request pointer lock, so a
+   * test browser cannot capture the real mouse (a locked page also feeds the
+   * user's real mouse moves into the test). Tests look with addMouse instead.
+   */
+  pointerLock = true;
   private mouseDX = 0;
   private mouseDY = 0;
   /** Size of the previous mousemove event (for spike rejection). */
@@ -63,6 +69,7 @@ export class InputManager {
    * and falls back to a normal lock where that option is unsupported.
    */
   lock(): void {
+    if (!this.pointerLock) return;
     this.enterFullscreen();
     if (this.touchMode) {
       if (!this.locked) { this.locked = true; this.mouseDX = 0; this.mouseDY = 0; }

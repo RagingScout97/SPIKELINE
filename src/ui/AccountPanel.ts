@@ -34,15 +34,14 @@ export class AccountPanel {
 
   render(): string {
     if (!this.account.available) {
-      return `<h1 class="mm-title">Profile</h1>
-        <div class="mm-sub">Accounts are not available right now. You can still play as a guest.</div>`;
+      return `<div class="mm-sub">Online accounts are not available right now. Your level and profile picture are saved in this browser.</div>`;
     }
     return this.account.signedIn ? this.renderProfile() : this.renderAuth();
   }
 
   private renderAuth(): string {
     const reg = this.tab === 'register';
-    return `<h1 class="mm-title">${reg ? 'Create account' : 'Log in'}</h1>
+    return `<h3 class="pf-sub">${reg ? 'Create account' : 'Log in'}</h3>
       <div class="mm-sub">With an account your username shows in matches, your stats are kept, and you can publish maps. Guests play as Guest 1, Guest 2…</div>
       <div class="acc-tabs" role="tablist">
         <button class="mm-cta ghost${reg ? '' : ' on'}" data-act="acc-tab-login" role="tab" aria-selected="${!reg}">Log in</button>
@@ -63,7 +62,7 @@ export class AccountPanel {
     const now = Date.now();
     const canRename = u.nextRenameAt <= now;
     const row = (label: string, s: StatLine) => `<tr><th>${label}</th><td>${s.matches}</td><td>${s.wins}</td><td>${s.kills}</td><td>${s.deaths}</td><td><b>${kdRatio(s).toFixed(2)}</b></td><td>${s.assists}</td><td>${s.kills ? Math.round((s.headshots / s.kills) * 100) : 0}%</td></tr>`;
-    return `<h1 class="mm-title">${esc(u.username)}</h1>
+    return `<h3 class="pf-sub">Signed in as ${esc(u.username)}</h3>
       <div class="mm-sub">Member since ${new Date(u.created).toLocaleDateString()}</div>
       ${p ? `<table class="acc-stats">
         <thead><tr><th></th><th>Matches</th><th>Wins</th><th>Kills</th><th>Deaths</th><th>K/D</th><th>Assists</th><th>Headshot</th></tr></thead>

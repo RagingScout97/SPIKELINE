@@ -34,7 +34,6 @@ test('map cards show the map pictures; editor-style maps keep the drawn card', a
   expect(sizes.every(w => w >= 640)).toBe(true);
   await step(page, 2); await page.waitForTimeout(300);
   await page.screenshot({ path: `${EVIDENCE}/menu-art-maps-spike.png` });
-  await page.keyboard.press('Escape');
   await page.click('[data-mode=tdm]');
   await expect(art).toHaveCount(3); // Lanternyard, Coralpoint, Skydeck
   await page.screenshot({ path: `${EVIDENCE}/menu-art-maps-small.png` });
@@ -66,9 +65,9 @@ test('main menu tours the map: shots change, labels hidden; labels return in pla
 test('room header shows the picture of the room\'s map', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   const errors = await open(page, 'manual=1&net=loopback');
+  await page.click('.mm-nav [data-act=custom]');
   await page.click('[data-act=host]');
   await page.click('[data-mode=tdm]');
-  await page.click('[data-act=next]');
   await page.click('[data-act=host-go]');
   await page.click('[data-lock]');
   await expect(page.locator('#lobby-view .lv-top.photo')).toBeVisible();

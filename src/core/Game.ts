@@ -81,6 +81,8 @@ import { GameAudio } from '../audio/GameAudio';
 import { Synth } from '../audio/Synth';
 import { audioContext, params } from '../hook';
 import { AccountClient, type StatKind } from '../net/account';
+import { Progression, matchXp, parkourXp, type XpAward } from '../gameplay/Progression';
+import { XpBanner } from '../ui/XpBanner';
 
 export type GameState = 'menu' | 'playing' | 'paused';
 export type GameMode = 'match' | 'training' | 'duel' | 'tdm' | 'ffa';
@@ -164,6 +166,10 @@ export class Game {
   private lobby: OnlineLobby;
   /** Player accounts (log in, profile stats, published maps). */
   readonly account: AccountClient;
+  /** Level, XP and profile picture (saved in this browser). */
+  readonly progress = new Progression((() => { try { return localStorage; } catch { return null; } })());
+  /** "+XP / level up" banner after a match or parkour finish. */
+  private xpBanner!: XpBanner;
   /** Local player's headshot kills since the last match report. */
   private headshotTally = 0;
   private matchmaking: Matchmaking | null = null;
@@ -236,6 +242,7 @@ export class Game {
     // ?api= points the game at another account server (tests).
     this.account = new AccountClient(params.get('api') ?? undefined);
     void this.account.restore();
+    this.xpBanner = new XpBanner(uiRoot);
     this.bus.on('kill', (e) => { if (e.killerId === this.player?.id && e.headshot && e.victimId !== e.killerId) this.headshotTally++; });
     this.menu = new MainMenu(uiRoot, {
       onStartMatch: (config) => this.startMatch(config),
@@ -244,7 +251,7 @@ export class Game {
       onSettingsChanged: (s) => this.applySettings(s),
       onOpenEditor: () => this.openEditor?.(),
       onParkour: () => this.playParkour(),
-    }, this.account);
+    }, this.account, this.progress);
     this.buyMenu = new BuyMenu(uiRoot, (id) => this.buyItem(id), (id) => this.sellItem(id), () => this.buyMenu.show(false),
       (slot) => this.buyAbility(slot as AbilitySlot, true), (slot) => this.buyAbility(slot as AbilitySlot, false));
     this.abilityBar = new AbilityBar(uiRoot);
@@ -254,7 +261,7 @@ export class Game {
       onQuickMatch: (name) => this.beginMatchmaking('quick', name),
       onCreateRoom: (name) => this.beginMatchmaking('create', name),
       onJoinRoom: (name, code) => this.beginMatchmaking('join', name, code),
-      onCancel: () => { this.cancelMatchmaking(); this.lobby.show('none'); this.menu.show('playtype'); },
+      onCancel: () => { this.cancelMatchmaking(); this.lobby.show('none'); this.menu.show('play'); },
       onBack: () => { this.cancelMatchmaking(); this.lobby.show('none'); this.menu.show('main'); },
       onRematch: () => this.duel?.requestRematch(),
       onLeave: () => this.quitToMenu(),
@@ -685,7 +692,9 @@ export class Game {
   private reportMatch(won: boolean, assists = 0): void {
     const headshots = this.headshotTally;
     this.headshotTally = 0;
-    if (!this.account.signedIn || this.onQuit || !this.player) return;
+    if (this.onQuit || !this.player) return; // editor test runs earn nothing
+    this.showXp(this.progress.award(matchXp({ won, kills: this.player.kills, assists, headshots: Math.min(headshots, this.player.kills) })));
+    if (!this.account.signedIn) return;
     const kind: StatKind = this.netLink || this.duel ? 'online' : 'bots';
     const p = this.player;
     this.account.reportMatch({
@@ -1003,7 +1012,7 @@ export class Game {
     const big = MATCH_MAPS.find(m => m.id === id);
     if (big) { this.requestedMap = id; this.setupMatch(); return; }
     const small = SMALL_MAPS.find(m => m.id === id);
-    this.loadMap(small ? small.def : ARENA);
+    this.loadMap(small ? small.def : id === 'parkour' ? PARKOUR : ARENA);
   }
 
   /** Registry id of the map a mode + map pick plays on ('arena' for 1v1 / training). */
@@ -1071,8 +1080,12 @@ export class Game {
     } else if (e.type === 'finish') {
       this.hud.announce(e.record ? 'NEW BEST' : 'FINISH', `${this.fmtSplit(e.time)} · best ${this.fmtSplit(e.best)}`, '#ffe08a', 3);
       this.parkourResetIn = 3;
+      this.showXp(this.progress.award(parkourXp(e.record)));
     }
   }
+
+  /** Shows what an XP award did (and is the single place awards surface). */
+  private showXp(a: XpAward): void { this.xpBanner.show(a); }
 
   /** m:ss.cc for parkour times. */
   private fmtSplit(t: number): string {
