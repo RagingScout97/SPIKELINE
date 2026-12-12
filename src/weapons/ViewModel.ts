@@ -39,6 +39,8 @@ function seg(t: number, a: number, b: number): number {
 const smooth = (k: number): number => k * k * (3 - 2 * k);
 /** 0 -> 1 -> 0 bump over [a, a + w]. */
 const bump = (t: number, a: number, w: number): number => Math.sin(Math.PI * seg(t, a, a + w));
+/** Knife-draw spin pivot: where the right hand holds the grip (holder space, see poseArms). */
+const KNIFE_PIVOT = { y: -0.02, z: 0.02 } as const;
 const LONG_GUNS: readonly WeaponCategory[] = ['rifle', 'smg', 'sniper', 'shotgun'];
 type PartName = 'mag' | 'bolt' | 'slide' | 'pump' | 'shell' | 'cyl';
 
@@ -263,7 +265,6 @@ export class ViewModel {
       const k = 1 - s.equip;
       y -= VM_EQUIP.dropY * k * k; rx -= VM_EQUIP.pitch * k * k;
       if (this.category === 'pistol') rz += VM_EQUIP.pistolTwist * k * k;
-      if (this.category === 'knife') rx -= Math.PI * 2 * VM_EQUIP.knifeFlips * smooth(k);
       if (LONG_GUNS.includes(this.category)) { rz -= VM_EQUIP.rollIn * k * k; x += 0.08 * k * k; }
     }
     if (this.category === 'knife') {
@@ -282,6 +283,14 @@ export class ViewModel {
     }
     this.holder.position.set(x, y, z);
     this.holder.rotation.set(rx, ry, rz);
+    // Knife draw: the blade spins in the hand (pivot = grip), the arm stays put.
+    if (this.weapon) {
+      const flip = this.category === 'knife' && s.equip >= 0 ? -Math.PI * 2 * VM_EQUIP.knifeFlips * smooth(1 - s.equip) : 0;
+      this.weapon.rotation.set(flip, 0, 0);
+      const c = Math.cos(flip), sn = Math.sin(flip), py = KNIFE_PIVOT.y, pz = KNIFE_PIVOT.z;
+      // position = pivot - R·pivot, so the grip point does not move.
+      this.weapon.position.set(0, py - (c * py - sn * pz), pz - (sn * py + c * pz));
+    }
 
     this.animateMechanism(s.reload, s.equip);
     this.poseArms();

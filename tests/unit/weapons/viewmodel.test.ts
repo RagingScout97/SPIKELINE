@@ -123,3 +123,19 @@ describe('viewmodel mechanisms', () => {
     expect(vm.root.getObjectByName('bolt')!.rotation.z).toBeCloseTo(0, 5);
   });
 });
+
+describe('knife draw', () => {
+  it('the knife spins in the hand while the arm keeps its orientation', () => {
+    const vm = new ViewModel(new THREE.Scene(), '#ff6a3d');
+    vm.setWeapon('knife');
+    const v = vm as unknown as { holder: THREE.Group; armR: THREE.Object3D; weapon: THREE.Object3D };
+    const armQ = (): THREE.Quaternion => { v.holder.updateMatrixWorld(true); return v.armR.getWorldQuaternion(new THREE.Quaternion()); };
+    const knifeQ = (): THREE.Quaternion => v.weapon.getWorldQuaternion(new THREE.Quaternion());
+    vm.update(1 / 60, { ...IDLE, equip: 0.5 });
+    const arm1 = armQ(), knife1 = knifeQ();
+    vm.update(1 / 60, { ...IDLE, equip: 0.7 });
+    const arm2 = armQ(), knife2 = knifeQ();
+    expect(knife1.angleTo(knife2)).toBeGreaterThan(0.3);
+    expect(arm1.angleTo(arm2)).toBeLessThan(0.15);
+  });
+});
