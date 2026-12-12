@@ -3,11 +3,17 @@
  * sending a request (the server, server/rules.mjs, is the authority).
  */
 
+/** The live account server: the phone, through the portfolio-phone Cloudflare tunnel (server/README.md). */
+export const ACCOUNT_API_LIVE = 'https://spikeline-api.ragingscout97.in';
+
 /**
- * Account server address. Set at build time (VITE_ACCOUNT_API) or with
- * `?api=` on the page (tests). Empty = accounts unavailable: guests only.
+ * Account server address: VITE_ACCOUNT_API at build time, else the live
+ * server for the website build. The single-file build that the automated
+ * checks open has none (they pass `?api=` to a local server), so test runs
+ * never touch real accounts. Empty = accounts unavailable: guests only.
  */
-export const ACCOUNT_API_DEFAULT = (import.meta.env.VITE_ACCOUNT_API as string | undefined) ?? '';
+export const ACCOUNT_API_DEFAULT = (import.meta.env.VITE_ACCOUNT_API as string | undefined)
+  ?? (import.meta.env.MODE === 'single' ? '' : ACCOUNT_API_LIVE);
 
 export const ACCOUNT = {
   /** localStorage key for the session token. */
