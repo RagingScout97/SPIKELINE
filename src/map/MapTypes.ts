@@ -13,6 +13,18 @@ export type Vec2T = [number, number];
 /** Visual role of a block; MapBuilder picks material settings from it. */
 export type BlockKind = 'floor' | 'wall' | 'cover' | 'trim' | 'ceiling' | 'glass' | 'boundary';
 
+/** A timed parkour course. See gameplay/ParkourRun. */
+export interface ParkourCourse {
+  /** Respawn points in course order; [0] is the start line. */
+  checkpoints: Vec3T[];
+  /** Entering this box ends the run. */
+  finish: { min: Vec3T; max: Vec3T };
+  /** Falling below this height sends the runner back to the last checkpoint. */
+  killY: number;
+  /** The clock starts once the runner is this far (m, horizontally) from the start. */
+  startRadius: number;
+}
+
 export interface MapBlockDef {
   /** Minimum corner [x, y, z]. */
   min: Vec3T;
@@ -128,6 +140,8 @@ export interface MapDef {
    * unclimbable.
    */
   mantle?: number;
+  /** Parkour course (played in training mode): checkpoints, finish box, fall line. */
+  parkour?: ParkourCourse;
   labels: MapLabelDef[];
   callouts: MapCalloutDef[];
   /** Practice dummy positions (Stage 1 target practice). */

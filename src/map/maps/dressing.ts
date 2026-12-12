@@ -156,6 +156,10 @@ export interface Surroundings {
    * the gap under the roof, and the tree ring is left out.
    */
   elevated?: number;
+  /** With `elevated`: false leaves out the host building (e.g. a course of separate towers). Default true. */
+  host?: boolean;
+  /** With `elevated`: backdrop heights as [min, max] multiples of `elevated` (default [0.55, 1.85]). */
+  skyline?: [number, number];
 }
 
 /** A ground apron, a ring of trees just outside the boundary (crowns show over it) and a skyline beyond. */
@@ -165,7 +169,7 @@ export function surroundings(s: Surroundings, props: MapPropDef[]): void {
   const gx0 = s.minX - ext(3), gx1 = s.maxX + ext(1), gz0 = s.minZ - ext(0), gz1 = s.maxZ + ext(2);
   const lift = s.elevated ?? 0, base = -lift;
   props.push({ kind: 'deco', pos: [(gx0 + gx1) / 2, base - 1.4, (gz0 + gz1) / 2], size: [gx1 - gx0, 1.38, gz1 - gz0], mat: s.groundMat ?? 'slab', color: s.ground });
-  if (lift > 0) {
+  if (lift > 0 && s.host !== false) {
     // The host building under the roof, a little wider than the parapet.
     props.push({ kind: 'deco', pos: [(s.minX + s.maxX) / 2, base, (s.minZ + s.maxZ) / 2],
       size: [s.maxX - s.minX + 2.4, lift - 0.5, s.maxZ - s.minZ + 2.4], mat: s.palette[0][0], color: s.palette[0][1] });
@@ -187,7 +191,8 @@ export function surroundings(s: Surroundings, props: MapPropDef[]): void {
   ring((u, side) => {
     const r = h01(u, side, 2), w = 12 + r * 10, d = 10 + h01(u, side, 4) * 10;
     // Rooftops: a mix of lower roofs to look down on and towers above the deck.
-    const h = lift > 0 ? lift * (0.55 + h01(u, side, 5) * 1.3) : 12 + h01(u, side, 5) * 20;
+    const [lo, hi] = s.skyline ?? [0.55, 1.85];
+    const h = lift > 0 ? lift * (lo + h01(u, side, 5) * (hi - lo)) : 12 + h01(u, side, 5) * 20;
     const [x, z] = out(u, side, (lift > 0 ? 12 : 16) + d / 2 + h01(u, side, 6) * 10);
     const [mat, color] = s.palette[Math.floor(h01(u, side, 8) * s.palette.length)];
     props.push({ kind: 'building', pos: [x, base - 0.02, z], size: side % 2 ? [d, h, w] : [w, h, d], mat, color });

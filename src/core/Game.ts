@@ -20,6 +20,8 @@ import { FOUNDRY } from '../map/maps/foundry';
 import { matchMap, mapForMode, MATCH_MAPS, SMALL_MAPS } from '../map/maps';
 import { MAP_SHOTS, TOUR, type Shot } from '../data/mapShots';
 import { ARENA } from '../map/maps/arena';
+import { PARKOUR } from '../map/maps/parkour';
+import { ParkourRun } from '../gameplay/ParkourRun';
 import { AbilitySystem } from '../abilities/AbilitySystem';
 import { DuelController, type DuelEvent } from '../gameplay/DuelController';
 import { OnlineLobby } from '../ui/OnlineLobby';
@@ -151,6 +153,10 @@ export class Game {
   private eyeA = { x: 0, y: 0, z: 0 };
   private eyeB = { x: 0, y: 0, z: 0 };
   private training: TrainingRange | null = null;
+  /** Parkour timer while training on a map with a course (Skyrun). */
+  private parkour: ParkourRun | null = null;
+  /** Seconds until a finished parkour run resets to the start line. */
+  private parkourResetIn = 0;
   /** On-screen controls (phones / tablets only). */
   private touch: TouchControls | null = null;
   /** Abilities outside a 5v5 match (training sandbox, duel). */
@@ -237,6 +243,7 @@ export class Game {
       onQuitToMenu: () => this.quitToMenu(),
       onSettingsChanged: (s) => this.applySettings(s),
       onOpenEditor: () => this.openEditor?.(),
+      onParkour: () => this.playParkour(),
     }, this.account);
     this.buyMenu = new BuyMenu(uiRoot, (id) => this.buyItem(id), (id) => this.sellItem(id), () => this.buyMenu.show(false),
       (slot) => this.buyAbility(slot as AbilitySlot, true), (slot) => this.buyAbility(slot as AbilitySlot, false));
@@ -385,6 +392,13 @@ export class Game {
     this.menu.show('main');
   }
 
+  /** Skyrun from the main menu: the parkour course in training mode (unlimited abilities, no targets). */
+  playParkour(): void {
+    this.trainingMap = PARKOUR;
+    this.play('training', this.agentId);
+    this.hud.announce('SKYRUN', `Reach the finish · hold ${this.keyName('jump')} into a ledge to mantle · ${this.abilityKeys()}: unlimited abilities`, '#9cf2c8', 5);
+  }
+
   /** Walks around `def` alone (map editor walk test): training rules, no dummies. */
   walkTest(def: MapDef): void {
     this.trainingMap = def;
@@ -453,6 +467,8 @@ export class Game {
     this.clearRoster();
     this.loadMap(this.trainingMap ?? ARENA);
     this.mode = 'training';
+    this.parkour = this.mapDef.parkour ? new ParkourRun(this.mapDef.parkour) : null;
+    this.parkourResetIn = 0;
     this.training = new TrainingRange(this.world, this.shooting, this.rng);
     this.createCombatant('You', 'attackers', true);
     this.player.squad = 0;
@@ -854,6 +870,7 @@ export class Game {
       if (sb) { this.refillTrainingAbilities(); sb.preMove(); }
       this.training.update(dt, p);
       sb?.update(dt);
+      if (this.parkour) this.tickParkour(dt);
     }
     // Weapon changed outside the controller (spike pickup/plant, round reset).
     if (p.weapon !== prevWeapon && p.weapon) this.viewmodel.setWeapon(p.weapon.def.category);
@@ -1037,6 +1054,32 @@ export class Game {
     this.menuFade.style.opacity = fade.toFixed(3);
   }
 
+  /** Parkour course: timer, checkpoints, fall resets and the finish. */
+  private tickParkour(dt: number): void {
+    const run = this.parkour!, p = this.player;
+    if (this.parkourResetIn > 0) {
+      this.parkourResetIn -= dt;
+      if (this.parkourResetIn <= 0) { run.reset(); this.spawnTrainingPlayer(); }
+      return;
+    }
+    const e = run.update(p.pos, dt);
+    if (!e) return;
+    if (e.type === 'checkpoint') this.hud.announce(`CHECKPOINT ${e.index}`, this.fmtSplit(run.time), '#7ef0c4', 1.5);
+    else if (e.type === 'fell') {
+      p.placeAt(e.respawn[0], e.respawn[1], e.respawn[2], Math.PI);
+      p.status.clear();
+    } else if (e.type === 'finish') {
+      this.hud.announce(e.record ? 'NEW BEST' : 'FINISH', `${this.fmtSplit(e.time)} · best ${this.fmtSplit(e.best)}`, '#ffe08a', 3);
+      this.parkourResetIn = 3;
+    }
+  }
+
+  /** m:ss.cc for parkour times. */
+  private fmtSplit(t: number): string {
+    const cs = Math.floor(t * 100);
+    return `${Math.floor(cs / 6000)}:${String(Math.floor(cs / 100) % 60).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+  }
+
   private fmtTime(t: number): string {
     const s = Math.max(0, Math.ceil(t));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -1121,7 +1164,8 @@ export class Game {
       this.matchHud.showScoreboard(showBoard, showBoard ? this.simpleBoardRows() : [], [d.score[0], d.score[1]],
         `${d.phase === 'waiting' ? 'WAITING' : `ROUND ${d.round}`} · FIRST TO ${DUEL.roundsToWin}${ping ? ` ·${ping.slice(2)} PING` : ''}`, ['You', 'Opponent']);
     } else {
-      this.hud.setTopBar(p.kills, p.deaths, this.fmtTime(this.time), 'Training · Kills / Deaths');
+      if (this.parkour) this.hud.setTopBar(this.parkour.checkpoint, this.mapDef.parkour!.checkpoints.length - 1, this.fmtSplit(this.parkour.time), `${this.mapDef.name} · checkpoints`);
+      else this.hud.setTopBar(p.kills, p.deaths, this.fmtTime(this.time), 'Training · Kills / Deaths');
       this.drawDuelMinimap(dt);
       this.updateAbilityHud();
       const showBoard = this.boardKeyHeld();

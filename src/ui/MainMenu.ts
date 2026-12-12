@@ -34,6 +34,8 @@ export interface MenuCallbacks {
   onSettingsChanged(s: Settings): void;
   /** Open the map editor. */
   onOpenEditor?(): void;
+  /** Start the Skyrun parkour course. */
+  onParkour?(): void;
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -219,10 +221,11 @@ export class MainMenu {
           ${this.item('host', '02', 'Custom Game', 'Host a private room for friends · no bots, any teams')}
           ${this.item('joincode', '03', 'Join with code', 'Got a room code from a friend? Jump straight in')}
           ${this.item('training', '04', 'Training', 'Targets, sentries, unlimited abilities')}
-          ${this.item('editor', '05', 'Map Editor', 'Build your own map, test it, play it vs bots')}
-          ${this.item('settings', '06', 'Settings', 'Mouse, video, audio, key bindings')}
-          ${this.item('controls', '07', 'Controls', 'Every key at a glance')}
-          ${!this.account.available ? '' : this.account.signedIn ? this.item('account', '08', 'Profile', `${esc(this.account.displayName)} · stats, username, published maps`) : this.item('account', '08', 'Log in / Register', 'Keep your stats, pick a username, publish maps')}
+          ${this.item('parkour', '05', 'Skyrun Parkour', 'Timed rooftop course · mantle, grapple, launch pads')}
+          ${this.item('editor', '06', 'Map Editor', 'Build your own map, test it, play it vs bots')}
+          ${this.item('settings', '07', 'Settings', 'Mouse, video, audio, key bindings')}
+          ${this.item('controls', '08', 'Controls', 'Every key at a glance')}
+          ${!this.account.available ? '' : this.account.signedIn ? this.item('account', '09', 'Profile', `${esc(this.account.displayName)} · stats, username, published maps`) : this.item('account', '09', 'Log in / Register', 'Keep your stats, pick a username, publish maps')}
         </nav>
         <div class="mm-foot"><span class="mm-kbd">↑↓</span> select <span class="mm-kbd">Enter</span> open <span class="mm-kbd">Esc</span> back</div>
       </div>
@@ -607,6 +610,7 @@ export class MainMenu {
     else if (act === 'joincode') { this.draft = { ...this.draft, mode: 'spike', mapId: '', play: 'join', code: '' }; this.show('join'); }
     else if (act === 'training') this.startTraining();
     else if (act === 'editor') this.cb.onOpenEditor?.();
+    else if (act === 'parkour') this.cb.onParkour?.();
     else if (act === 'account') this.show('account');
     else if (this.view === 'account' && this.accountPanel.act(act, t.closest<HTMLElement>('[data-act]')!)) { /* handled */ }
     else if (act === 'next') this.show(this.draft.play === 'host' ? 'hostsetup' : 'playtype');
