@@ -3,16 +3,16 @@
  * traffic flows peer-to-peer or through TURN). No game server.
  */
 import Peer, { type DataConnection, type PeerError } from 'peerjs';
-import { getIceServers } from './ice';
+import { peerConfig } from './ice';
 import { BaseConn, NetError, type Conn, type Listener, type NetBackend } from './transport';
 
 /** Ms to wait for a data channel to a host to open (TURN relays can be slow). */
 export const CONNECT_TIMEOUT = 20000;
 
 async function makePeer(id?: string): Promise<Peer> {
-  const iceServers = await getIceServers();
+  const config = await peerConfig();
   return new Promise((resolve, reject) => {
-    const opts = { debug: 0, config: { iceServers } };
+    const opts = { debug: 0, config };
     const peer = id ? new Peer(id, opts) : new Peer(opts);
     const onErr = (e: PeerError<string>) => {
       peer.destroy();

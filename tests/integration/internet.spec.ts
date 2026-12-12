@@ -16,20 +16,31 @@ type S = {
 const state = (p: Page) => p.evaluate(() => window.game!.state as S);
 const step = (p: Page, n: number, draw = false) => p.evaluate(([k, d]) => window.game!.step(k as number, d as boolean), [n, draw] as const);
 
-test('two players over the real internet: room by code, sync, movement validated @internet', async ({ browser }) => {
+for (const relay of [false, true]) test(`two players over the real internet${relay ? ' through the TURN relay only' : ''}: room by code, sync, movement validated @internet`, async ({ browser }) => {
+  // Relay run: ICE comes from the live account server (Cloudflare TURN) and only relayed routes are allowed.
+  const extra = relay ? `&relay=1&api=${encodeURIComponent('https://spikeline-api.ragingscout97.in')}` : '';
+  const tag = relay ? 'relay' : 'internet';
   test.skip(!process.env.INTERNET, 'set INTERNET=1 to run against the public PeerJS broker');
   test.setTimeout(180_000);
   const host = await (await browser.newContext()).newPage(), guest = await (await browser.newContext()).newPage();
   const errors: string[] = [];
   for (const p of [host, guest]) p.on('pageerror', e => errors.push(e.message));
+  // The account server only answers the real site's origin; this page is a local file,
+  // so the test fetches the TURN credentials itself and hands them to the page.
+  if (relay) for (const p of [host, guest]) await p.route('**/api/ice', async (route) => {
+    const r = await route.fetch({ headers: {} });
+    const body = await r.json() as { relay: boolean };
+    expect(body.relay).toBe(true);
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
+  });
   const ready = (p: Page) => expect.poll(() => p.evaluate(() => typeof window.game?.step), { timeout: 30_000 }).toBe('function');
 
-  await host.goto(build('manual=1&online=host&mode=tdm&bots=0&name=Alpha&agent=phantom'));
+  await host.goto(build(`manual=1&online=host&mode=tdm&bots=0&name=Alpha&agent=phantom${extra}`));
   await ready(host);
   await expect.poll(async () => (await state(host)).session?.code ?? '', { timeout: 60_000 }).toMatch(/^[A-Z2-9]{5}$/);
   const code = (await state(host)).session!.code;
 
-  await guest.goto(build(`manual=1&online=join&any=1&code=${code}&name=Bravo&agent=mist`));
+  await guest.goto(build(`manual=1&online=join&any=1&code=${code}&name=Bravo&agent=mist${extra}`));
   await ready(guest);
   await expect.poll(async () => (await state(host)).session?.players.length ?? 0, { timeout: 60_000 }).toBe(2);
 
@@ -51,7 +62,7 @@ test('two players over the real internet: room by code, sync, movement validated
   expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(1);
   expect(hs.online!.moveRejects).toBe(0);
   await step(host, 1, true); await step(guest, 1, true);
-  await host.screenshot({ path: `${EVIDENCE}/stage6-cp10-internet-host.png` });
-  await guest.screenshot({ path: `${EVIDENCE}/stage6-cp10-internet-guest.png` });
+  await host.screenshot({ path: `${EVIDENCE}/stage6-cp10-${tag}-host.png` });
+  await guest.screenshot({ path: `${EVIDENCE}/stage6-cp10-${tag}-guest.png` });
   expect(errors).toEqual([]);
 });

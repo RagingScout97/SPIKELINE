@@ -62,7 +62,7 @@ describe('accounts', () => {
     let last = 0;
     for (let i = 0; i < 25; i++) last = call('POST', '/api/login', { body: { username: 'Alpha', password: `guess${i}xxxx` }, ip: '9.9.9.9' })[0];
     expect(last).toBe(429);
-  });
+  }, 30_000); // 25 scrypt hashes: slow on a busy machine
 });
 
 describe('username changes', () => {
@@ -157,5 +157,29 @@ describe('published maps', () => {
     const a = auth(register('Alpha'));
     expect(call('POST', '/api/maps', { body: { name: 'X', data: 'not json' }, headers: a })[0]).toBe(400);
     expect(call('POST', '/api/maps', { body: { name: '', data: '{}' }, headers: a })[0]).toBe(400);
+  });
+});
+
+describe('ICE servers for online play', () => {
+  it('returns STUN only when no TURN key is set', async () => {
+    const app = createApp();
+    expect(await app.iceServers()).toMatchObject({ relay: false });
+  });
+
+  it('mints Cloudflare TURN credentials once an hour, and keeps the last good list on a failure', async () => {
+    let t = 0, calls = 0, fail = false;
+    const turnList = { urls: ['turns:turn.cloudflare.com:443?transport=tcp'], username: 'u', credential: 'c' };
+    const fetchFn = async () => { calls++; return new Response(JSON.stringify({ iceServers: turnList }), { status: fail ? 500 : 201 }); };
+    const app = createApp({ now: () => t, turn: { keyId: 'k', token: 's' }, fetchFn });
+    const first = await app.iceServers();
+    expect(first.relay).toBe(true);
+    expect(first.iceServers[1]).toEqual(turnList);
+    t += 30 * 60 * 1000;
+    await app.iceServers();
+    expect(calls).toBe(1); // cached
+    t += 60 * 60 * 1000;
+    fail = true;
+    expect((await app.iceServers()).relay).toBe(true); // stale but working
+    expect(calls).toBe(2);
   });
 });

@@ -1,11 +1,13 @@
+import { ACCOUNT_API_DEFAULT } from '../data/account';
 /**
  * ICE servers for WebRTC. Two players on different networks need STUN to find
  * their public addresses, and — behind strict / carrier-grade NAT (common on
  * mobile and many home ISPs) — a TURN relay, or the connection never opens.
  *
- * PeerJS's built-in TURN servers are not reliable, so the site serves its own
- * list from `/api/ice` (a Vercel function that mints short-lived TURN
- * credentials when a TURN provider is configured). If that endpoint is missing
+ * PeerJS's built-in TURN servers are not reliable, so the account server
+ * (the phone, server/app.mjs) serves the list from `/api/ice`, with
+ * short-lived Cloudflare TURN credentials; TURN over TLS on port 443 gets
+ * through office firewalls that block peer-to-peer traffic. If that endpoint is missing
  * or slow, public STUN servers are used: fine for most home networks, not for
  * all of them.
  */
@@ -15,7 +17,21 @@ export const FALLBACK_ICE: RTCIceServer[] = [
   { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
 ];
 
-const ICE_ENDPOINT = '/api/ice';
+/** Page query (absent outside a browser, e.g. unit tests). */
+const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+
+/** The account server (or `?api=`) mints TURN relay credentials (server/app.mjs, /api/ice). */
+const apiBase = (params.get('api') ?? ACCOUNT_API_DEFAULT).replace(/\/+$/, '');
+const ICE_ENDPOINT = apiBase ? `${apiBase}/api/ice` : '/api/ice';
+
+/**
+ * WebRTC options for new peers. `?relay=1` (checks) allows only TURN-relayed
+ * routes, which proves the relay works without needing a strict network.
+ */
+export async function peerConfig(): Promise<RTCConfiguration> {
+  const iceServers = await getIceServers();
+  return params.get('relay') === '1' ? { iceServers, iceTransportPolicy: 'relay' } : { iceServers };
+}
 const ICE_FETCH_TIMEOUT_MS = 4000;
 
 let cached: Promise<RTCIceServer[]> | null = null;

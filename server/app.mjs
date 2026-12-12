@@ -83,8 +83,17 @@ function checkPassword(pw, stored) {
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const int = (v) => (Number.isInteger(v) && v >= 0 && v <= STAT_MAX_PER_MATCH ? v : null);
 
+/** Public STUN servers, always part of the ICE list. */
+const STUN = { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] };
+/** TURN credentials last this long; the list is re-minted after ICE_CACHE_MS. */
+const TURN_TTL_S = 24 * 60 * 60;
+const ICE_CACHE_MS = 60 * 60 * 1000;
+
 /**
- * @param {{ dbPath?: string, now?: () => number, origins?: string[] }} opts
+ * @param {{ dbPath?: string, now?: () => number, origins?: string[],
+ *   turn?: { keyId: string, token: string }, fetchFn?: typeof fetch }} opts
+ *   turn: a Cloudflare Realtime TURN key; /api/ice then hands out relay
+ *   credentials (one shared, short-lived set, re-minted every hour).
  */
 export function createApp(opts = {}) {
   const now = opts.now ?? Date.now;
@@ -93,6 +102,30 @@ export function createApp(opts = {}) {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
   const hits = new Map(); // `${kind}:${ip}` -> timestamps
+  const fetchFn = opts.fetchFn ?? fetch;
+  let iceCache = null; // { at, list }
+
+  /** STUN plus (when a TURN key is set) Cloudflare TURN credentials. */
+  async function iceServers() {
+    if (!opts.turn) return { iceServers: [STUN], relay: false };
+    if (iceCache && now() - iceCache.at < ICE_CACHE_MS) return iceCache.body;
+    try {
+      const r = await fetchFn(`https://rtc.live.cloudflare.com/v1/turn/keys/${opts.turn.keyId}/credentials/generate-ice-servers`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${opts.turn.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ttl: TURN_TTL_S }),
+      });
+      if (!r.ok) throw new Error(`cloudflare ${r.status}`);
+      const j = await r.json();
+      const turn = Array.isArray(j.iceServers) ? j.iceServers : [j.iceServers];
+      const body = { iceServers: [STUN, ...turn], relay: true };
+      iceCache = { at: now(), body };
+      return body;
+    } catch (e) {
+      console.error('TURN credentials failed:', e.message);
+      return iceCache?.body ?? { iceServers: [STUN], relay: false };
+    }
+  }
 
   const q = {
     userByLc: db.prepare('SELECT * FROM users WHERE uname_lc = ?'),
@@ -308,10 +341,14 @@ export function createApp(opts = {}) {
       }
       // Behind Cloudflare Tunnel the client's address is in CF-Connecting-IP.
       const ip = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? 'unknown');
+      if (req.method === 'GET' && (req.url ?? '').split('?')[0] === '/api/ice') {
+        iceServers().then((out) => res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(out)));
+        return;
+      }
       const [status, out] = call(req.method ?? 'GET', req.url ?? '/', { body, headers: req.headers, ip });
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(out));
     });
   }
 
-  return { handle, call, db };
+  return { handle, call, db, iceServers };
 }

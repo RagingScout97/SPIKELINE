@@ -16,7 +16,7 @@
  */
 import Peer, { type DataConnection, type PeerError } from 'peerjs';
 import type { NetLink } from './NetLink';
-import { getIceServers } from './ice';
+import { peerConfig } from './ice';
 
 const PREFIX = 'spikeline-duel-v1-';
 const SLOT_COUNT = 24;
@@ -73,9 +73,9 @@ export interface Matchmaking {
 }
 
 async function makePeer(id?: string): Promise<Peer> {
-  const iceServers = await getIceServers();
+  const config = await peerConfig();
   return new Promise((resolve, reject) => {
-    const opts = { debug: 0, config: { iceServers } };
+    const opts = { debug: 0, config };
     const peer = id ? new Peer(id, opts) : new Peer(opts);
     const onErr = (e: PeerError<string>) => { peer.destroy(); reject(e); };
     peer.once('open', () => { peer.off('error', onErr); resolve(peer); });
