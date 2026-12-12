@@ -285,6 +285,8 @@ export const BOT_TACTICS = {
   planWeights: { default: 0.4, rush: 0.25, split: 0.35 },
   /** Split: bots sent through the connector (at least 2 stay on the main lane). */
   splitFlankers: 2,
+  /** Default plan: chance one bot flanks through the connector too (routes vary round to round). */
+  defaultFlankChance: 0.5,
   /** Default: extra wait (s) after the group is staged, rolled in [min, max]. */
   defaultDelayMin: 4,
   defaultDelayMax: 14,
@@ -326,6 +328,10 @@ export const BOT_TACTICS = {
   saveTravelFactor: 1.4,
   /** Saving bots hide at least this far beyond the blast radius. */
   saveMargin: 6,
+  /** Outnumbered defenders still retake (hunt) with this chance, rolled once per plant. */
+  outnumberedRetakeChance: 0.5,
+  /** Post-plant attackers leave the blast this many seconds before they would need to. */
+  fleeBlastLead: 2.5,
   /** Retake: group up this far (path distance) short of the spike... */
   retakeStageDistance: 16,
   /** ...and go in when everyone is there, the spike timer drops below this... */

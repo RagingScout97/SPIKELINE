@@ -146,6 +146,10 @@ export class BotDirector implements BotPlanner {
   private stagedAt = -1;
   private executeAt = -1;
   private plantedHandled = false;
+  /** Rolled once per plant: outnumbered defenders retake anyway. */
+  private braveRetake = false;
+  /** Post-plant attackers who already ran from the blast. */
+  private fled = false;
   private readonly heat: Record<SiteId, number> = { A: 0, B: 0 };
   private readonly lastReport = new Map<number, number>();
   private lastSighting: { pos: V3; time: number } = { pos: { x: 0, y: 0, z: 0 }, time: -99 };
@@ -175,7 +179,7 @@ export class BotDirector implements BotPlanner {
   /** Call when a round starts (after spawning and `spike.reset`). Picks site / plan / roles. */
   onRoundStart(round: number): void {
     this.time = 0; this.liveTime = 0; this.replanLeft = 0;
-    this.stagedAt = -1; this.executeAt = -1; this.plantedHandled = false; this.retakeStageAt = -1;
+    this.stagedAt = -1; this.executeAt = -1; this.plantedHandled = false; this.retakeStageAt = -1; this.fled = false;
     this.heat.A = 0; this.heat.B = 0; this.lastReport.clear();
     this.lastSighting.time = -99; this.lastIntel.time = -99;
     this.plans.clear(); this.roles.clear(); this.stagePos.clear(); this.spots.clear(); this.homeSpots.clear();
@@ -217,13 +221,21 @@ export class BotDirector implements BotPlanner {
   private assignAttackRoles(bots: Combatant[]): void {
     const site = this.site(this.targetSite ?? 'A');
     const hasFlank = site.lanes.some((l) => l.kind === 'flank');
-    const lurkSite = this.sites.find((s) => s.id !== site.id && s.lanes.some((l) => l.kind === 'main'));
+    const others = this.sites.filter((s) => s.id !== site.id && s.lanes.some((l) => l.kind === 'main'));
+    const lurkSite = others.length ? others[Math.floor(this.ctx.rng() * others.length) % others.length] : undefined;
     let flankers = 0, lurkers = 0;
     if (this.strategy === 'split' && hasFlank) flankers = Math.max(0, Math.min(T.splitFlankers, bots.length - 2));
     if (this.strategy === 'default' && lurkSite && bots.length >= 3) lurkers = 1;
+    if (this.strategy === 'split' && flankers > 1) flankers = 1 + Math.floor(this.ctx.rng() * flankers);
+    if (this.strategy === 'default' && hasFlank && bots.length >= 4 && this.ctx.rng() < T.defaultFlankChance) flankers = 1;
     const carrierId = this.ctx.spike.carrierId;
-    // Carrier first; the rest by id so roles are deterministic per seed.
+    // Carrier first; the rest shuffled (seeded) so the same bot does not take the same route every round.
     const ordered = [...bots].sort((a, b) => (a.id === carrierId ? -1 : b.id === carrierId ? 1 : a.id - b.id));
+    const lo = ordered[0]?.id === carrierId ? 1 : 0;
+    for (let i = ordered.length - 1; i > lo; i--) {
+      const j = lo + Math.floor(this.ctx.rng() * (i - lo + 1));
+      [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+    }
     let mainSlot = 0, flankSlot = 0;
     for (let i = 0; i < ordered.length; i++) {
       const c = ordered[i];
@@ -412,12 +424,13 @@ export class BotDirector implements BotPlanner {
     if (spike.phase === 'planted' || spike.phase === 'detonated' || spike.phase === 'defused') {
       this.stage = 'postPlant';
       if (!this.plantedHandled) { this.plantedHandled = true; this.spots.clear(); }
+      if (spike.phase === 'planted' && !this.fled && this.mustFlee(bots)) { this.fled = true; this.spots.clear(); }
       const taken = new Set<number>();
       for (const s of this.spots.values()) taken.add(s.node);
       for (const c of bots) {
         let spot = this.spots.get(c.id);
         if (!spot) {
-          spot = this.pickPostPlant(c, taken) ?? undefined;
+          spot = (this.fled ? this.pickSaveSpot(c, taken) : this.pickPostPlant(c, taken)) ?? undefined;
           if (spot) { this.spots.set(c.id, spot); taken.add(spot.node); }
         }
         if (spot) this.holdAt(c, spot, false);
@@ -502,6 +515,7 @@ export class BotDirector implements BotPlanner {
       const site = this.siteNear(spike.pos, 60) ?? this.sites[0];
       if (!this.plantedHandled) {
         this.plantedHandled = true; this.spots.clear(); this.stagePos.clear(); this.retakeGo = false;
+        this.braveRetake = this.ctx.rng() < T.outnumberedRetakeChance;
         this.retakeStageAt = this.time;
         // Retake stage: on each bot's own route, retakeStageDistance short of the spike.
         const goal = this.nav.nearestNode(spike.pos);
@@ -611,11 +625,20 @@ export class BotDirector implements BotPlanner {
   /** Save when badly outnumbered, or when nobody can reach the spike and defuse in time. */
   private shouldSave(bots: Combatant[], team: TeamState): boolean {
     const spike = this.ctx.spike;
-    if (team.alliesAlive <= T.saveMaxAllies && team.enemiesAlive - team.alliesAlive >= T.saveOutnumberedBy) return true;
+    if (!this.braveRetake && team.alliesAlive <= T.saveMaxAllies && team.enemiesAlive - team.alliesAlive >= T.saveOutnumberedBy) return true;
     let bd = Infinity;
     for (const c of bots) bd = Math.min(bd, hdist(c.pos, spike.pos));
     const need = (bd / MOVEMENT.runSpeed) * T.saveTravelFactor + defuseTimeLeft(spike.defuseProgress);
     return need > spike.timer;
+  }
+
+  /** Post-plant: true once the spike is close enough to blowing that someone must start running out of the blast. */
+  private mustFlee(bots: Combatant[]): boolean {
+    const spike = this.ctx.spike;
+    const safe = RULES.spikeBlastRadius + T.saveMargin;
+    let need = 0;
+    for (const c of bots) need = Math.max(need, Math.max(0, safe - hdist(c.pos, spike.pos)) / MOVEMENT.runSpeed * T.saveTravelFactor);
+    return spike.timer <= need + T.fleeBlastLead;
   }
 
   /** Nearest node safely outside the blast radius (cover preferred), watching back toward the spike. */

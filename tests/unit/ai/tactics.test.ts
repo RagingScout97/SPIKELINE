@@ -94,7 +94,11 @@ describe('Bot tactics (Foundry)', () => {
       const roles = sim.all.filter((c) => c.team === 'attackers').map((c) => d.roleOf(c.id)!);
       if (d.strategy === 'rush') expect(roles.every((r) => r.kind === 'entry' && r.site === d.targetSite)).toBe(true);
       if (d.strategy === 'default') expect(roles.filter((r) => r.kind === 'lurk' && r.site !== d.targetSite).length).toBe(1);
-      if (d.strategy === 'split') expect(roles.filter((r) => r.kind === 'flank').length).toBe(BOT_TACTICS.splitFlankers);
+      if (d.strategy === 'split') {
+        const n = roles.filter((r) => r.kind === 'flank').length;
+        expect(n).toBeGreaterThanOrEqual(1);
+        expect(n).toBeLessThanOrEqual(BOT_TACTICS.splitFlankers);
+      }
       // The carrier always goes with the entry group.
       expect(d.roleOf(sim.spike.carrierId)?.kind).toBe('entry');
       sim.dispose();
@@ -164,32 +168,68 @@ describe('Spike and team state', () => {
     }
   });
 
-  it('outnumbered defenders save (leave the blast) instead of retaking; even numbers retake', () => {
-    const run = (defAlive: number) => {
-      const sim = createSim(5);
-      // Plant on site A by hand, then kill defenders down to `defAlive`.
-      const atk = sim.all[0];
-      const plantNode = sim.nav.nodesWithTag('siteA')[0];
-      const p = sim.nav.nodePos(plantNode);
-      atk.placeAt(p.x, p.y, p.z, 0);
-      atk.mover.body.grounded = true;
-      atk.interact = true;
-      for (let t = 0; t < RULES.plantTime + 0.5 && sim.spike.phase !== 'planted'; t += DT) sim.spike.update(DT, sim.all, true);
-      atk.interact = false;
-      expect(sim.spike.phase).toBe('planted');
-      sim.all.filter((c) => c.team === 'defenders').slice(defAlive).forEach((c) => c.health.damage(1000, 1));
+  function plantedSim(seed: number, defAlive: number) {
+    const sim = createSim(seed);
+    const atk = sim.all[0];
+    const p = sim.nav.nodePos(sim.nav.nodesWithTag('siteA')[0]);
+    atk.placeAt(p.x, p.y, p.z, 0);
+    atk.mover.body.grounded = true;
+    atk.interact = true;
+    for (let t = 0; t < RULES.plantTime + 0.5 && sim.spike.phase !== 'planted'; t += DT) sim.spike.update(DT, sim.all, true);
+    atk.interact = false;
+    expect(sim.spike.phase).toBe('planted');
+    sim.all.filter((c) => c.team === 'defenders').slice(defAlive).forEach((c) => c.health.damage(1000, 1));
+    return sim;
+  }
+  const blastDist = (q: { x: number; y: number; z: number }, s: { x: number; y: number; z: number }) => Math.hypot(q.x - s.x, q.y - s.y, q.z - s.z);
+
+  it('outnumbered defenders sometimes save (out of the blast) and sometimes retake; even numbers retake', () => {
+    const stages = new Set<string>();
+    for (let seed = 1; seed <= 10; seed++) {
+      const sim = plantedSim(seed, 1);
       sim.active.attackers = false;
       for (let t = 0; t < 1; t += DT) sim.step();
       const d = sim.dirs.defenders as BotDirector;
-      const plans = sim.all.filter((c) => c.team === 'defenders' && c.alive).map((c) => d.planFor(c));
-      const res = { stage: d.stage, plans: plans.map((q: BotPlan) => ({ ...q.pos })), spike: { ...sim.spike.pos } };
+      stages.add(d.stage);
+      if (d.stage === 'save') {
+        for (const c of sim.all.filter((c) => c.team === 'defenders' && c.alive)) expect(blastDist(d.planFor(c).pos, sim.spike.pos)).toBeGreaterThan(RULES.spikeBlastRadius);
+      }
       sim.dispose();
-      return res;
-    };
-    const save = run(1);
-    expect(save.stage).toBe('save');
-    for (const q of save.plans) expect(Math.hypot(q.x - save.spike.x, q.y - save.spike.y, q.z - save.spike.z)).toBeGreaterThan(RULES.spikeBlastRadius);
-    expect(run(5).stage).toBe('retake');
+    }
+    expect(stages).toEqual(new Set(['save', 'retake']));
+    const even = plantedSim(5, 5);
+    even.active.attackers = false;
+    for (let t = 0; t < 1; t += DT) even.step();
+    expect((even.dirs.defenders as BotDirector).stage).toBe('retake');
+    even.dispose();
+  });
+
+  it('post-plant attackers run out of the blast before the spike goes off', () => {
+    const sim = plantedSim(5, 5);
+    sim.active.defenders = false;
+    for (let t = 0; t < 0.5; t += DT) sim.step();
+    const d = sim.dirs.attackers as BotDirector;
+    const atk = sim.all.filter((c) => c.team === 'attackers' && c.alive);
+    expect(atk.some((c) => blastDist(d.planFor(c).pos, sim.spike.pos) < RULES.spikeBlastRadius)).toBe(true);
+    sim.spike.timer = 4;
+    for (let t = 0; t < 0.5; t += DT) sim.step();
+    for (const c of atk) expect(blastDist(d.planFor(c).pos, sim.spike.pos)).toBeGreaterThan(RULES.spikeBlastRadius);
+    sim.dispose();
+  });
+
+  it('attack routes vary: the same bot does not take the same role and lane every round', () => {
+    const seen = new Map<number, Set<string>>();
+    for (let seed = 1; seed <= 16; seed++) {
+      const sim = createSim(seed);
+      const d = sim.dirs.attackers;
+      for (const c of sim.all.filter((c) => c.team === 'attackers' && c.id !== sim.spike.carrierId)) {
+        const r = d.roleOf(c.id)!;
+        if (!seen.has(c.id)) seen.set(c.id, new Set());
+        seen.get(c.id)!.add(`${r.kind}:${r.site}:${r.lane}`);
+      }
+      sim.dispose();
+    }
+    for (const routes of seen.values()) expect(routes.size).toBeGreaterThanOrEqual(3);
   });
 });
 
