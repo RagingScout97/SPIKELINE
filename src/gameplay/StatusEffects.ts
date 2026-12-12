@@ -15,10 +15,13 @@
  * | move       | velocity override (dash, pull, knockback)      | seconds left of `moveVel`                |
  */
 import type { V3 } from '../utils/math';
+import { ABILITY_TUNING } from '../data/abilities';
 
 export class StatusEffects {
   blind = 0;
   blindPeak = 0;
+  /** Seconds since the current blind began (drives the whiteout fade-in; a re-flash keeps it). */
+  blindAge = 0;
   nearsight = 0;
   slow = 0;
   slowAmount = 0;
@@ -37,7 +40,9 @@ export class StatusEffects {
 
   /** Applies blindness for `seconds` (keeps the longer of current/new). */
   applyBlind(seconds: number): void {
-    if (seconds > this.blind) { this.blind = seconds; this.blindPeak = seconds; }
+    if (seconds <= this.blind) return;
+    if (this.blind <= 0) this.blindAge = 0;
+    this.blind = seconds; this.blindPeak = seconds;
   }
   applySlow(seconds: number, amount: number): void {
     const active = this.slow > 0;
@@ -71,13 +76,23 @@ export class StatusEffects {
     if (this.blind > 0) return 0;
     return this.nearsight > 0 ? Math.min(normal, nearsightRange) : normal;
   }
-  /** 0..1 strength of the blind whiteout (fades out over the last 40 %). */
+  /**
+   * 0..1 strength of the blind whiteout: ramps up over `blindFadeIn` seconds
+   * (fast, but you see it coming) and eases out over the last `blindFadeOut`
+   * share of the duration. Display only: bots are blind for the full time.
+   */
   blindAlpha(): number {
     if (this.blind <= 0 || this.blindPeak <= 0) return 0;
-    return Math.min(1, this.blind / (this.blindPeak * 0.4));
+    const T = ABILITY_TUNING;
+    const inK = Math.min(1, this.blindAge / T.blindFadeIn);
+    const outK = Math.min(1, this.blind / (this.blindPeak * T.blindFadeOut));
+    const easeIn = inK * (2 - inK); // ease-out quad: quick start, soft landing
+    const easeOut = outK * outK * (3 - 2 * outK); // smoothstep tail
+    return Math.min(easeIn, easeOut);
   }
 
   update(dt: number): void {
+    if (this.blind > 0) this.blindAge += dt;
     this.blind = Math.max(0, this.blind - dt);
     this.nearsight = Math.max(0, this.nearsight - dt);
     this.slow = Math.max(0, this.slow - dt); if (this.slow === 0) this.slowAmount = 0;
@@ -91,7 +106,7 @@ export class StatusEffects {
 
   /** Clears everything (round reset / death). */
   clear(): void {
-    this.blind = this.blindPeak = this.nearsight = this.slow = this.slowAmount = this.haste = this.hasteAmount = 0;
+    this.blind = this.blindPeak = this.blindAge = this.nearsight = this.slow = this.slowAmount = this.haste = this.hasteAmount = 0;
     this.concuss = this.reveal = this.dmgReduce = this.dmgReduceAmount = this.fireRate = this.fireRateAmount = this.move = 0;
     this.moveVyPending = false;
   }

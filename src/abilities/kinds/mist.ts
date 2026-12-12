@@ -16,7 +16,7 @@ registerKind('smokeOrb', {
     sys.throwFrom(user, def, 'smokeOrb', p.speed, p.lob, {
       radius: 0.15, life: p.maxFlight + p.duration + p.grow, state: 'fly',
       data: { maxFlight: p.maxFlight, radius: p.radius, duration: p.duration, grow: p.grow },
-      shape: { type: 'sphere', color: def.color, opacity: 1, size: { x: 0.3, y: 0.3, z: 0.3 } },
+      shape: { type: 'sphere', color: def.color, opacity: 1, size: { x: 0.3, y: 0.3, z: 0.3 }, trail: 'smoke' },
     });
     return true;
   },
@@ -29,7 +29,9 @@ registerKind('smokeOrb', {
         e.state = 'smoke';
         e.data.t0 = e.age;
         e.vel.x = e.vel.y = e.vel.z = 0;
-        e.pos.y = Math.max(e.pos.y, sys.groundY(e.pos) + p.radius * 0.55);
+        const ground = sys.groundY(e.pos);
+        e.pos.y = Math.max(e.pos.y, ground + p.radius * 0.55);
+        e.shape = { type: 'sphere', color: '#9aa6b6', opacity: 0, size: { x: 0, y: 0, z: 0 }, fx: 'smoke', ground };
         e.life = e.age + p.duration;
         e.blocksSight = false;
         sys.emit(e.ownerId, e.abilityId, 'activate', e.pos);
@@ -41,7 +43,9 @@ registerKind('smokeOrb', {
     e.radius = p.radius * (0.15 + 0.85 * k);
     e.blocksSight = e.radius > 1.2 && e.life - e.age > 0.3;
     const fade = Math.min(1, (e.life - e.age) / 0.6);
-    e.shape = { type: 'sphere', color: '#9aa6b6', opacity: 0.97 * fade, size: { x: e.radius * 2, y: e.radius * 2, z: e.radius * 2 } };
+    const s = e.shape!; // created at bloom; mutated here (no per-frame allocation)
+    s.opacity = 0.97 * fade;
+    s.size.x = s.size.y = s.size.z = e.radius * 2;
   },
   botUse(sys, bot, def, s) {
     if (!s.live) return false;
@@ -80,7 +84,7 @@ registerKind('smokeWall', {
       sys.spawn(user, 'smokeWall', def.id, pos, {
         radius: 0.1, life: delay + p.grow + p.duration, state: 'puff',
         data: { radius: p.radius, delay, grow: p.grow },
-        shape: { type: 'sphere', color: '#9aa6b6', opacity: 0, size: { x: 0.2, y: 0.2, z: 0.2 } },
+        shape: { type: 'sphere', color: '#9aa6b6', opacity: 0, size: { x: 0.2, y: 0.2, z: 0.2 }, fx: 'smoke', ground: pos.y - p.radius * 0.55 },
       });
     }
     sys.emit(user.id, def.id, 'activate', user.pos);
@@ -119,7 +123,7 @@ registerKind('blackout', {
     sys.spawn(user, 'blackout', def.id, user.pos, {
       radius: 1, life: p.delay + 0.8, state: 'charge',
       data: { delay: p.delay, nearsight: p.nearsight },
-      shape: { type: 'sphere', color: def.color, opacity: 0.6, size: { x: 1, y: 1, z: 1 }, glow: true, pulse: 2 },
+      shape: { type: 'sphere', color: def.color, opacity: 0.6, size: { x: 1, y: 1, z: 1 }, glow: true, pulse: 2, fx: 'darkwave' },
     });
     sys.emit(user.id, def.id, 'activate', user.pos);
     return true;
