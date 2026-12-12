@@ -13,7 +13,7 @@
  *   s.setTeam('defenders'); s.setReady(true); s.start() /* host *\/; s.leave();
  *
  * Lobby wire protocol (JSON, `t` = type):
- *   client → host: hello {v,name,agent,team} · team {team} · ready {r} · bye
+ *   client → host: hello {v,name,agent,skin,team} · team {team} · ready {r} · bye
  *   host → client: welcome {pid,code} · reject {why} · lobby {players,mode,map,left}
  *                  start {mode,map,seed,roster} · bye
  * After 'start' the same connections carry the in-game protocol (sync.ts).
@@ -61,6 +61,8 @@ export interface StartInfo {
 export interface SessionOptions {
   name: string;
   agent: string;
+  /** Agent skin id, shown to the other players. */
+  skin?: string;
   team?: TeamChoice;
   backend: NetBackend;
 }
@@ -262,7 +264,7 @@ export class NetSession {
   private status(text: string): void { this.emit('status', text); }
 
   private hello(): object {
-    return { t: 'hello', v: NET_VERSION, name: this.opts.name, agent: this.opts.agent, team: this.myTeam, mode: this.mode, map: this.mapId };
+    return { t: 'hello', v: NET_VERSION, name: this.opts.name, agent: this.opts.agent, skin: this.opts.skin ?? '', team: this.myTeam, mode: this.mode, map: this.mapId };
   }
 
   private fail(text: string): void {
@@ -301,7 +303,7 @@ export class NetSession {
     this.isHost = true;
     this.localPid = 0;
     this.listener = listener;
-    this.players = [{ pid: 0, name: rosterName(this.opts.name, []), agent: this.opts.agent, team: this.myTeam, side: 'attackers', ready: true, host: true }];
+    this.players = [{ pid: 0, name: rosterName(this.opts.name, []), agent: this.opts.agent, skin: this.opts.skin ?? '', team: this.myTeam, side: 'attackers', ready: true, host: true }];
     listener.onConnection = (c) => this.onVisitor(c);
     this.publish();
   }
@@ -321,7 +323,7 @@ export class NetSession {
         pid = this.nextPid++;
         this.conns.set(pid, c);
         const team = (['attackers', 'defenders', 'auto'] as const).includes(m.team as TeamChoice) ? m.team as TeamChoice : 'auto';
-        this.players.push({ pid, name: rosterName(String(m.name ?? ''), this.players.map(p => p.name)), agent: agentById(String(m.agent)) ? String(m.agent) : AGENTS[0].id, team, side: 'attackers', ready: false, host: false });
+        this.players.push({ pid, name: rosterName(String(m.name ?? ''), this.players.map(p => p.name)), agent: agentById(String(m.agent)) ? String(m.agent) : AGENTS[0].id, skin: String(m.skin ?? '').slice(0, 40), team, side: 'attackers', ready: false, host: false });
         c.send({ t: 'welcome', pid, code: this.code });
         this.publish();
         if (this.quick && !hasRoom(this.players, this.mode)) this.start();

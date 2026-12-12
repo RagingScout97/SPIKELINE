@@ -182,3 +182,16 @@ describe('NetSession', () => {
     c.leave();
   });
 });
+
+describe('roster skins', () => {
+  it('humans keep the skin they picked; bots get none (they roll their own)', () => {
+    const players: LobbyPlayer[] = [
+      { pid: 0, name: 'Host', agent: 'phantom', skin: 'phantom.nightshade', team: 'attackers', side: 'attackers', ready: true, host: true },
+      { pid: 1, name: 'Guest 1', agent: 'echo', team: 'defenders', side: 'defenders', ready: true, host: false },
+    ];
+    const roster = buildRoster(players, 'tdm', ['vortex', 'rift', 'mist', 'aegis'], () => 0.5);
+    expect(roster.find(r => r.pid === 0)?.skin).toBe('phantom.nightshade');
+    expect(roster.find(r => r.pid === 1)?.skin).toBe('');
+    expect(roster.filter(r => r.pid < 0).every(r => !r.skin)).toBe(true);
+  });
+});

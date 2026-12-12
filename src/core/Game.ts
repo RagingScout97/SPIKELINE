@@ -1443,7 +1443,7 @@ export class Game {
       return;
     }
     const backend: NetBackend = params.get('net') === 'loopback' ? new RelayBackend() : new PeerBackend();
-    const opts = { name: cleanName(name), agent: this.agentId, team: cfg.online?.team ?? 'auto', backend };
+    const opts = { name: cleanName(name), agent: this.agentId, skin: this.skins.get(this.agentId, this.progress.level), team: cfg.online?.team ?? 'auto', backend };
     const s = role === 'join' ? NetSession.join(cfg.online?.code ?? '', opts) : role === 'quick' ? NetSession.quickMatch(cfg, opts) : NetSession.host(cfg, opts);
     this.session = s;
     // The menu's lobby screens (ui/LobbyView.ts) show the room / search.
@@ -1532,6 +1532,8 @@ export class Game {
       this.hud.announce(info.mode === 'tdm' ? 'TEAM DEATHMATCH' : 'FREE FOR ALL',
         `Online · ${info.mode === 'tdm' ? `first team to ${r.killLimit} kills` : `first to ${r.killLimit} kills`} · ${this.keyName('buy')}: change weapon`, '#ffd166', 3);
     }
+    // Other humans wear the skin they picked (CharacterView keeps it only if it fits their agent).
+    info.roster.forEach((r, i) => { if (r.pid >= 0 && players[i] && players[i] !== local && r.skin) players[i].skinId = r.skin; });
     const deps = { link: info.link, bus: this.bus, world: this.world, shooting: this.shooting, abilities, combatants: () => players, local, mode };
     this.netLink = info.link;
     if (info.isHost) {
