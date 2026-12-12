@@ -1,3 +1,5 @@
+import { WEAPONS } from '../../../src/data/weapons';
+import { Synth } from '../../../src/audio/Synth';
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../../../src/core/EventBus';
 import type { GameEvents } from '../../../src/core/events';
@@ -85,6 +87,15 @@ describe('audio: events → sounds', () => {
     expect(played[0].id).toBe('shot_sniper');
     expect(played[0].o.pan).toBe(0);
     expect(played[0].o.gain).toBeCloseTo(AUDIO.ranges.shot.gain);
+  });
+  it('every gun has its own shot sound, and the sniper rings out longest', () => {
+    const { bus, played } = rig();
+    const guns = Object.values(WEAPONS).filter((w) => w.category !== 'knife' && w.category !== 'spike');
+    for (const w of guns) bus.emit('shot', shot(ME, w.id, { x: 0, y: 0, z: 0 }));
+    const ids = played.map((p) => p.id);
+    expect(new Set(ids).size).toBe(guns.length);
+    const sniper = Synth.lengthOf('shot_sniper');
+    for (const id of ids) if (id !== 'shot_sniper') expect(Synth.lengthOf(id)).toBeLessThan(sniper);
   });
   it("a bot's shot to the right is panned right and quieter; very far shots are dropped", () => {
     const { bus, played } = rig();

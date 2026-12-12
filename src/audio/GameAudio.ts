@@ -13,6 +13,7 @@ import { place, pitchOf, spikeBeepInterval, type Listener } from './spatial';
 /** Every sound the synth knows how to make. */
 export type SoundId =
   | 'shot_rifle' | 'shot_smg' | 'shot_sniper' | 'shot_shotgun' | 'shot_pistol' | 'knife'
+  | 'shot_burst' | 'shot_marksman' | 'shot_revolver' | 'shot_lmg' | 'shot_autoshotgun' | 'shot_machinepistol'
   | 'footstep' | 'jump' | 'land' | 'mag_out' | 'mag_in' | 'rack' | 'equip'
   | 'hitmarker' | 'headshot' | 'hurt' | 'kill' | 'impact' | 'armor_break'
   | 'beep' | 'plant_tick' | 'planted' | 'defused' | 'explode'
@@ -39,6 +40,9 @@ export interface PlayOpts {
 
 /** Separate volume groups. */
 export type SoundBus = 'sfx' | 'steps' | 'ui';
+
+/** Guns with their own shot sound (others use their category's). */
+const WEAPON_SHOTS: ReadonlySet<SoundId> = new Set<SoundId>(['shot_burst', 'shot_marksman', 'shot_revolver', 'shot_lmg', 'shot_autoshotgun', 'shot_machinepistol']);
 
 /** Sounds that belong to the movement ("Footsteps") volume group. */
 const STEP_SOUNDS: ReadonlySet<SoundId> = new Set<SoundId>(['footstep', 'jump', 'land']);
@@ -87,7 +91,8 @@ export class GameAudio {
       const cat = WEAPONS[e.weaponId]?.category;
       if (!cat || cat === 'spike') return;
       const knife = cat === 'knife';
-      this.at(knife ? 'knife' : (`shot_${cat}` as SoundId), e.origin, knife ? AUDIO.ranges.knife : AUDIO.ranges.shot, e.shooterId, 0.06);
+      const own = `shot_${e.weaponId}` as SoundId;
+      this.at(knife ? 'knife' : WEAPON_SHOTS.has(own) ? own : (`shot_${cat}` as SoundId), e.origin, knife ? AUDIO.ranges.knife : AUDIO.ranges.shot, e.shooterId, 0.06);
     });
     on('footstep', (e) => {
       const mine = e.id === this.me();

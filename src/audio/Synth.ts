@@ -28,16 +28,32 @@ function gun(band: number, len: number, boom: number, thump: number, crack: numb
   ];
 }
 
+/** Delayed, darker, quieter copies of a shot: a cheap outdoor echo tail. */
+function echoes(gap: number, count: number, peak: number, f: number): Layer[] {
+  const out: Layer[] = [];
+  for (let i = 1; i <= count; i++) out.push(n('lowpass', f / i, 0.22 + 0.08 * i, peak / (i * 1.6), { at: gap * i + 0.02 * i * i }));
+  return out;
+}
+
 /** The sound recipes. Frequencies are scaled by the play rate. */
 const RECIPES: Record<SoundId, Layer[]> = {
   shot_rifle: gun(1200, 0.17, 420, 140, 0.5, 1),
   shot_smg: gun(1800, 0.1, 650, 180, 0.4, 0.75),
   shot_pistol: gun(1500, 0.13, 520, 200, 0.45, 0.8),
-  shot_sniper: [...gun(850, 0.45, 260, 110, 0.7, 1.15),
-    n('highpass', 2600, 0.03, 0.25, { at: 0.55 }), n('bandpass', 1400, 0.05, 0.3, { at: 0.72 })],
+  // Sniper: a sharp supersonic crack, a deep long boom, then a rolling echo off distant walls, then the bolt.
+  shot_sniper: [...gun(780, 0.5, 220, 90, 1.0, 1.25),
+    n('highpass', 4200, 0.025, 0.7), t('sine', 55, 0.9, 0.7, { f1: 28 }),
+    ...echoes(0.16, 4, 0.55, 600),
+    n('highpass', 2600, 0.03, 0.25, { at: 0.95 }), n('bandpass', 1400, 0.05, 0.3, { at: 1.1 })],
+  shot_burst: [...gun(1350, 0.12, 480, 160, 0.55, 0.9), ...echoes(0.12, 1, 0.15, 900)],
+  shot_marksman: [...gun(1000, 0.28, 330, 120, 0.8, 1.1), n('highpass', 3800, 0.02, 0.4), ...echoes(0.14, 2, 0.3, 700)],
+  shot_revolver: [...gun(900, 0.26, 360, 105, 0.75, 1.1), t('sine', 70, 0.4, 0.5, { f1: 35 }), ...echoes(0.15, 2, 0.28, 650)],
+  shot_lmg: [...gun(950, 0.16, 360, 115, 0.45, 1.05), n('lowpass', 260, 0.22, 0.45)],
+  shot_autoshotgun: [...gun(620, 0.24, 260, 105, 0.45, 1.05), n('bandpass', 2300, 0.05, 0.25, { at: 0.08, q: 2 })],
+  shot_machinepistol: gun(2100, 0.08, 760, 220, 0.35, 0.65),
   shot_shotgun: gun(700, 0.3, 300, 120, 0.5, 1.15),
   knife: [n('bandpass', 2800, 0.14, 0.4, { f1: 5200, q: 2, attack: 0.04 })],
-  footstep: [n('lowpass', 900, 0.07, 0.5), t('sine', 95, 0.05, 0.3, { f1: 60 })],
+  footstep: [n('lowpass', 750, 0.06, 0.4), t('sine', 90, 0.045, 0.2, { f1: 60 })],
   jump: [n('lowpass', 1300, 0.08, 0.25)],
   land: [n('lowpass', 500, 0.12, 0.6), t('sine', 80, 0.1, 0.5, { f1: 40 })],
   mag_out: [n('highpass', 2000, 0.025, 0.5), t('square', 900, 0.03, 0.06, { f1: 600 })],

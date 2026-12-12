@@ -12,7 +12,7 @@ export const AUDIO = {
   ranges: {
     shot: { ref: 6, max: 160, gain: 0.9 },
     knife: { ref: 3, max: 18, gain: 0.7 },
-    footstep: { ref: 2, max: 26, gain: 0.42 },
+    footstep: { ref: 2, max: 26, gain: 0.32 },
     move: { ref: 3, max: 22, gain: 0.7 },
     reload: { ref: 3, max: 16, gain: 0.6 },
     impact: { ref: 3, max: 25, gain: 0.5 },
@@ -43,9 +43,9 @@ export const AUDIO = {
   /** Curve of the beep speed-up (>1 = stays slow longer, then rushes). */
   beepCurve: 1.6,
   /** Own walking (shift / crouch) steps play at this fraction; others' quiet steps are silent. */
-  quietOwnStep: 0.1,
+  quietOwnStep: 0.06,
   /** Your own running steps play at this fraction (you hear your feet close up; they should not drown out others). */
-  ownStepScale: 0.45,
+  ownStepScale: 0.28,
   /** At most one bullet-impact sound per this many seconds. */
   impactMinGap: 0.035,
   /** Fraction of the reload time at which the magazine goes in / the weapon is racked. */
