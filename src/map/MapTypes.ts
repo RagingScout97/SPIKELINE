@@ -49,7 +49,8 @@ export interface MapRampDef {
 /** Kinds of dressing prop (see src/map/props.ts for their look, src/data/props.ts for collision). */
 export type PropKind =
   | 'tree' | 'pine' | 'bin' | 'dumpster' | 'barrel' | 'pallet' | 'lamp' | 'ac' | 'pipe' | 'cone'
-  | 'deco' | 'window' | 'building' | 'crateframe';
+  | 'deco' | 'window' | 'building' | 'crateframe'
+  | 'palm' | 'bollard' | 'stall' | 'container' | 'crane' | 'ship' | 'water';
 
 /**
  * A dressing prop. Position is the centre of its footprint at its base (y = bottom).
@@ -63,10 +64,10 @@ export interface MapPropDef {
   yaw?: number;
   /** Uniform size multiplier (trees, barrels, lamps). */
   scale?: number;
-  /** Box size [x, y, z] for sized kinds: deco, window, building, pipe (x = length), crateframe. */
+  /** Box size [x, y, z] for sized kinds: deco, window, building, pipe (x = length), crateframe, water. */
   size?: Vec3T;
   color?: string;
-  /** Surface material for deco / building. */
+  /** Surface material for deco / building / crateframe. */
   mat?: SurfaceMat;
   /** Pallet layers. */
   stack?: number;

@@ -21,25 +21,32 @@
  * Construction (same scheme as Foundry): walkable rectangles on a 1 m grid; every
  * other grid cell becomes solid building, greedy-merged into boxes per zone.
  */
-import { box, span, stairs, type MapBlockDef, type MapDef, type MapRampDef, type NavNodeDef } from '../MapTypes';
+import { box, span, stairs, type MapBlockDef, type MapDef, type MapPropDef, type MapRampDef, type NavNodeDef } from '../MapTypes';
+import type { SurfaceMat } from '../../data/surfaces';
+import { dressWalls, surroundings, type WallStyle } from './dressing';
 
 // ---------------------------------------------------------------- palette
 
 type Theme = 'atk' | 'def' | 'A' | 'B' | 'mid';
 
-interface ThemeStyle { wall: string; floor: string; trim: string; cover: string; coverAlt: string; height: number }
+interface ThemeStyle extends WallStyle {
+  wall: string; floor: string; trim: string; cover: string; coverAlt: string;
+  /** Photo materials: building walls and ground. */
+  wallMat: SurfaceMat; floorMat: SurfaceMat;
+}
 
+// Zone identities kept as paint / stone tone over photo textures.
 const STYLE: Record<Theme, ThemeStyle> = {
-  // Terracotta harbour quarter.
-  atk: { wall: '#c06a45', floor: '#e6bf9a', trim: '#8a432a', cover: '#7d5537', coverAlt: '#d08850', height: 6 },
-  // Slate-blue customs house.
-  def: { wall: '#56739a', floor: '#a9bdd1', trim: '#33496b', cover: '#4c5a70', coverAlt: '#7f9cc4', height: 6 },
-  // Container docks: steel walls, hazard-yellow trim, red / blue containers.
-  A:   { wall: '#8d96a3', floor: '#c8c3b4', trim: '#e3b23c', cover: '#b8432f', coverAlt: '#2f7f9e', height: 6.5 },
-  // Garden market: moss walls, sand floor, timber crates.
-  B:   { wall: '#6f9455', floor: '#d9cfa8', trim: '#46663a', cover: '#8c6239', coverAlt: '#c9a66b', height: 5.5 },
+  // Terracotta harbour quarter: painted render, warm paving.
+  atk: { wall: '#e8a07a', floor: '#e8c8aa', trim: '#8a432a', cover: '#c8a27a', coverAlt: '#c06a45', height: 6, wallMat: 'plaster', floorMat: 'paving', dress: '#d2bea8', frame: '#7a3a24' },
+  // Slate customs house: grey-blue brick.
+  def: { wall: '#aab6d0', floor: '#bccad8', trim: '#33496b', cover: '#c8a27a', coverAlt: '#56739a', height: 6, wallMat: 'brickwork', floorMat: 'slab', dress: '#a7adb8', frame: '#33496b' },
+  // Container docks: corrugated steel sheds, hazard-yellow trim, red / blue containers.
+  A:   { wall: '#a9b3bf', floor: '#d2cdbf', trim: '#e3b23c', cover: '#b8432f', coverAlt: '#2f7f9e', height: 6.5, wallMat: 'sheet', floorMat: 'asphalt', dress: '#7f878f', dressMat: 'sheet', frame: '#2f3a44', windowRate: 0.45 },
+  // Garden market: moss-green render, sandy paving, timber crates.
+  B:   { wall: '#a9cc90', floor: '#dfd2aa', trim: '#46663a', cover: '#c8a27a', coverAlt: '#6f9455', height: 5.5, wallMat: 'plaster', floorMat: 'paving', dress: '#cdc2a6', frame: '#46663a' },
   // Limestone canal plaza.
-  mid: { wall: '#b9a88a', floor: '#d8d0bf', trim: '#7c6a52', cover: '#6d7f8c', coverAlt: '#a08c6c', height: 5 },
+  mid: { wall: '#f2e4c6', floor: '#efe6d4', trim: '#7c6a52', cover: '#c8a27a', coverAlt: '#6d7f8c', height: 5, wallMat: 'cement', floorMat: 'paving', dress: '#d6c6a4', frame: '#7c6a52' },
 };
 
 /** Zone of a point; matches the floor partition below. */
@@ -130,7 +137,7 @@ const floorRects: [number, number, number, number, Theme][] = [
   [20, -56, 60, 56, 'A'], [18, -40, 20, 56, 'A'], [14, -40, 18, 37, 'A'],
   [-14, -40, 14, 37, 'mid'],
 ];
-for (const [x0, z0, x1, z1, t] of floorRects) blocks.push(span(x0, z0, x1, z1, -1, 1, STYLE[t].floor, 'floor'));
+for (const [x0, z0, x1, z1, t] of floorRects) blocks.push({ ...span(x0, z0, x1, z1, -1, 1, STYLE[t].floor, 'floor'), mat: STYLE[t].floorMat });
 
 // Buildings: greedy-merge solid cells of the same zone into boxes.
 {
@@ -150,7 +157,7 @@ for (const [x0, z0, x1, z1, t] of floorRects) blocks.push(span(x0, z0, x1, z1, -
         z1++;
       }
       for (let zz = z; zz < z1; zz++) for (let xx = x; xx < x1; xx++) used[cell(xx, zz)] = 1;
-      blocks.push(span(x, z, x1, z1, 0, STYLE[t].height, STYLE[t].wall, 'wall'));
+      blocks.push({ ...span(x, z, x1, z1, 0, STYLE[t].height, STYLE[t].wall, 'wall'), mat: STYLE[t].wallMat });
     }
   }
 }
@@ -158,12 +165,12 @@ for (const [x0, z0, x1, z1, t] of floorRects) blocks.push(span(x0, z0, x1, z1, -
 // Doorway lintels and window sills/headers.
 for (const o of openings) {
   const s = STYLE[themeAt((o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2)];
-  if (o.sill > 0) blocks.push(span(o.x0, o.z0, o.x1, o.z1, 0, o.sill, s.wall, 'wall'));
+  if (o.sill > 0) blocks.push({ ...span(o.x0, o.z0, o.x1, o.z1, 0, o.sill, s.wall, 'wall'), mat: s.wallMat });
   blocks.push(span(o.x0, o.z0, o.x1, o.z1, o.top, s.height - o.top, s.trim, 'trim'));
 }
 
 // Outer boundary walls (just outside the bounds).
-const BND = '#5a4a48';
+const BND = '#c4b4a4';
 blocks.push(
   span(MIN_X - 1, MIN_Z - 1, MAX_X + 1, MIN_Z, -1, 9, BND, 'boundary'),
   span(MIN_X - 1, MAX_Z, MAX_X + 1, MAX_Z + 1, -1, 9, BND, 'boundary'),
@@ -172,7 +179,7 @@ blocks.push(
 );
 
 // Roofs over the short B Link walk and A Short; the Warehouse is open-roofed with steel trusses.
-const ROOF = '#b3aa9c';
+const ROOF = '#a39a8c';
 blocks.push(
   span(-23, -1, -15, 6, 3.4, 0.5, ROOF, 'ceiling'),     // B Link
   span(30, 2, 34, 6, 3.4, 0.5, ROOF, 'ceiling'),        // A Short
@@ -189,34 +196,47 @@ blocks.push(
 // --- Elevation
 // Mid Terrace: 1.6 m platform in the plaza, stairs up from the south and the north.
 const TERRACE_Y = 1.6;
-blocks.push(span(-5, -12, 5, -4, 0, TERRACE_Y, STYLE.mid.coverAlt, 'floor'));
-blocks.push(...stairs(-3, -16, 3, -12, 0, TERRACE_Y, 6, 'z', 1, STYLE.mid.floor));
-blocks.push(...stairs(-3, -4, 3, 0, 0, TERRACE_Y, 6, 'z', -1, STYLE.mid.floor));
-blocks.push(span(-5, -12, -3, -11.6, TERRACE_Y, 0.9, STYLE.mid.trim, 'cover'));   // terrace balustrades
-blocks.push(span(3, -12, 5, -11.6, TERRACE_Y, 0.9, STYLE.mid.trim, 'cover'));
-blocks.push(span(-5, -4.4, -3, -4, TERRACE_Y, 0.9, STYLE.mid.trim, 'cover'));
-blocks.push(span(3, -4.4, 5, -4, TERRACE_Y, 0.9, STYLE.mid.trim, 'cover'));
+blocks.push({ ...span(-5, -12, 5, -4, 0, TERRACE_Y, '#e6dcc6', 'floor'), mat: 'cement' });
+blocks.push(...stairs(-3, -16, 3, -12, 0, TERRACE_Y, 6, 'z', 1, '#ede3cf').map(b => ({ ...b, mat: 'cement' as const })));
+blocks.push(...stairs(-3, -4, 3, 0, 0, TERRACE_Y, 6, 'z', -1, '#ede3cf').map(b => ({ ...b, mat: 'cement' as const })));
+blocks.push({ ...span(-5, -12, -3, -11.6, TERRACE_Y, 0.9, '#d8c8a8', 'cover'), mat: 'cement' });   // terrace balustrades
+blocks.push({ ...span(3, -12, 5, -11.6, TERRACE_Y, 0.9, '#d8c8a8', 'cover'), mat: 'cement' });
+blocks.push({ ...span(-5, -4.4, -3, -4, TERRACE_Y, 0.9, '#d8c8a8', 'cover'), mat: 'cement' });
+blocks.push({ ...span(3, -4.4, 5, -4, TERRACE_Y, 0.9, '#d8c8a8', 'cover'), mat: 'cement' });
 
 // B Tower: 2.2 m platform in the north-east corner of B Site, stairs from the south.
 const TOWER_Y = 2.2;
-blocks.push(span(-32, 8, -25, 16, 0, TOWER_Y, STYLE.B.coverAlt, 'floor'));
-blocks.push(...stairs(-32, 2, -28, 8, 0, TOWER_Y, 6, 'z', 1, STYLE.B.floor));
-blocks.push(span(-32, 10, -31.5, 16, TOWER_Y, 1.0, STYLE.B.trim, 'cover'));       // tower parapet (crouch-peek)
-blocks.push(span(-28, 8, -25, 8.4, TOWER_Y, 1.0, STYLE.B.trim, 'cover'));
+blocks.push({ ...span(-32, 8, -25, 16, 0, TOWER_Y, '#d8ccb0', 'floor'), mat: 'slab' });
+blocks.push(...stairs(-32, 2, -28, 8, 0, TOWER_Y, 6, 'z', 1, '#ded4bc').map(b => ({ ...b, mat: 'cement' as const })));
+blocks.push({ ...span(-32, 10, -31.5, 16, TOWER_Y, 1.0, '#9a7a52', 'cover'), mat: 'planks' });       // tower parapet (crouch-peek)
+blocks.push({ ...span(-28, 8, -25, 8.4, TOWER_Y, 1.0, '#9a7a52', 'cover'), mat: 'planks' });
 
 // A Gantry: 2.4 m deck along the east side of A Site, reached by a ramp from the gate.
 const GANTRY_Y = 2.4;
-blocks.push(span(50, 22, 58, 34, 0, GANTRY_Y, STYLE.A.coverAlt, 'floor'));
-blocks.push(span(50, 23, 50.5, 33, GANTRY_Y, 1.0, STYLE.A.trim, 'cover'));       // gantry railing
-blocks.push(span(54.5, 13, 55, 22, 0, 1.2, STYLE.A.trim, 'wall'));               // ramp side rail
+blocks.push({ ...span(50, 22, 58, 34, 0, GANTRY_Y, '#8fa0b0', 'floor'), mat: 'tread' });
+blocks.push({ ...span(50, 23, 50.5, 33, GANTRY_Y, 1.0, STYLE.A.trim, 'cover'), mat: 'sheet' });       // gantry railing
+blocks.push({ ...span(54.5, 13, 55, 22, 0, 1.2, STYLE.A.trim, 'wall'), mat: 'sheet' });               // ramp side rail
 const ramps: MapRampDef[] = [
-  { min: [55, 10], max: [58, 22], axis: 'z', y0: 0, y1: GANTRY_Y, baseY: 0, color: STYLE.A.floor },
+  { min: [55, 10], max: [58, 22], axis: 'z', y0: 0, y1: GANTRY_Y, baseY: 0, color: '#9aa6b2', mat: 'tread' },
 ];
 
 // --- Cover: crates (1 m crouch-peek, 1.6-2.2 m full), containers (2.6 m), pillars.
-const crate = (t: Theme, cx: number, cz: number, w: number, d: number, h: number, alt = false) =>
-  blocks.push(box(cx, cz, w, d, 0, h, alt ? STYLE[t].coverAlt : STYLE[t].cover, 'cover'));
-const pillar = (t: Theme, cx: number, cz: number) => blocks.push(box(cx, cz, 1, 1, 0, 4.5, STYLE[t].trim, 'wall'));
+const props: MapPropDef[] = [];
+/**
+ * Cover: a wooden crate (planks + frame); `alt` = a painted steel box; in the docks
+ * (A) a 2.6 m box is a shipping container with dark corner posts and rails.
+ */
+const crate = (t: Theme, cx: number, cz: number, w: number, d: number, h: number, alt = false) => {
+  const container = t === 'A' && h >= 2.5, steel = alt || t === 'A';
+  blocks.push({ ...box(cx, cz, w, d, 0, h, alt ? STYLE[t].coverAlt : STYLE[t].cover, 'cover'), mat: steel ? 'sheet' : 'planks' });
+  if (container) props.push({ kind: 'crateframe', pos: [cx, 0, cz], size: [w, h, d], mat: 'sheet', color: '#3a3d40' });
+  else if (!steel) props.push({ kind: 'crateframe', pos: [cx, 0, cz], size: [w, h, d], color: '#7a5a3a' });
+};
+const pillar = (t: Theme, cx: number, cz: number) => {
+  blocks.push({ ...box(cx, cz, 1, 1, 0, 4.5, STYLE[t].dress, 'wall'), mat: t === 'A' ? 'sheet' : 'cement' });
+  props.push({ kind: 'deco', pos: [cx, 0, cz], size: [1.16, 0.5, 1.16], mat: 'cement', color: '#8a8278' });
+  props.push({ kind: 'deco', pos: [cx, 4.2, cz], size: [1.2, 0.3, 1.2], mat: 'cement', color: STYLE[t].dress });
+};
 
 // Attacker spawn / lobbies
 crate('atk', -10, -52, 2, 2, 1.2); crate('atk', 10, -52, 2, 2, 1.2, true);
@@ -259,6 +279,70 @@ crate('A', 30, 31, 3, 2, 2.6);                  // container in the back corner
 // A Back / defender spawn
 crate('A', 46, 40, 2, 2, 1.2, true);
 crate('def', -12, 51, 2, 2, 1.2); crate('def', 12, 51, 2, 2, 1.2, true);
+
+// ---------------------------------------------------------------- dressing
+
+const inGrid = (x: number, z: number) => x >= MIN_X && x < MAX_X && z >= MIN_Z && z < MAX_Z;
+dressWalls({
+  minX: MIN_X, maxX: MAX_X, minZ: MIN_Z, maxZ: MAX_Z,
+  isOpen: (x, z) => inGrid(x, z) && grid[cell(x, z)] === OPEN,
+  isSolid: (x, z) => !inGrid(x, z) || grid[cell(x, z)] === SOLID,
+  zoneAt: (x, z) => { const t = themeAt(x, z); return { key: t, style: STYLE[t] }; },
+  roofed: [[-24, -1, -14, 6], [30, 2, 34, 6]],
+}, props);
+
+/** A palm in a raised stone planter (the planter is cover). */
+const plantedPalm = (x: number, z: number, scale = 1) => {
+  blocks.push({ ...box(x, z, 1.8, 1.8, 0, 0.6, '#d8c8a8', 'cover'), mat: 'cement' });
+  props.push({ kind: 'deco', pos: [x, 0.6, z], size: [1.5, 0.04, 1.5], mat: 'asphalt', color: '#5a4632' });
+  props.push({ kind: 'palm', pos: [x, 0.6, z], scale });
+};
+// Spawns and the plaza corners get planted palms.
+plantedPalm(-12.5, -43.3); plantedPalm(12.5, -43.3);
+plantedPalm(-15.5, 52.5); plantedPalm(15.5, 52.5);
+plantedPalm(-13, -25, 0.9); plantedPalm(13, -25, 0.9); plantedPalm(-13, 9, 0.9); plantedPalm(13, 9, 0.9);
+// B Garden: palms against the walls, market stalls in B Site.
+props.push({ kind: 'palm', pos: [-49.2, 0, 20] }, { kind: 'palm', pos: [-49.2, 0, 38], scale: 1.1 }, { kind: 'palm', pos: [-36.8, 0, 30], scale: 0.9 });
+props.push({ kind: 'stall', pos: [-50.5, 0, 15.2], yaw: Math.PI, color: '#c0453a' }, { kind: 'stall', pos: [-30, 0, -10.4], color: '#2f7f9e' });
+// Lobbies: dumpsters, bins, barrels.
+props.push({ kind: 'dumpster', pos: [-30, 0, -53.35], yaw: Math.PI, color: '#7a4a32' }, { kind: 'dumpster', pos: [30, 0, -53.35], yaw: Math.PI, color: '#2f5c6e' });
+props.push({ kind: 'barrel', pos: [-41.4, 0, -53.4] }, { kind: 'barrel', pos: [-41.5, 0, -52.7], color: '#8a3a2c' });
+for (let i = 0; i < 2; i++) props.push({ kind: 'bin', pos: [24 + i * 0.76, 0, -53.5], yaw: Math.PI, color: i ? '#2b4f7a' : '#2f6b3f' });
+props.push({ kind: 'bin', pos: [-39.55, 0, -33], yaw: Math.PI / 2, color: '#2f6b3f' }, { kind: 'bin', pos: [-39.55, 0, -32.24], yaw: Math.PI / 2, color: '#5a5f66' });
+// A Warehouse: pallets and drums.
+props.push({ kind: 'pallet', pos: [30.9, 0, -15.2], stack: 4 }, { kind: 'barrel', pos: [16.8, 0, -15.3], color: '#c9a03a' }, { kind: 'barrel', pos: [17.5, 0, -15.4], color: '#2f7f9e' });
+// A Quay: mooring bollards along the edge; A Site / A Back drums and bins.
+for (const z of [-44, -38, -30, -18, -10, 0]) props.push({ kind: 'bollard', pos: [55.3, 0, z] });
+props.push({ kind: 'barrel', pos: [33.2, 0, 33.4] }, { kind: 'barrel', pos: [33.9, 0, 33.45], color: '#8a3a2c' });
+for (let i = 0; i < 2; i++) props.push({ kind: 'bin', pos: [47.2 + i * 0.76, 0, 45.4], color: i ? '#2b4f7a' : '#2f6b3f' });
+// Lamps reaching out from the walls.
+for (const [x, z, yaw] of [[-8, -53.6, 0], [8, -53.6, 0], [-7, 53.6, Math.PI], [7, 53.6, Math.PI], [46.4, -20, Math.PI / 2], [46.4, 0, Math.PI / 2],
+  [-13.6, -12, Math.PI / 2], [13.6, -20, -Math.PI / 2], [-39.6, -28, Math.PI / 2]] as [number, number, number][]) {
+  props.push({ kind: 'lamp', pos: [x, 0, z], yaw });
+}
+
+// Surroundings: town to the south, west and north; the harbour to the east -
+// a quay apron with gantry cranes, container stacks, open water and a moored ship.
+surroundings({
+  minX: MIN_X, maxX: MAX_X, minZ: MIN_Z, maxZ: MAX_Z, ground: '#a89c8a', trees: ['palm', 'palm', 'tree'], skipSides: [1],
+  palette: [['plaster', '#e8a07a'], ['plaster', '#f0dcb8'], ['brickwork', '#d8a888'], ['plaster', '#c9d4dc'], ['cement', '#e0d4bc']],
+}, props);
+props.push({ kind: 'deco', pos: [MAX_X + 8, -1.4, 0], size: [14, 1.38, 300], mat: 'asphalt', color: '#b8b0a4' });       // outer quay apron
+props.push({ kind: 'water', pos: [MAX_X + 115, -1.6, 0], size: [200, 0.6, 420] });
+for (const z of [-46, -2, 42]) props.push({ kind: 'crane', pos: [MAX_X + 8, -0.02, z], scale: 0.9, color: z === -2 ? '#c8452f' : '#d9a62a' });
+props.push({ kind: 'ship', pos: [MAX_X + 32, -4, 6] });
+{
+  const cols = ['#b8432f', '#2f7f9e', '#d9a62a', '#4f7a4f', '#8a8f94'];
+  for (const [z, tiers] of [[-30, 3], [-22, 2], [18, 3], [26, 1], [62, 2]] as [number, number][]) {
+    for (let t = 0; t < tiers; t++) for (let k = 0; k < 2; k++) {
+      props.push({ kind: 'container', pos: [MAX_X + 5 + k * 6.2, -0.02 + t * 2.6, z], color: cols[(Math.abs(z) + t * 3 + k) % cols.length] });
+    }
+  }
+}
+// A distant lighthouse on a breakwater, for the sunset skyline.
+props.push({ kind: 'deco', pos: [MAX_X + 150, -1.4, -120], size: [60, 2.2, 8], mat: 'cement', color: '#9a948a' });
+props.push({ kind: 'deco', pos: [MAX_X + 176, 0.8, -120], size: [4, 18, 4], mat: 'plaster', color: '#f0ece4' });
+props.push({ kind: 'deco', pos: [MAX_X + 176, 18.8, -120], size: [4.4, 1.4, 4.4], mat: 'plain', color: '#c8452f' });
 
 // ---------------------------------------------------------------- nav graph
 
@@ -413,7 +497,8 @@ export const TIDEWATER: MapDef = {
     [-8, 0, -18], [8, 0, -18], [-9, 0, 0], [10, 0, -11],
     [-26, 0, -46], [26, 0, -46],
   ],
-  surfaces: { floor: 'concrete', wall: 'painted', boundary: 'brick', cover: 'metal', trim: 'wood' },
+  surfaces: { floor: 'slab', wall: 'plaster', boundary: 'cement', cover: 'planks', trim: 'sheet', ceiling: 'slab' },
+  props,
   ultOrbs: [[0, TERRACE_Y, -8], [22, 0, -10]],
   nav: buildNav(),
 };

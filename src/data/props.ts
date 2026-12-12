@@ -16,4 +16,9 @@ export const PROP_COLLIDERS: Partial<Record<PropKind, PropCollider>> = {
   lamp: { w: 0.24, d: 0.24, h: 5.6 },
   tree: { w: 0.5, d: 0.5, h: 4 },
   pine: { w: 0.45, d: 0.45, h: 4 },
+  palm: { w: 0.45, d: 0.45, h: 4 },
+  bollard: { w: 0.5, d: 0.5, h: 0.75 },
+  /** Market stall counter (the awning is above head height). */
+  stall: { w: 2.6, d: 1.0, h: 1.05 },
+  container: { w: 6.1, d: 2.45, h: 2.6 },
 };

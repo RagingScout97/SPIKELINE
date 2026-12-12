@@ -14,7 +14,7 @@ import { surfaceMaterial } from './surfaces';
 
 type GeoKey = 'box' | 'cyl6' | 'cyl12' | 'ico' | 'cone6' | 'cone12';
 /** A surface material, or one of the special prop materials. */
-type MatKey = SurfaceMat | 'leaf' | 'glow' | 'glass';
+type MatKey = SurfaceMat | 'leaf' | 'glow' | 'glass' | 'water';
 
 interface Part { geo: GeoKey; mat: MatKey; color: string; m: THREE.Matrix4; shadow?: boolean }
 
@@ -31,6 +31,7 @@ function makeMaterial(k: MatKey): THREE.Material {
   if (k === 'leaf') return new THREE.MeshLambertMaterial({ flatShading: true });
   if (k === 'glow') return new THREE.MeshBasicMaterial({ fog: true });
   if (k === 'glass') return new THREE.MeshLambertMaterial({ emissive: '#0d1520' });
+  if (k === 'water') return new THREE.MeshPhongMaterial({ specular: '#ffd2a8', shininess: 90 });
   return surfaceMaterial(k);
 }
 
@@ -40,10 +41,11 @@ function hash(x: number, z: number, salt = 0): number {
   return s - Math.floor(s);
 }
 
-const tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler();
+// Order YXZ: tilt (x) first, then turn (y) - palm fronds droop, then fan out.
+const tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
 /** Local box/cylinder transform: centre (x, y, z), size (sx, sy, sz), optional rotation. */
 function local(x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, ry = 0, rz = 0): THREE.Matrix4 {
-  tmpQ.setFromEuler(tmpE.set(rx, ry, rz));
+  tmpQ.setFromEuler(tmpE.set(rx, ry, rz, 'YXZ'));
   return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), tmpQ.clone(), new THREE.Vector3(sx, sy, sz));
 }
 
@@ -132,6 +134,82 @@ function propParts(p: MapPropDef): Part[] {
       add('box', 'plain', '#2c2c2c', local(0, 0.02, 0, 0.46, 0.04, 0.46));
       break;
     }
+    case 'palm': {
+      // Leaning segmented trunk and a crown of drooping fronds.
+      const lean = 0.18 + hash(px, pz) * 0.12, segs = 6, segH = 0.95;
+      let x = 0, y = 0;
+      for (let i = 0; i < segs; i++) {
+        add('cyl6', 'planks', i % 2 ? '#8a6a48' : '#7a5c3e', local(x, y + segH / 2, 0, 0.36 - i * 0.025, segH + 0.04, 0.36 - i * 0.025, 0, 0, -lean * (i / segs)));
+        x += Math.sin(lean * (i / segs)) * segH; y += Math.cos(lean * (i / segs)) * segH;
+      }
+      for (let f = 0; f < 8; f++) {
+        const a = (f / 8) * Math.PI * 2 + hash(px, pz, 2), droop = 0.35 + hash(px, pz, f) * 0.25;
+        const cx = x + Math.sin(a) * 1.25, cz = Math.cos(a) * 1.25;
+        add('box', 'leaf', f % 2 ? '#4f8a3a' : '#5f9a42', local(cx, y - 0.25, cz, 0.6, 0.06, 2.6, droop, a, 0));
+      }
+      for (let k = 0; k < 3; k++) add('ico', 'leaf', '#6b4a2a', local(x + Math.sin(k * 2.1) * 0.25, y - 0.3, Math.cos(k * 2.1) * 0.25, 0.26, 0.26, 0.26));
+      break;
+    }
+    case 'bollard': {
+      add('cyl12', 'plain', c ?? '#2d3135', local(0, 0.3, 0, 0.42, 0.6, 0.42));
+      add('cyl12', 'plain', c ?? '#2d3135', local(0, 0.66, 0, 0.56, 0.14, 0.56));
+      add('cyl12', 'plain', '#e0b23c', local(0, 0.48, 0, 0.44, 0.06, 0.44), false);
+      break;
+    }
+    case 'stall': {
+      // Market stall: timber counter, four posts, striped awning.
+      const awn = c ?? '#c0453a';
+      add('box', 'planks', '#a07850', local(0, 0.5, 0, 2.6, 1.0, 1.0));
+      add('box', 'planks', '#c9a477', local(0, 1.03, 0.05, 2.7, 0.06, 1.1));
+      for (const x of [-1.25, 1.25]) for (const z of [-0.45, 0.85]) add('box', 'planks', '#6e5236', local(x, 1.4, z, 0.08, 2.8, 0.08));
+      for (let i = 0; i < 6; i++) add('box', 'plain', i % 2 ? '#f1e6d2' : awn, local(-1.3 + 0.22 + i * 0.43, 2.75, 0.3, 0.43, 0.05, 1.7, -0.25, 0, 0));
+      for (let i = 0; i < 4; i++) add('box', 'plain', ['#e2a33a', '#6fa24a', '#c8502e', '#e6d36a'][i], local(-0.9 + i * 0.6, 1.16, 0.15, 0.44, 0.2, 0.34));
+      break;
+    }
+    case 'container': {
+      // ISO shipping container (6.1 x 2.6 x 2.45) with corner posts, rails and doors at +X.
+      const col = c ?? '#b8432f';
+      add('box', 'sheet', col, local(0, 1.3, 0, 6.0, 2.5, 2.35));
+      for (const x of [-1, 1]) for (const z of [-1, 1]) add('box', 'plain', '#3a3d40', local(x * 2.99, 1.3, z * 1.17, 0.14, 2.6, 0.14));
+      for (const y of [0.07, 2.53]) for (const z of [-1, 1]) add('box', 'plain', '#3a3d40', local(0, y, z * 1.17, 6.1, 0.14, 0.14));
+      for (const z of [-0.6, 0.6]) add('box', 'plain', '#55585c', local(3.01, 1.3, z, 0.03, 2.2, 0.05), false); // door bars
+      break;
+    }
+    case 'crane': {
+      // Ship-to-shore gantry crane (backdrop): A-frame legs, a high boom reaching over the water (+X).
+      const col = c ?? '#d9a62a';
+      for (const x of [-6, 6]) for (const z of [-7, 7]) add('box', 'sheet', col, local(x, 15, z, 1.2, 30, 1.2));
+      for (const z of [-7, 7]) add('box', 'sheet', col, local(0, 29.5, z, 13.2, 1.4, 1.2));
+      for (const z of [-7, 7]) add('box', 'sheet', col, local(0, 12, z, 12, 0.9, 0.9));
+      add('box', 'sheet', col, local(14, 31, 0, 58, 1.8, 3.2));                      // boom
+      add('box', 'sheet', '#c8cccf', local(4, 28.6, 0, 3.2, 2.2, 3.0));              // machinery house
+      add('box', 'glass', '#33475a', local(9, 28.8, 0, 2.2, 1.8, 2.4), false);       // cab
+      add('box', 'sheet', col, local(-4, 37, 0, 1.2, 12, 1.2, 0, 0, 0.25));          // A-frame
+      add('box', 'plain', '#2c2f33', local(20, 19, 0, 0.1, 22, 0.1), false);         // hoist cable
+      add('box', 'sheet', '#8a8f94', local(20, 8, 0, 2.6, 0.6, 6.2));                // spreader
+      break;
+    }
+    case 'ship': {
+      // Container ship hull with a bridge tower aft and stacks of containers.
+      const hull = c ?? '#24364a';
+      add('box', 'sheet', hull, local(0, 4, 0, 14, 8, 90));
+      add('box', 'plain', '#9c3a2e', local(0, 0.6, 0, 14.1, 1.2, 90.1), false);        // boot topping
+      add('cone6', 'sheet', hull, local(0, 4, 47, 14, 8, 8, Math.PI / 2, 0, 0));
+      add('box', 'plaster', '#e8e4dc', local(0, 14, -36, 13, 12, 9));                  // bridge
+      add('box', 'glass', '#33475a', local(0, 18.4, -31.4, 12, 1.4, 0.2), false);
+      add('box', 'sheet', '#c64a3a', local(0, 22, -38, 3, 5, 3));                      // funnel
+      const cols = ['#b8432f', '#2f7f9e', '#d9a62a', '#4f7a4f', '#8a8f94', '#e8e4dc'];
+      for (let row = 0; row < 9; row++) for (let tier = 0; tier < 3; tier++) for (let k = 0; k < 4; k++) {
+        if (hash(px + row, pz + k, tier) < 0.12 * tier) continue;
+        add('box', 'sheet', cols[Math.floor(hash(row, k, tier + 5) * cols.length)], local(-4.9 + k * 3.25, 9.3 + tier * 2.62, -25 + row * 6.9, 3.1, 2.55, 6.4));
+      }
+      break;
+    }
+    case 'water': {
+      const [sx, sy, sz] = p.size ?? [100, 1, 100];
+      add('box', 'water', c ?? '#2b6074', local(0, sy / 2, 0, sx, sy, sz), false);
+      break;
+    }
     case 'deco': {
       const [sx, sy, sz] = p.size ?? [1, 1, 1];
       add('box', p.mat ?? 'cement', c ?? '#9a9a9a', local(0, sy / 2, 0, sx, sy, sz));
@@ -139,12 +217,12 @@ function propParts(p: MapPropDef): Part[] {
     }
     case 'crateframe': {
       // Corner posts and rims on a cover crate (size = the crate), slightly proud of its faces.
-      const [sx, sy, sz] = p.size ?? [1, 1, 1], t = 0.12, e = 0.025, col = c ?? '#6e5236';
-      for (const x of [-1, 1]) for (const z of [-1, 1]) add('box', 'planks', col, local(x * (sx / 2 - t / 2 + e), sy / 2, z * (sz / 2 - t / 2 + e), t, sy + 0.01, t));
+      const [sx, sy, sz] = p.size ?? [1, 1, 1], t = 0.12, e = 0.025, col = c ?? '#6e5236', fm = p.mat ?? 'planks';
+      for (const x of [-1, 1]) for (const z of [-1, 1]) add('box', fm, col, local(x * (sx / 2 - t / 2 + e), sy / 2, z * (sz / 2 - t / 2 + e), t, sy + 0.01, t));
       for (const y of [t / 2, sy - t / 2]) {
-        add('box', 'planks', col, local(0, y, 0, sx + 2 * e, t, sz + 2 * e));
+        add('box', fm, col, local(0, y, 0, sx + 2 * e, t, sz + 2 * e));
       }
-      if (sy > 1.3) add('box', 'planks', col, local(0, sy / 2, 0, sx + 2 * e, t, sz + 2 * e));
+      if (sy > 1.3 && fm === 'planks') add('box', fm, col, local(0, sy / 2, 0, sx + 2 * e, t, sz + 2 * e));
       break;
     }
     case 'window': {

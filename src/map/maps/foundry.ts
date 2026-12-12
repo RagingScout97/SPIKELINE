@@ -18,6 +18,7 @@
  */
 import { box, span, stairs, type MapBlockDef, type MapDef, type MapPropDef, type MapRampDef, type NavNodeDef } from '../MapTypes';
 import type { SurfaceMat } from '../../data/surfaces';
+import { dressWalls, surroundings } from './dressing';
 
 // ---------------------------------------------------------------- palette
 
@@ -251,75 +252,14 @@ crate('def', -12, 61, 2, 2, 1.2); crate('def', 12, 61, 2, 2, 1.2, true);
 
 // ---------------------------------------------------------------- dressing
 
-/** Deterministic 0..1 hash for dressing variety. */
-const h01 = (a: number, b: number, salt = 0) => { const v = Math.sin(a * 12.9898 + b * 78.233 + salt * 4.1) * 43758.5453; return v - Math.floor(v); };
-
-// Wall structure: every exposed wall face (solid cell next to walkable space) gets a
-// concrete skirting, a cornice under the top, pilasters every ~6 m and, between
-// them, fake windows or wall-mounted AC units. Purely visual: colliders are unchanged.
-{
-  const ROOFED: [number, number, number, number][] = [[-49, -10, -45, 4], [-24, -3, -14, 1], [14, -3, 24, 1]];
-  const roofed = (x: number, z: number) => ROOFED.some(([x0, z0, x1, z1]) => x >= x0 && x < x1 && z >= z0 && z < z1);
-  const inGrid = (x: number, z: number) => x >= MIN_X && x < MAX_X && z >= MIN_Z && z < MAX_Z;
-  const isOpen = (x: number, z: number) => inGrid(x, z) && grid[cell(x, z)] === OPEN;
-  const isSolid = (x: number, z: number) => !inGrid(x, z) || grid[cell(x, z)] === SOLID;
-  // dirs: outward normal of the face; yaw turns a prop's +Z front to that normal.
-  const dirs: [number, number, number][] = [[0, -1, Math.PI], [0, 1, 0], [-1, 0, -Math.PI / 2], [1, 0, Math.PI / 2]];
-  for (const [dx, dz, yaw] of dirs) {
-    const alongX = dz !== 0;
-    const outer = alongX ? [MIN_Z, MAX_Z] : [MIN_X, MAX_X], inner = alongX ? [MIN_X, MAX_X] : [MIN_Z, MAX_Z];
-    for (let o = outer[0]; o < outer[1]; o++) {
-      // Start of the current run, or null (coordinates can be negative, so no numeric sentinel).
-      let start: number | null = null, runTheme: Theme | null = null, runRoof = false;
-      for (let i = inner[0]; i <= inner[1]; i++) {
-        const x = alongX ? i : o, z = alongX ? o : i;
-        const face = i < inner[1] && isSolid(x, z) && isOpen(x + dx, z + dz);
-        const t = face ? themeAt(x + 0.5, z + 0.5) : null, rf = face && roofed(x + dx, z + dz);
-        if (start !== null && (!face || t !== runTheme || rf !== runRoof)) {
-          dressRun(alongX, o, start, i, dx, dz, yaw, runTheme!, runRoof);
-          start = null;
-        }
-        if (face && start === null) { start = i; runTheme = t; runRoof = rf; }
-      }
-    }
-  }
-
-  /** Dresses the face of cells `a..b` (along X when `alongX`) in row/column `o`. */
-  function dressRun(alongX: boolean, o: number, a: number, b: number, dx: number, dz: number, yaw: number, t: Theme, roof: boolean): void {
-    const st = STYLE[t], L = b - a, H = roof ? 3.4 : st.height;
-    // Face plane: the cell edge toward the open side.
-    const plane = alongX ? (dz > 0 ? o + 1 : o) : (dx > 0 ? o + 1 : o);
-    /** A box hugging the face: `u0..u1` along it, `depth` out from it, `y0..y0+h`. */
-    const strip = (u0: number, u1: number, y0: number, h: number, depth: number, mat: SurfaceMat, color: string) => {
-      const n = alongX ? dz : dx, c = plane + n * depth / 2, mid = (u0 + u1) / 2, len = u1 - u0;
-      props.push({ kind: 'deco', pos: alongX ? [mid, y0, c] : [c, y0, mid], size: alongX ? [len, h, depth] : [depth, h, len], mat, color });
-    };
-    const onFace = (u: number, y: number, out = 0): [number, number, number] =>
-      alongX ? [u, y, plane + dz * out] : [plane + dx * out, y, u];
-    strip(a, b, 0, 0.45, 0.1, 'cement', '#78736d');
-    if (!roof) strip(a - 0.12, b + 0.12, H - 0.32, 0.32, 0.2, 'cement', st.dress);
-    const bays = L >= 7 ? Math.round(L / 6) : 1;
-    for (let k = 1; k < bays; k++) {
-      const u = a + (k * L) / bays;
-      strip(u - 0.3, u + 0.3, 0, H - (roof ? 0 : 0.32), 0.16, 'cement', st.dress);
-      if (!roof && h01(u, o, 3) > 0.7) strip(u + 0.45, u + 0.6, 0.3, H - 0.5, 0.14, 'sheet', '#8c9196'); // downpipe
-    }
-    if (roof) {
-      // Service pipes along tunnel walls.
-      const u = (a + b) / 2;
-      props.push({ kind: 'pipe', pos: onFace(u, 2.9, 0.28), yaw: alongX ? 0 : Math.PI / 2, size: [L, 0.24, 0], color: '#7d858c' });
-      props.push({ kind: 'pipe', pos: onFace(u, 3.2, 0.2), yaw: alongX ? 0 : Math.PI / 2, size: [L, 0.14, 0], color: '#a2683c' });
-      return;
-    }
-    const bay = L / bays;
-    if (bay < 3 || H < 4.9) return;
-    for (let k = 0; k < bays; k++) {
-      const u = a + (k + 0.5) * bay, r = h01(u, o, 7);
-      if (r < 0.18) props.push({ kind: 'ac', pos: onFace(u, 2.5), yaw });
-      else if (r < 0.9) props.push({ kind: 'window', pos: onFace(u, 2.6), yaw, size: [Math.min(2.2, bay - 1.4), 1.5, 0], color: st.frame });
-    }
-  }
-}
+// Wall structure from the grid (skirting, cornices, pilasters, windows, AC units, tunnel pipes).
+dressWalls({
+  minX: MIN_X, maxX: MAX_X, minZ: MIN_Z, maxZ: MAX_Z,
+  isOpen: (x, z) => x >= MIN_X && x < MAX_X && z >= MIN_Z && z < MAX_Z && grid[cell(x, z)] === OPEN,
+  isSolid: (x, z) => !(x >= MIN_X && x < MAX_X && z >= MIN_Z && z < MAX_Z) || grid[cell(x, z)] === SOLID,
+  zoneAt: (x, z) => { const t = themeAt(x, z); return { key: t, style: STYLE[t] }; },
+  roofed: [[-49, -10, -45, 4], [-24, -3, -14, 1], [14, -3, 24, 1]],
+}, props);
 
 // Street furniture against walls (all clear of nav lines; the map tests check it).
 const bins = (x: number, z: number, n: number, yaw: number, color = '#2f6b3f') => {
@@ -354,31 +294,11 @@ for (const [x, z] of [[-20.5, -61.5], [20.5, -61.5], [-20.5, 61.5], [20.5, 61.5]
   props.push({ kind: 'tree', pos: [x, 0.55, z], scale: 0.95 });
 }
 
-// Surroundings: a ground apron, a ring of trees just outside the boundary (their
-// crowns show over it) and a skyline of warehouses and blocks beyond.
-props.push({ kind: 'deco', pos: [0, -1.4, 0], size: [420, 1.38, 440], mat: 'slab', color: '#8f9384' });
-{
-  const ring = (fn: (u: number, side: number) => void, step: number) => {
-    for (let side = 0; side < 4; side++) {
-      const half = side % 2 ? (MAX_Z + 30) : (MAX_X + 30);
-      for (let u = -half; u <= half; u += step) fn(u, side);
-    }
-  };
-  /** Point at `u` along a side, `off` metres out from the boundary. side 0 = -Z, 1 = +X, 2 = +Z, 3 = -X. */
-  const out = (u: number, side: number, off: number): [number, number] =>
-    side === 0 ? [u, MIN_Z - 1 - off] : side === 1 ? [MAX_X + 1 + off, u] : side === 2 ? [u, MAX_Z + 1 + off] : [MIN_X - 1 - off, u];
-  ring((u, side) => {
-    const r = h01(u, side, 1), [x, z] = out(u + (r - 0.5) * 3, side, 3 + r * 4);
-    props.push({ kind: r > 0.55 ? 'pine' : 'tree', pos: [x, -0.02, z], scale: 1.7 + r * 0.9 });
-  }, 7);
-  ring((u, side) => {
-    const r = h01(u, side, 2), w = 12 + r * 10, d = 10 + h01(u, side, 4) * 10, h = 12 + h01(u, side, 5) * 20;
-    const [x, z] = out(u, side, 16 + d / 2 + h01(u, side, 6) * 10);
-    const pal: [SurfaceMat, string][] = [['brickwork', '#c99a7e'], ['plaster', '#c9c2b4'], ['cement', '#b0aca6'], ['brickwork', '#e8c69a'], ['sheet', '#8fa3b0']];
-    const [mat, color] = pal[Math.floor(h01(u, side, 8) * pal.length)];
-    props.push({ kind: 'building', pos: [x, -0.02, z], size: side % 2 ? [d, h, w] : [w, h, d], mat, color });
-  }, 21);
-}
+// Surroundings: ground apron, tree ring and a skyline of warehouses and blocks.
+surroundings({
+  minX: MIN_X, maxX: MAX_X, minZ: MIN_Z, maxZ: MAX_Z, ground: '#8f9384', trees: ['tree', 'pine'],
+  palette: [['brickwork', '#c99a7e'], ['plaster', '#c9c2b4'], ['cement', '#b0aca6'], ['brickwork', '#e8c69a'], ['sheet', '#8fa3b0']],
+}, props);
 
 // ---------------------------------------------------------------- nav graph
 
