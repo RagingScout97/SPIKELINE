@@ -57,6 +57,16 @@ const CROUCH_HIP_Z = 0.1;
 const CROUCH_LEAN = 0.3;
 
 const STRIDE_LEN = 1.5; // metres travelled per full walk cycle
+/** Gait: speeds (m/s) where the walk turns into a run, and how far the run changes the stride. */
+const GAIT = {
+  runFrom: 4.2, runFull: 6.2,
+  /** Extra stride length, knee lift (m), forward lean (rad) and bob at a full run. */
+  runStride: 0.3, runLift: 0.09, runLean: 0.1, runBob: 0.03,
+  /** Side-to-side weight shift (m) and hip roll (rad) per step; the shoulders roll against it. */
+  sway: 0.022, hipRoll: 0.05, shoulderRoll: 0.6,
+  /** Knee dip (m) on landing, and how fast it recovers (1/s). */
+  landDip: 0.09, landRecover: 9,
+} as const;
 const TWIST = 0.35; // upper-body yaw when holding a two-handed weapon
 /** Most the pelvis turns toward a sideways move (rad); beyond it the stride crosses over. */
 const MAX_LEG_YAW = 1.1;
@@ -400,6 +410,10 @@ export class CharacterModel {
   private phase = 0;
   private walkW = 0;
   private air = 0;
+  /** 0 = walking pace, 1 = full run (eases between). */
+  private run = 0;
+  /** Landing dip, 1 right after touching down, decays to 0. */
+  private land = 0;
   private hold = 0;
   private kick = 0;
   private aim = 0;
@@ -741,19 +755,24 @@ export class CharacterModel {
 
     // --- timers ---
     this.walkW = damp(this.walkW, s.grounded ? Math.min(1, s.speed / 4) : 0, 10, dt);
+    if (s.grounded && this.air > 0.5) this.land = Math.min(1, this.air);
+    this.land *= Math.exp(-GAIT.landRecover * dt);
     this.air = damp(this.air, s.grounded ? 0 : 1, 10, dt);
+    this.run = damp(this.run, s.grounded ? THREE.MathUtils.clamp((s.speed - GAIT.runFrom) / (GAIT.runFull - GAIT.runFrom), 0, 1) * (1 - crouch) : 0, 6, dt);
     this.hold = damp(this.hold, this.foregrip ? 1 : 0, 12, dt);
     this.aim = damp(this.aim, s.aiming ? 1 : 0, 14, dt);
     this.kick *= Math.exp(-14 * dt);
-    const stride = STRIDE_LEN * (1 - 0.35 * crouch);
+    const stride = STRIDE_LEN * (1 - 0.35 * crouch) * (1 + GAIT.runStride * this.run);
     this.phase = (this.phase + (s.speed * dt * Math.PI * 2) / stride) % (Math.PI * 2);
     const w = this.walkW * alive;
 
     // --- hips & spine ---
-    const bob = Math.abs(Math.cos(this.phase)) * 0.04 * w;
-    const hipY = THREE.MathUtils.lerp(HIP_Y - 0.035 * w, CROUCH_HIP_Y, crouch) - bob * (1 - crouch * 0.5);
+    const bob = Math.abs(Math.cos(this.phase)) * (0.04 + GAIT.runBob * this.run) * w;
+    const hipY = THREE.MathUtils.lerp(HIP_Y - 0.035 * w, CROUCH_HIP_Y, crouch) - bob * (1 - crouch * 0.5) - GAIT.landDip * this.land * alive;
     const hipZ = CROUCH_HIP_Z * crouch;
-    this.hips.position.set(0, hipY, hipZ);
+    // Weight shifts over the planted foot each step.
+    const sway = Math.sin(this.phase) * GAIT.sway * w * (1 - crouch * 0.6);
+    this.hips.position.set(sway, hipY, hipZ);
     // Strafe / backpedal: the pelvis turns toward the movement direction (the
     // spine counter-turns, so the chest and gun keep facing forward) and the
     // stride runs backwards when moving away from the facing.
@@ -763,15 +782,16 @@ export class CharacterModel {
     this.legYaw = damp(this.legYaw, legYawTarget * Math.min(1, w * 2), 10, dt);
     this.strideDir = damp(this.strideDir, back ? -1 : 1, 12, dt);
     this.hips.rotation.y = this.legYaw + Math.sin(this.phase) * 0.08 * w;
-    const lean = CROUCH_LEAN * crouch + 0.06 * w + this.air * 0.05;
+    this.hips.rotation.z = -Math.sin(this.phase) * GAIT.hipRoll * w * alive;
+    const lean = CROUCH_LEAN * crouch + 0.06 * w + GAIT.runLean * this.run + this.air * 0.05 + 0.06 * this.land;
     const twist = -TWIST * this.hold - this.hips.rotation.y;
-    this.spine.rotation.set(-lean, twist, 0);
+    this.spine.rotation.set(-lean, twist, -this.hips.rotation.z * (1 + GAIT.shoulderRoll));
 
     // --- legs (planar IK in hips frame) ---
     const sinP = Math.sin(this.phase);
     const cosP = Math.cos(this.phase);
     const amp = 0.24 * (1 - 0.3 * crouch) * w * this.strideDir;
-    const lift = 0.13 * w;
+    const lift = (0.13 + GAIT.runLift * this.run) * w;
     // left
     let tz = -amp * sinP + crouch * -0.16 + this.air * -0.12 - hipZ;
     let ty = ANKLE_Y + lift * Math.max(0, cosP) + this.air * 0.3 - hipY;

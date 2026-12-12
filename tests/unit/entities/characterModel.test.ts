@@ -70,10 +70,48 @@ describe('strafe and backpedal', () => {
       (m.joints.legL.children.find(c => c.type === 'Group')!.children.find(c => c.type === 'Group') as THREE.Object3D).getWorldPosition(p);
       return p.z - m.joints.hips.getWorldPosition(new THREE.Vector3()).z;
     };
-    const a = zOf(fwd), b = zOf(back);
+    // Sample where the stride is widest (both models share the same phase).
+    let a = zOf(fwd), b = zOf(back);
+    for (let i = 0; i < 40; i++) {
+      run(fwd, { ...RUN, moveDir: 0 }, 1); run(back, { ...RUN, moveDir: Math.PI }, 1);
+      const a2 = zOf(fwd);
+      if (Math.abs(a2) > Math.abs(a)) { a = a2; b = zOf(back); }
+    }
     expect(Math.abs(a)).toBeGreaterThan(0.05);
     expect(Math.sign(a)).toBe(-Math.sign(b));
     // The pelvis does not spin round to face backwards.
     expect(Math.abs(worldYaw(back.joints.hips) - worldYaw(fwd.joints.hips))).toBeLessThan(0.2);
+  });
+});
+
+describe('gait', () => {
+  /** Highest foot height above the hips' base over one stride. */
+  const peakLift = (speed: number): number => {
+    const m = new CharacterModel(PALETTE);
+    run(m, { ...RUN, speed }, 90);
+    let peak = -Infinity;
+    for (let i = 0; i < 60; i++) {
+      run(m, { ...RUN, speed }, 1);
+      m.root.updateMatrixWorld(true);
+      const p = new THREE.Vector3();
+      (m.joints.legL.children.find(c => c.type === 'Group')!.children.find(c => c.type === 'Group') as THREE.Object3D).getWorldPosition(p);
+      peak = Math.max(peak, p.y);
+    }
+    return peak;
+  };
+
+  it('running lifts the knees higher than walking', () => {
+    expect(peakLift(6.5)).toBeGreaterThan(peakLift(3.5) + 0.03);
+  });
+
+  it('landing from a jump dips the hips, then they recover', () => {
+    const m = new CharacterModel(PALETTE);
+    run(m, { ...RUN, speed: 0 }, 60);
+    const stand = m.joints.hips.position.y;
+    run(m, { ...RUN, speed: 0, grounded: false }, 40);
+    run(m, { ...RUN, speed: 0 }, 2);
+    expect(m.joints.hips.position.y).toBeLessThan(stand - 0.03);
+    run(m, { ...RUN, speed: 0 }, 60);
+    expect(m.joints.hips.position.y).toBeCloseTo(stand, 2);
   });
 });
