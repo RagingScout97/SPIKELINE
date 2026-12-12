@@ -107,7 +107,7 @@ describe('scoring', () => {
     dm.start();
     const killer = all.find(c => c.squad === 0)!;
     const victims = all.filter(c => c.squad === 1);
-    for (const v of victims) dm.statOf(v.id)!.protectedFor = 0;
+    for (const c of all) dm.statOf(c.id)!.protectedFor = 0;
     for (let i = 0; i < 2; i++) shooting.applyDamage(killer, victims[i], 500, 'head', 1, 'rifle');
     expect(dm.state.teamScore).toEqual([2, 0]);
     expect(dm.phase).toBe('live');
@@ -127,7 +127,7 @@ describe('scoring', () => {
     bus.on('dmRespawn', (e) => respawned.push(e));
     dm.start();
     const [a, b] = all;
-    dm.statOf(b.id)!.protectedFor = 0;
+    for (const c of all) dm.statOf(c.id)!.protectedFor = 0;
     shooting.applyDamage(a, b, 500, 'head', 1, 'rifle');
     expect(b.alive).toBe(false);
     for (let i = 0; i < 80; i++) dm.update(DT); // 2.67 s
@@ -145,10 +145,21 @@ describe('scoring', () => {
     const { all, dm, shooting } = setup(SMALL_MAPS[0].def, 'ffa', 6);
     dm.start();
     const [a, b] = all;
+    for (const c of all) dm.statOf(c.id)!.protectedFor = 0;
     dm.statOf(b.id)!.protectedFor = 1;
     expect(shooting.applyDamage(a, b, 50, 'body', 1, 'rifle')).toBe(0);
     dm.statOf(b.id)!.protectedFor = 0;
     expect(shooting.applyDamage(a, b, 50, 'body', 1, 'rifle')).toBeGreaterThan(0);
+    dm.dispose();
+  });
+
+  it('a spawn-protected player cannot deal damage either', () => {
+    const { all, dm, shooting } = setup(SMALL_MAPS[0].def, 'ffa', 6);
+    dm.start();
+    const [a, b] = all;
+    for (const c of all) dm.statOf(c.id)!.protectedFor = 0;
+    dm.statOf(a.id)!.protectedFor = 1;
+    expect(shooting.applyDamage(a, b, 50, 'body', 1, 'flame')).toBe(0);
     dm.dispose();
   });
 

@@ -250,6 +250,7 @@ export class DeathmatchController {
     this.prevGate = shooting.gate;
     shooting.gate = (attacker, victim, amount, zone, pen, src) => {
       if ((this.stat.get(victim.id)?.protectedFor ?? 0) > 0) return false;
+      if (attacker && attacker !== victim && (this.stat.get(attacker.id)?.protectedFor ?? 0) > 0) return false;
       return this.prevGate ? this.prevGate(attacker, victim, amount, zone, pen, src) : true;
     };
 
