@@ -21,7 +21,7 @@ export type DuelPhase = 'waiting' | 'pre' | 'live' | 'end' | 'matchEnd' | 'disco
 export type KillerRef = 'you' | 'self' | 'world';
 
 export type NetMsg =
-  | { t: 'hello'; v: number; name: string; agent: string }
+  | { t: 'hello'; v: number; name: string; agent: string; skin?: string }
   /** Player state: pos, vel, yaw, pitch, crouch, grounded, weapon, ads, hp. */
   | { t: 's'; p: [number, number, number]; v: [number, number, number]; y: number; pi: number; c: number; g: number; w: string; a: number; hp: number }
   /** Shot fired: weapon, aim yaw/pitch. */

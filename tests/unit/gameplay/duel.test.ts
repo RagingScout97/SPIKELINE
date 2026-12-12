@@ -32,7 +32,7 @@ function client(link: NetLink, name: string, agent: string, seed: number) {
   const remote = new Combatant(2, 'Opponent', link.isHost ? 'defenders' : 'attackers', false, 100);
   all.push(local, remote);
   const events: DuelEvent[] = [];
-  const duel = new DuelController({ bus, shooting, abilities, local, remote, link, map: ARENA, name, agentId: agent });
+  const duel = new DuelController({ bus, shooting, abilities, local, remote, link, map: ARENA, name, agentId: agent, skinId: `${agent}.test-skin` });
   duel.onEvent = (e) => events.push(e);
   return { world, bus, shooting, abilities, local, remote, duel, events };
 }
@@ -92,6 +92,9 @@ describe('duel round flow', () => {
     expect(host.duel.remoteName).toBe('Guesty');
     expect(guest.duel.remoteName).toBe('Hosty');
     expect(guest.events.map(e => e.kind)).toContain('connected');
+    // Each side wears the skin the other picked.
+    expect(host.remote.skinId).toBe('phantom.test-skin');
+    expect(guest.remote.skinId).toBe('mist.test-skin');
   });
 
   it('spawns the players at opposite ends with the round armor', () => {

@@ -1583,7 +1583,7 @@ export class Game {
     local.health.reset(DUEL.armor);
     this.sandboxAbilities = new AbilitySystem(this.world, this.bus, this.rng, this.shooting, () => this.combatants, []);
     this.duel = new DuelController({
-      bus: this.bus, shooting: this.shooting, abilities: this.sandboxAbilities, local, remote, link, map: this.mapDef, name, agentId: this.agentId,
+      bus: this.bus, shooting: this.shooting, abilities: this.sandboxAbilities, local, remote, link, map: this.mapDef, name, agentId: this.agentId, skinId: this.skins.get(this.agentId, this.progress.level),
     });
     this.duel.onEvent = (e) => this.onDuelEvent(e);
     this.matchHud.setVisible(false);

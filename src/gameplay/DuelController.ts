@@ -52,6 +52,8 @@ export interface DuelDeps {
   map: MapDef;
   name: string;
   agentId: string;
+  /** Local agent skin id, shown to the opponent. */
+  skinId?: string;
 }
 
 export class DuelController {
@@ -110,7 +112,7 @@ export class DuelController {
       this.send({ t: 'd', k, w: e.weaponId, hs: e.headshot ? 1 : 0 });
       if (this.d.link.isHost) this.onDeath(true);
     }));
-    this.send({ t: 'hello', v: PROTOCOL_VERSION, name: deps.name, agent: deps.agentId });
+    this.send({ t: 'hello', v: PROTOCOL_VERSION, name: deps.name, agent: deps.agentId, skin: deps.skinId ?? '' });
     this.hideRemote();
   }
 
@@ -207,10 +209,11 @@ export class DuelController {
         this.remoteAgent = agentById(m.agent) ? m.agent : AGENTS[0].id;
         remote.name = this.remoteName;
         abilities.setAgent(remote, this.remoteAgent);
+        remote.skinId = typeof m.skin === 'string' ? m.skin.slice(0, 40) : ''; // the view keeps it only if it fits the agent
         if (!this.helloReceived) {
           this.helloReceived = true;
           // Our first hello may have gone out before the other side listened.
-          this.send({ t: 'hello', v: PROTOCOL_VERSION, name: this.d.name, agent: this.d.agentId });
+          this.send({ t: 'hello', v: PROTOCOL_VERSION, name: this.d.name, agent: this.d.agentId, skin: this.d.skinId ?? '' });
           this.onEvent?.({ kind: 'connected', name: this.remoteName, agent: this.remoteAgent });
           if (this.isHost) this.startMatch();
         }
