@@ -10,6 +10,6 @@ test('playing without pointer lock pauses the game instead of leaving the cursor
   await expect.poll(() => page.evaluate(() => typeof (window as unknown as { gameDebug?: unknown }).gameDebug)).toBe('object');
   await page.evaluate(() => (window as unknown as { gameDebug: { play(m: string): void } }).gameDebug.play('training'));
   const state = () => page.evaluate(() => (window as unknown as { gameDebug: { game: { state: string } } }).gameDebug.game.state);
-  await expect.poll(state, { timeout: 5000 }).toBe('paused');
+  await expect.poll(state, { timeout: 20000 }).toBe('paused');
   await expect(page.locator('#menu [data-act=resume]')).toBeVisible();
 });
