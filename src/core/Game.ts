@@ -159,6 +159,8 @@ export class Game {
   private parkour: ParkourRun | null = null;
   /** Seconds until a finished parkour run resets to the start line. */
   private parkourResetIn = 0;
+  /** Seconds the game has been playing without holding the mouse (see lockWatchdog). */
+  private unlockedFor = 0;
   /** On-screen controls (phones / tablets only). */
   private touch: TouchControls | null = null;
   /** Abilities outside a 5v5 match (training sandbox, duel). */
@@ -798,6 +800,7 @@ export class Game {
   }
 
   private tick(dt: number): void {
+    this.lockWatchdog(dt);
     const p = this.player;
     const m = this.match;
     // Buy menu: B toggles it during the buy phase; it closes itself when buying ends.
@@ -1679,6 +1682,21 @@ export class Game {
   }
 
   /** Re-locks the pointer when the player clicks the canvas while playing. */
+  /**
+   * A refused or dropped pointer lock (browser re-lock cooldown after Esc, a lock
+   * asked for outside a click, a fullscreen switch) used to leave the match
+   * running with a free cursor that could wander onto another monitor. Playing
+   * without the mouse for longer than GAME.lockGraceSeconds pauses instead, so
+   * Resume (a real click) takes the mouse again. The end-of-match results and
+   * online lobby screens are meant to be unlocked and are left alone.
+   */
+  private lockWatchdog(dt: number): void {
+    const free = this.state === 'playing' && !this.manual && !this.input.touchMode && !this.input.locked
+      && !this.lobby.isOpen && this.match?.phase !== 'matchEnd' && this.dm?.phase !== 'matchEnd';
+    this.unlockedFor = free ? this.unlockedFor + dt : 0;
+    if (this.unlockedFor > GAME.lockGraceSeconds) { this.unlockedFor = 0; this.pause(); }
+  }
+
   handleCanvasClick(): void {
     if (this.state === 'playing' && !this.input.locked && this.match?.phase !== 'matchEnd' && this.dm?.phase !== 'matchEnd' && !this.lobby.isOpen) this.input.lock();
   }
