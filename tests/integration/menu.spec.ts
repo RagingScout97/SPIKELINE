@@ -152,6 +152,8 @@ test('Custom Games hub and Profile: level, XP and profile pictures that unlock w
   await expect(page.locator('#menu .pf-lv')).toContainText('Level 4');
   await page.click('[data-avatar=phantom]');
   await expect(page.locator('[data-avatar=phantom]')).toHaveClass(/sel/);
+  await page.click('[data-wsk-skin=carbon]');
+  await expect(page.locator('[data-wsk-skin=carbon]')).toHaveClass(/on/);
   await shot(page, 'profile-desktop');
   await page.keyboard.press('Escape');
   await expect(page.locator('#menu .mm-player')).toContainText('LEVEL 4');

@@ -31,6 +31,9 @@ import type { Progression } from '../gameplay/Progression';
 import { AVATARS } from '../data/progression';
 import { avatarHtml } from './avatar';
 import { agentArt } from './agentArt';
+import { renderWeaponSkins, applyWeaponSkinsClick, type WeaponSkinsState } from './WeaponSkins';
+import { weaponSkinChoice } from '../gameplay/WeaponSkinChoice';
+import { SKINNABLE_WEAPONS } from '../data/weaponSkins';
 
 export interface MenuCallbacks {
   /** Start (or, online, set up) a match. Return false when the mode is not available yet. */
@@ -124,6 +127,8 @@ export class MainMenu {
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
   private accountPanel: AccountPanel;
+  /** Weapon skin picker on the Profile screen (choice saved by WeaponSkinChoice). */
+  private wsk: WeaponSkinsState = { choice: weaponSkinChoice(), level: 1, weapon: SKINNABLE_WEAPONS[0] };
 
   constructor(root: HTMLElement, private cb: MenuCallbacks, private readonly account: AccountClient, private readonly progress: Progression | null = null) {
     this.accountPanel = new AccountPanel(account, () => { if (this.view === 'account') this.show('account', false); });
@@ -295,6 +300,7 @@ export class MainMenu {
           return `<button class="pf-av${sel ? ' sel' : ''}${locked ? ' locked' : ''}" data-avatar="${a.id}" data-nav role="radio" aria-checked="${sel}" ${locked ? `aria-disabled="true" title="Unlocks at level ${a.level}"` : `title="${esc(a.name)}"`}>
             ${avatarHtml(a, 64)}<span class="pf-avn">${locked ? `Level ${a.level}` : esc(a.name)}</span></button>`;
         }).join('')}</div>
+        ${(this.wsk.level = i.level, renderWeaponSkins(this.wsk))}
         <h2 class="pf-h">Account</h2>
         <div class="acc">${this.accountPanel.render()}</div>
       </div>`;
@@ -685,6 +691,12 @@ export class MainMenu {
     if (bots) { this.draft.bots = bots === 'on'; this.rerenderKeep(`[data-bots="${bots}"]`); return; }
     const team = t.closest<HTMLElement>('[data-team]')?.dataset.team as TeamChoice | undefined;
     if (team) { this.draft.team = team; this.rerenderKeep(`[data-team="${team}"]`); return; }
+    if (this.view === 'account' && t.closest('[data-wsk-weapon],[data-wsk-skin]')) {
+      const skin = t.closest<HTMLElement>('[data-wsk-skin]');
+      if (applyWeaponSkinsClick(t, this.wsk)) this.rerenderKeep(skin ? `[data-wsk-skin="${skin.dataset.wskSkin}"]` : `[data-wsk-weapon="${this.wsk.weapon}"]`);
+      else if (skin?.classList.contains('locked')) this.toast(`Unlocks at ${skin.querySelector('.wsk-lv')?.textContent ?? 'a higher level'}.`);
+      return;
+    }
     const avatar = t.closest<HTMLElement>('[data-avatar]')?.dataset.avatar;
     if (avatar) {
       const a = AVATARS.find(v => v.id === avatar);
