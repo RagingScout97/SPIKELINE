@@ -17,7 +17,8 @@ import { InputManager } from '../utils/InputManager';
 import { CollisionWorld } from '../physics/CollisionWorld';
 import { buildMap, type BuiltMap } from '../map/MapBuilder';
 import { FOUNDRY } from '../map/maps/foundry';
-import { matchMap, mapForMode } from '../map/maps';
+import { matchMap, mapForMode, MATCH_MAPS, SMALL_MAPS } from '../map/maps';
+import { MAP_SHOTS, TOUR, type Shot } from '../data/mapShots';
 import { ARENA } from '../map/maps/arena';
 import { AbilitySystem } from '../abilities/AbilitySystem';
 import { DuelController, type DuelEvent } from '../gameplay/DuelController';
@@ -165,6 +166,25 @@ export class Game {
   private primaryIdx = 0;
   private time = 0;
   private menuCamAngle = 0;
+  /** A fixed menu camera (map picture capture); null = the menu tour. */
+  menuShot: Shot | null = null;
+  /** Menu tour: current shot and seconds into it. */
+  private tourIdx = 0;
+  private tourT = 0;
+  /** Black overlay faded in and out between tour shots. */
+  private menuFade: HTMLDivElement | null = null;
+  /** Callout labels of the loaded map (hidden behind the menu). */
+  private labelCache: { root: THREE.Object3D; list: THREE.Object3D[] } | null = null;
+
+  /** Callout label sprites of the map currently built. */
+  private get labelSprites(): THREE.Object3D[] {
+    if (this.labelCache?.root !== this.map.root) {
+      const list: THREE.Object3D[] = [];
+      this.map.root.traverse((o) => { if ((o as THREE.Sprite).isSprite) list.push(o); });
+      this.labelCache = { root: this.map.root, list };
+    }
+    return this.labelCache.list;
+  }
   private spectateIdx = 0;
   private tmpV = new THREE.Vector3();
   private muzzleOut = { x: 0, y: 0, z: 0 };
@@ -389,6 +409,8 @@ export class Game {
     this.mapDef = def;
     this.sm.setAtmosphere(def.skyColor, def.fogColor);
     this.map = buildMap(def, this.world, this.sm.scene);
+    this.tourIdx = 0;
+    this.tourT = 0;
     const visible = this.minimap.canvas.style.display !== 'none';
     this.minimap.dispose();
     this.minimap = new Minimap(this.uiRoot, def);
@@ -731,6 +753,11 @@ export class Game {
     }
     if (this.state === 'playing' || (this.state === 'paused' && (this.mode === 'duel' || this.netLink))) this.tick(dt);
     else this.menuCamera(dt);
+    if (this.state !== 'menu') {
+      // Labels and the tour fade belong to play / the menu only.
+      for (const l of this.labelSprites) l.visible = true;
+      if (this.menuFade && this.menuFade.style.opacity !== '0') this.menuFade.style.opacity = '0';
+    }
     this.effects.update(dt);
     if (this.match) this.spikeView.update(dt, this.match.spike);
     const ab = this.abilities;
@@ -943,15 +970,69 @@ export class Game {
     f.x = -e[8]; f.y = -e[9]; f.z = -e[10];
   }
 
+  /** Id of the loaded map in the registry ('arena' = Crucible, '' = editor / unknown). */
+  private get mapId(): string {
+    if (this.mapDef === ARENA) return 'arena';
+    return [...MATCH_MAPS, ...SMALL_MAPS].find(m => m.def === this.mapDef)?.id ?? '';
+  }
+
+  /**
+   * Shows a map behind the menu (map picture capture, tests): 5v5 maps get
+   * the backdrop match with its characters, small maps and Crucible just the map.
+   */
+  showMenuMap(id: string): void {
+    const big = MATCH_MAPS.find(m => m.id === id);
+    if (big) { this.requestedMap = id; this.setupMatch(); return; }
+    const small = SMALL_MAPS.find(m => m.id === id);
+    this.loadMap(small ? small.def : ARENA);
+  }
+
+  /** Registry id of the map a mode + map pick plays on ('arena' for 1v1 / training). */
+  private menuMapId(mode: MatchConfig['mode'], mapId: string): string {
+    return mode === 'duel' || mode === 'training' ? 'arena' : mapForMode(mode, mapId).id;
+  }
+
+  /** The map-card camera shot for a map id (picture capture). */
+  cardShot(id: string): Shot | null { return MAP_SHOTS[id]?.card ?? null; }
+
   private menuCamera(dt: number): void {
-    this.menuCamAngle += dt * 0.05;
     const cam = this.sm.camera;
-    const { min, max } = this.mapDef.bounds;
-    const cx = (min[0] + max[0]) / 2, cz = (min[1] + max[1]) / 2;
-    const r = Math.max(max[0] - min[0], max[1] - min[1]) * 0.54;
-    cam.position.set(cx + Math.sin(this.menuCamAngle) * r, 45, cz + Math.cos(this.menuCamAngle) * r);
-    cam.lookAt(cx, 0, cz);
-    this.sm.setZoom(1);
+    for (const l of this.labelSprites) l.visible = false;
+    const shots = MAP_SHOTS[this.mapId]?.tour ?? [];
+    let shot = this.menuShot, k = 0, fade = 0;
+    if (!shot && shots.length) {
+      // Tour: hold each shot, drifting forward, with a short fade through black between shots.
+      this.tourT += dt;
+      if (this.tourT >= TOUR.holdSeconds) { this.tourT -= TOUR.holdSeconds; this.tourIdx = (this.tourIdx + 1) % shots.length; }
+      shot = shots[this.tourIdx % shots.length];
+      k = this.tourT / TOUR.holdSeconds;
+      const half = TOUR.fadeSeconds / 2;
+      fade = shots.length > 1 ? Math.max(0, 1 - this.tourT / half, 1 - (TOUR.holdSeconds - this.tourT) / half) : 0;
+    }
+    if (shot) {
+      const [px, py, pz] = shot.pos, [lx, ly, lz] = shot.look;
+      const len = Math.hypot(lx - px, ly - py, lz - pz) || 1;
+      const d = (shot.drift ?? TOUR.drift) * k / len;
+      cam.position.set(px + (lx - px) * d, py + (ly - py) * d, pz + (lz - pz) * d);
+      cam.lookAt(lx, ly, lz);
+      const fov = shot.fov ?? TOUR.fov;
+      if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    } else {
+      // No shots for this map (editor maps): a slow high orbit.
+      this.menuCamAngle += dt * 0.05;
+      const { min, max } = this.mapDef.bounds;
+      const cx = (min[0] + max[0]) / 2, cz = (min[1] + max[1]) / 2;
+      const r = Math.max(max[0] - min[0], max[1] - min[1]) * 0.54;
+      cam.position.set(cx + Math.sin(this.menuCamAngle) * r, 45, cz + Math.cos(this.menuCamAngle) * r);
+      cam.lookAt(cx, 0, cz);
+      this.sm.setZoom(1);
+    }
+    if (!this.menuFade) {
+      this.menuFade = document.createElement('div');
+      this.menuFade.id = 'menu-fade';
+      this.uiRoot.prepend(this.menuFade);
+    }
+    this.menuFade.style.opacity = fade.toFixed(3);
   }
 
   private fmtTime(t: number): string {
@@ -1296,7 +1377,7 @@ export class Game {
     this.session = s;
     // The menu's lobby screens (ui/LobbyView.ts) show the room / search.
     const lv = this.menu.lobbyView;
-    lv.open(role === 'quick' ? 'search' : 'room', cfg, { isHost: role === 'host', mapName: this.menu.mapName(cfg.mode, cfg.mapId) });
+    lv.open(role === 'quick' ? 'search' : 'room', cfg, { isHost: role === 'host', mapName: this.menu.mapName(cfg.mode, cfg.mapId), mapId: this.menuMapId(cfg.mode, cfg.mapId) });
     lv.setCanStart(role === 'host');
     lv.setBots(s.bots, role === 'host' && MODE_INFO[cfg.mode].maxPlayers > 2);
     lv.onBotsChange = (on) => s.setBots(on);
@@ -1312,7 +1393,7 @@ export class Game {
     s.on('status', (t) => { if (!live()) return; if (s.code) lv.setCode(s.code); lv.setStatus(t); });
     s.on('players', (pl) => {
       if (!live()) return;
-      if (lv.config && lv.config.mode !== s.mode) lv.setMode(s.mode, this.menu.mapName(s.mode, s.mapId));
+      if (lv.config && lv.config.mode !== s.mode) lv.setMode(s.mode, this.menu.mapName(s.mode, s.mapId), this.menuMapId(s.mode, s.mapId));
       if (s.code) lv.setCode(s.code);
       lv.setBots(s.bots, role === 'host' && MODE_INFO[s.mode].maxPlayers > 2);
       lv.setPlayers(pl.map(p => ({ id: String(p.pid), name: p.name, team: MODE_INFO[s.mode].teams ? p.side : null, host: p.host, ready: p.ready, me: p.pid === s.localPid })));

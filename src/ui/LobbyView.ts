@@ -8,6 +8,7 @@
  * the on* hooks to hear what the local player does. Leaving (Cancel / Leave)
  * always closes the view and returns to the menu; onCancel is told first.
  */
+import { mapArt } from './mapArt';
 import { MODE_INFO, type GameMode, type MatchConfig, type TeamChoice } from '../core/matchConfig';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -34,7 +35,7 @@ export interface LobbyView {
   readonly kind: LobbyKind | null;
   /** The match being set up (mode, map, agent, online role/code). */
   readonly config: MatchConfig | null;
-  open(kind: LobbyKind, config: MatchConfig, opts?: { isHost?: boolean; mapName?: string }): void;
+  open(kind: LobbyKind, config: MatchConfig, opts?: { isHost?: boolean; mapName?: string; mapId?: string }): void;
   close(): void;
   /** Room code to show (null while the host is still getting one). */
   setCode(code: string | null): void;
@@ -51,7 +52,7 @@ export interface LobbyView {
   /** Host toggled bot fill (off = custom teams such as 3v2 or 1v1). */
   onBotsChange: ((on: boolean) => void) | null;
   /** The room's real mode / map (a joiner learns them from the host). */
-  setMode(mode: GameMode, mapName?: string): void;
+  setMode(mode: GameMode, mapName?: string, mapId?: string): void;
   /** The local player picked a team (team modes). */
   onTeamChange: ((team: TeamChoice) => void) | null;
   /** The local player toggled Ready. */
@@ -81,6 +82,8 @@ export class LobbyScreen implements LobbyView {
   onSearchExpired: (() => void) | null = null;
   private isHost = false;
   private mapName = '';
+  /** Map id for the picture behind the room header ('' = none). */
+  private mapId = '';
   private code: string | null = null;
   private players: LobbyPlayer[] = [];
   private status = '';
@@ -103,9 +106,10 @@ export class LobbyScreen implements LobbyView {
 
   get isOpen(): boolean { return this.kind !== null; }
 
-  open(kind: LobbyKind, config: MatchConfig, opts: { isHost?: boolean; mapName?: string } = {}): void {
+  open(kind: LobbyKind, config: MatchConfig, opts: { isHost?: boolean; mapName?: string; mapId?: string } = {}): void {
     this.kind = kind;
     this.mapName = opts.mapName ?? config.mapId;
+    this.mapId = opts.mapId ?? config.mapId;
     this.config = config;
     this.isHost = opts.isHost ?? config.online?.role === 'host';
     this.code = config.online?.code ?? null;
@@ -151,10 +155,11 @@ export class LobbyScreen implements LobbyView {
     if (c && f) { c.innerHTML = `${Math.max(1, found)}<small> / ${this.config ? MODE_INFO[this.config.mode].maxPlayers : 10}</small>`; f.textContent = this.fillText(); } else this.render();
   }
   setError(text: string): void { this.error = text; this.canStart = false; this.render(); }
-  setMode(mode: GameMode, mapName?: string): void {
+  setMode(mode: GameMode, mapName?: string, mapId?: string): void {
     if (!this.config) return;
     this.config = { ...this.config, mode };
     if (mapName) this.mapName = mapName;
+    if (mapId) this.mapId = mapId;
     this.render();
   }
 
@@ -208,7 +213,7 @@ export class LobbyScreen implements LobbyView {
       : [this.column('Players', null, this.players, info.maxPlayers)];
     this.el.innerHTML = `${head}
       <div class="mm-body lv-room">
-        <div class="lv-top">
+        <div class="lv-top${mapArt(this.mapId) ? ' photo' : ''}"${mapArt(this.mapId) ? ` style="--map-art:url('${mapArt(this.mapId)}')"` : ''}>
           <div class="lv-codebox">
             <div class="lv-cap">Room code</div>
             <div class="lv-code" id="lv-code">${this.code ? esc(this.code) : '<span class="lv-wait">· · · · ·</span>'}</div>

@@ -23,6 +23,7 @@ import { AGENTS } from '../data/agents';
 import { params } from '../hook';
 import { BOT_DIFFICULTIES, setBotDifficulty, type BotDifficulty } from '../data/bots';
 import { AccountPanel } from './AccountPanel';
+import { mapArt } from './mapArt';
 import type { AccountClient } from '../net/account';
 
 export interface MenuCallbacks {
@@ -288,7 +289,7 @@ export class MainMenu {
         <div class="mm-sub">${MODE_INFO[mode].smallMaps ? 'Small maps for fast fights.' : 'Full 5v5 maps with two spike sites.'}</div>
         <div class="mm-cards maps" role="radiogroup" aria-label="Map">${maps.map(m => `
           <button class="mm-card map ${m.id === sel.id ? 'sel' : ''}" data-map="${esc(m.id)}" data-nav role="radio" aria-checked="${m.id === sel.id}" style="--sky:${esc(m.sky)};--fog:${esc(m.fog)}">
-            <span class="map-art" aria-hidden="true"><i></i><i></i><i></i></span>
+            ${mapArt(m.id) ? `<span class="map-art photo" aria-hidden="true" style="background-image:url('${mapArt(m.id)}')"></span>` : '<span class="map-art" aria-hidden="true"><i></i><i></i><i></i></span>'}
             <span class="map-name">${esc(m.name)}</span>
             <span class="mc-desc">${esc(m.blurb)}</span>
           </button>`).join('')}</div>

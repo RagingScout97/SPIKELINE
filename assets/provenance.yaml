@@ -151,3 +151,33 @@
   licence: {id: CC0-1.0}
   date: 2026-12-12
   ships: true
+- path: assets/maps/foundry.jpg
+  origin: code
+  tool: "rendered from the game itself by tests/integration/mapshots.spec.ts (card shot in src/data/mapShots.ts)"
+  model: "claude-opus-5-5"
+  date: 2026-12-12
+  ships: true
+- path: assets/maps/tidewater.jpg
+  origin: code
+  tool: "rendered from the game itself by tests/integration/mapshots.spec.ts (card shot in src/data/mapShots.ts)"
+  model: "claude-opus-5-5"
+  date: 2026-12-12
+  ships: true
+- path: assets/maps/lanternyard.jpg
+  origin: code
+  tool: "rendered from the game itself by tests/integration/mapshots.spec.ts (card shot in src/data/mapShots.ts)"
+  model: "claude-opus-5-5"
+  date: 2026-12-12
+  ships: true
+- path: assets/maps/coralpoint.jpg
+  origin: code
+  tool: "rendered from the game itself by tests/integration/mapshots.spec.ts (card shot in src/data/mapShots.ts)"
+  model: "claude-opus-5-5"
+  date: 2026-12-12
+  ships: true
+- path: assets/maps/arena.jpg
+  origin: code
+  tool: "rendered from the game itself by tests/integration/mapshots.spec.ts (card shot in src/data/mapShots.ts)"
+  model: "claude-opus-5-5"
+  date: 2026-12-12
+  ships: true
