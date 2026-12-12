@@ -122,6 +122,12 @@ export interface MapDef {
   spawns: { attackers: Vec3T[]; defenders: Vec3T[] };
   /** Deathmatch (tdm / ffa) respawn pool, spread over the whole map. Absent on 5v5 maps. */
   dmSpawns?: Vec3T[];
+  /**
+   * Parkour maps: extra ledge reach (m) while airborne, holding jump and moving
+   * forward (mantling). Absent / 0 on tactical maps, where full cover must stay
+   * unclimbable.
+   */
+  mantle?: number;
   labels: MapLabelDef[];
   callouts: MapCalloutDef[];
   /** Practice dummy positions (Stage 1 target practice). */

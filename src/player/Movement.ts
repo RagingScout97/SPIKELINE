@@ -31,12 +31,24 @@ export interface MoverState {
   justJumped: boolean;
   /** True for the tick the body landed. */
   justLanded: boolean;
+  /** Seconds left in which a jump still works after leaving the ground without jumping. */
+  coyote: number;
+  /** Seconds left of a buffered jump press (pressed in the air, fires on landing). */
+  jumpBuffer: number;
+  /** Jump was held last tick (press detection for the buffer). */
+  jumpHeld: boolean;
+  /**
+   * Extra ledge reach (m) while airborne, holding jump and moving forward
+   * (mantling). 0 on tactical maps; parkour maps turn it on (MapDef.mantle).
+   */
+  mantle: number;
 }
 
 export function createMover(x: number, y: number, z: number, cfg: MovementConfig = MOVEMENT): MoverState {
   return {
     body: { pos: { x, y, z }, vel: { x: 0, y: 0, z: 0 }, radius: cfg.radius, height: cfg.standHeight, grounded: false },
     crouch: 0, crouching: false, jumpCooldown: 0, justJumped: false, justLanded: false,
+    coyote: 0, jumpBuffer: 0, jumpHeld: false, mantle: 0,
   };
 }
 
@@ -98,12 +110,19 @@ export function stepMover(m: MoverState, intent: MoveIntent, world: CollisionWor
     }
   }
 
-  // Jump.
-  if (intent.jump && b.grounded && m.jumpCooldown <= 0 && !m.crouching) {
+  // Jump: held jump, or a press buffered from just before landing; allowed on the
+  // ground or within the coyote window after walking off an edge.
+  if (b.grounded) m.coyote = cfg.coyoteTime;
+  else m.coyote = Math.max(0, m.coyote - dt);
+  if (intent.jump && !m.jumpHeld) m.jumpBuffer = cfg.jumpBuffer;
+  else m.jumpBuffer = Math.max(0, m.jumpBuffer - dt);
+  m.jumpHeld = intent.jump;
+  if ((intent.jump || m.jumpBuffer > 0) && (b.grounded || m.coyote > 0) && m.jumpCooldown <= 0 && !m.crouching) {
     b.vel.y = cfg.jumpVelocity;
     b.grounded = false;
     m.jumpCooldown = cfg.jumpCooldown;
     m.justJumped = true;
+    m.coyote = 0; m.jumpBuffer = 0;
   }
 
   // Gravity.
@@ -112,7 +131,10 @@ export function stepMover(m: MoverState, intent: MoveIntent, world: CollisionWor
   const wasGrounded = b.grounded;
   // Sub-steps: a long frame must not carry the body through a thin wall.
   const n = Math.max(1, Math.ceil(dt / cfg.maxSubStep - 1e-6));
-  for (let i = 0; i < n; i++) world.moveBody(b, dt / n, cfg.stepHeight, cfg.ledgeClimb);
+  // Mantling: airborne, holding jump and pushing forward reaches higher ledges.
+  const mantling = m.mantle > 0 && intent.jump && intent.forward > 0.1;
+  const ledge = cfg.ledgeClimb + (mantling ? m.mantle : 0);
+  for (let i = 0; i < n; i++) world.moveBody(b, dt / n, cfg.stepHeight, ledge);
   if (!wasGrounded && b.grounded) m.justLanded = true;
   if (b.grounded && b.vel.y < 0) b.vel.y = 0;
 }

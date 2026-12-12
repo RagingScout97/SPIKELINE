@@ -37,6 +37,10 @@ export const MOVEMENT = {
   crouchRate: 12,
   /** Minimum time between jumps (s), prevents bunny-hop spam. */
   jumpCooldown: 0.25,
+  /** Coyote time (s): a jump still works this long after walking off an edge. */
+  coyoteTime: 0.1,
+  /** Jump buffer (s): a jump pressed this long before landing fires on touchdown. */
+  jumpBuffer: 0.12,
 } as const;
 
 export type MovementConfig = typeof MOVEMENT;

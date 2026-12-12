@@ -407,6 +407,7 @@ export class Game {
     this.map.dispose();
     this.world.clear();
     this.mapDef = def;
+    for (const c of this.combatants) c.mover.mantle = def.mantle ?? 0;
     this.sm.setAtmosphere(def.skyColor, def.fogColor);
     this.map = buildMap(def, this.world, this.sm.scene);
     this.tourIdx = 0;
@@ -422,6 +423,7 @@ export class Game {
 
   private createCombatant(name: string, team: TeamId, isPlayer: boolean): Combatant {
     const c = new Combatant(this.nextId++, name, team, isPlayer, GAME.maxHealth);
+    c.mover.mantle = this.mapDef.mantle ?? 0;
     this.combatants.push(c);
     if (!isPlayer) {
       const t = this.mode === 'ffa' ? FFA_COLORS[(c.id - 1) % FFA_COLORS.length] : TEAMS[team];
