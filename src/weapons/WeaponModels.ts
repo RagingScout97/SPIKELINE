@@ -177,6 +177,9 @@ function edgeGeo(): THREE.BufferGeometry {
 
 type Role = 'body' | 'mid' | 'frame' | 'steel' | 'accent' | 'glow' | 'rubber' | 'wood' | 'brass' | 'lens';
 
+/** Draw order for flush faces: higher wins (body panels lowest, trim and glow on top). */
+const ROLE_DEPTH_BIAS: Record<Role, number> = { body: 0, wood: 0, mid: 1, frame: 2, steel: 2, rubber: 2, brass: 2, accent: 3, glow: 4, lens: 4 };
+
 const FACTORY = WEAPON_SKINS[0];
 
 /** Base colour, specular, shininess per role for the factory finish. */
@@ -282,6 +285,10 @@ function roleMat(role: Role, skin: WeaponSkinDef, accent: string): THREE.MeshPho
   }
   if (role === 'body' && skin.id === 'gold') spec = '#fff1c0';
   m = new THREE.MeshPhongMaterial({ color, specular: spec, shininess: shine, flatShading: true });
+  // Detail parts lie flush on the body: a depth bias per role makes trim win over
+  // the panel under it instead of flickering (z-fighting).
+  const bias = ROLE_DEPTH_BIAS[role];
+  if (bias) { m.polygonOffset = true; m.polygonOffsetFactor = -bias; m.polygonOffsetUnits = -bias * 2; }
   if (glow > 0) { m.emissive.set(color); m.emissiveIntensity = glow; }
   if ((role === 'body' || role === 'mid') && skin.pattern !== 'solid') addPattern(m, skin, role === 'mid' ? 0.85 : 1);
   m.name = `weapon:${key}`;

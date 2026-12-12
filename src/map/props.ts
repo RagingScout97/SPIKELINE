@@ -27,7 +27,14 @@ const GEOS: Record<GeoKey, () => THREE.BufferGeometry> = {
   cone12: () => new THREE.ConeGeometry(0.5, 1, 12),
 };
 
+/** Props (trim, plinths, ledges) are often flush with a wall or floor face: bias them in front so they never z-fight. */
 function makeMaterial(k: MatKey): THREE.Material {
+  const m = baseMaterial(k);
+  m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4;
+  return m;
+}
+
+function baseMaterial(k: MatKey): THREE.Material {
   if (k === 'leaf') return new THREE.MeshLambertMaterial({ flatShading: true });
   if (k === 'glow') return new THREE.MeshBasicMaterial({ fog: true });
   if (k === 'glass') return new THREE.MeshLambertMaterial({ emissive: '#0d1520' });

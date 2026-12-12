@@ -110,3 +110,13 @@ describe('aim alignment', () => {
     }
   });
 });
+
+describe('no z-fighting on flush trim', () => {
+  it('trim materials are depth-biased in front of the body panels they sit on', () => {
+    const mats = new Set<THREE.Material>();
+    buildWeaponModel('rifle').traverse((o) => { const m = (o as THREE.Mesh).material; if (m) mats.add(m as THREE.Material); });
+    const biased = [...mats].filter((m) => m.polygonOffset && m.polygonOffsetFactor < 0);
+    expect(biased.length).toBeGreaterThan(0);
+    expect(biased.length).toBeLessThan(mats.size); // body panels stay unbiased
+  });
+});
