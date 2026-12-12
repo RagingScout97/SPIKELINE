@@ -395,6 +395,20 @@ export function segmentBoxDist2(o: V3, d: V3, len: number, minX: number, minY: n
 const RAY_RESULT = { t: 0, axis: 0, sign: 0 };
 
 function rayRamp(world: CollisionWorld, r: Ramp, o: V3, d: V3, maxT: number): { t: number; normal: V3 } | null {
+  // The ramp is a solid wedge: footprint × [baseY, surface]. A ray entering its
+  // bounding box below the surface hits a side / back face there; one entering
+  // above can only hit the sloped top (the plane test below).
+  const top = Math.max(r.y0, r.y1);
+  const box = rayBox(o, d, r.minX, r.baseY, r.minZ, r.maxX, top, r.maxZ, maxT);
+  if (!box) return null;
+  const ex = o.x + d.x * box.t, ez = o.z + d.z * box.t, ey = o.y + d.y * box.t;
+  const surf = world.rampHeight(r, ex, ez);
+  if (surf !== null && ey <= surf + 1e-6 && box.axis !== 1) {
+    return { t: box.t, normal: { x: box.axis === 0 ? box.sign : 0, y: 0, z: box.axis === 2 ? box.sign : 0 } };
+  }
+  if (surf !== null && ey <= surf + 1e-6 && box.axis === 1 && box.sign < 0) {
+    return { t: box.t, normal: { x: 0, y: -1, z: 0 } }; // from below, through the base
+  }
   // Plane of the ramp surface: y = y0 + k * (u - uMin), u = x or z.
   const len = r.axis === 'x' ? r.maxX - r.minX : r.maxZ - r.minZ;
   const k = (r.y1 - r.y0) / len;

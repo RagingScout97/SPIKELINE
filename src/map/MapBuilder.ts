@@ -144,10 +144,13 @@ export function rampGeometry(r: MapRampDef): THREE.BufferGeometry {
   const B = [[x0, b, z0], [x1, b, z0], [x1, b, z1], [x0, b, z1]] as const;
   const quads: (readonly (readonly [number, number, number])[])[] = [
     [T[0], T[3], T[2], T[1]], // top
-    [B[0], B[1], T[1], T[0]], // -z side
-    [B[1], B[2], T[2], T[1]], // +x side
-    [B[2], B[3], T[3], T[2]], // +z side
-    [B[3], B[0], T[0], T[3]], // -x side
+    // Sides wound counter-clockwise seen from outside (they were inside-out:
+    // invisible from outside, visible from under the ramp).
+    [T[0], T[1], B[1], B[0]], // -z side
+    [T[1], T[2], B[2], B[1]], // +x side
+    [T[2], T[3], B[3], B[2]], // +z side
+    [T[3], T[0], B[0], B[3]], // -x side
+    [B[0], B[1], B[2], B[3]], // bottom
   ];
   const posArr: number[] = [];
   for (const qd of quads) {
