@@ -11,9 +11,9 @@
  * Usage: `const m = surfaceMaterial('brick'); mesh.material = m;` (instance colours tint it).
  */
 import * as THREE from 'three';
-import { SURFACE_MACRO, SURFACES, type SurfaceMat, type SurfaceSpec } from '../data/surfaces';
+import { PHOTO_SURFACES, SURFACE_MACRO, SURFACES, isPhotoMat, type PhotoMat, type ProcMat, type SurfaceMat, type SurfaceSpec } from '../data/surfaces';
 
-type TexMat = Exclude<SurfaceMat, 'plain'>;
+type TexMat = ProcMat;
 
 // ---------------------------------------------------------------- texture drawing (pure maths)
 
@@ -165,6 +165,115 @@ function texture(mat: TexMat, spec: SurfaceSpec): { tex: THREE.CanvasTexture; me
   return out;
 }
 
+// ---------------------------------------------------------------- photo textures
+
+/** Texture files, resolved by Vite (hashed in the folder build, inlined in the single file). */
+const PHOTO_URLS: Record<PhotoMat, { color: string; normal: string }> = {
+  asphalt: { color: new URL('../../assets/textures/asphalt_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/asphalt_normal.jpg', import.meta.url).href },
+  slab: { color: new URL('../../assets/textures/slab_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/slab_normal.jpg', import.meta.url).href },
+  cement: { color: new URL('../../assets/textures/cement_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/cement_normal.jpg', import.meta.url).href },
+  brickwork: { color: new URL('../../assets/textures/brickwork_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/brickwork_normal.jpg', import.meta.url).href },
+  plaster: { color: new URL('../../assets/textures/plaster_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/plaster_normal.jpg', import.meta.url).href },
+  sheet: { color: new URL('../../assets/textures/sheet_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/sheet_normal.jpg', import.meta.url).href },
+  tread: { color: new URL('../../assets/textures/tread_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/tread_normal.jpg', import.meta.url).href },
+  planks: { color: new URL('../../assets/textures/planks_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/planks_normal.jpg', import.meta.url).href },
+  paving: { color: new URL('../../assets/textures/paving_color.jpg', import.meta.url).href, normal: new URL('../../assets/textures/paving_normal.jpg', import.meta.url).href },
+};
+
+interface PhotoTex { color: THREE.Texture; normal: THREE.Texture; ready: { value: number } }
+const photoCache = new Map<PhotoMat, PhotoTex>();
+const loader = typeof document !== 'undefined' ? new THREE.TextureLoader() : null;
+
+/** Colour + normal textures for a photo material (loaded once; `ready` turns 1 when both are in). */
+function photoTexture(mat: PhotoMat): PhotoTex {
+  const hit = photoCache.get(mat);
+  if (hit) return hit;
+  const ready = { value: 0 };
+  let pending = 2;
+  const done = () => { if (--pending === 0) ready.value = 1; };
+  const load = (url: string, srgb: boolean) => {
+    const t = loader!.load(url, done, undefined, done);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = anisotropy;
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    return t;
+  };
+  const out = { color: load(PHOTO_URLS[mat].color, true), normal: load(PHOTO_URLS[mat].normal, false), ready };
+  photoCache.set(mat, out);
+  return out;
+}
+
+/** Shared world-space projection: picks the face's plane and an upright tangent frame. */
+const PROJECT_GLSL = `
+  vec3 surfN = normalize(vWNormal), an = abs(surfN);
+  vec3 axN = an.y > 0.5 ? vec3(0.0, sign(surfN.y), 0.0) : (an.x > an.z ? vec3(sign(surfN.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(surfN.z)));
+  // Bitangent: up the wall on vertical faces, toward -Z on floors; tangent completes a right-handed frame.
+  vec3 axB = an.y > 0.5 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
+  vec3 axT = cross(axB, axN);
+  vec2 suv = vec2(dot(vWPos, axT), dot(vWPos, axB));`;
+
+function photoMaterial(mat: PhotoMat, opacity: number, color: THREE.ColorRepresentation): THREE.MeshLambertMaterial {
+  const spec = PHOTO_SURFACES[mat], tex = photoTexture(mat);
+  const m = new THREE.MeshLambertMaterial({ color, transparent: opacity < 1, opacity });
+  m.defines = { SURF_TEX: '', SURF_PHOTO: '' };
+  m.customProgramCacheKey = () => 'surface-photo';
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uColorTex = { value: tex.color };
+    shader.uniforms.uNormalTex = { value: tex.normal };
+    shader.uniforms.uReady = tex.ready;
+    shader.uniforms.uScale = { value: spec.scale };
+    shader.uniforms.uTint = { value: spec.tint };
+    shader.uniforms.uNormalStr = { value: spec.normal };
+    shader.uniforms.uGain = { value: spec.gain };
+    shader.uniforms.uMacro = { value: new THREE.Vector2(1 / SURFACE_MACRO.period, SURFACE_MACRO.strength) };
+    shader.vertexShader = worldVaryings(shader.vertexShader);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vWPos;
+        varying vec3 vWNormal;
+        uniform sampler2D uColorTex, uNormalTex;
+        uniform float uReady, uScale, uTint, uNormalStr, uGain;
+        uniform vec2 uMacro;
+        ${NOISE_GLSL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        ${PROJECT_GLSL}
+        vec2 tuv = suv / uScale;
+        vec3 photo = mix(vec3(0.6), texture2D(uColorTex, tuv).rgb * uGain, uReady);
+        diffuseColor.rgb = mix(vec3(1.0), diffuseColor.rgb, uTint) * photo;
+        float mac = surfNoise(suv * uMacro.x) * 0.65 + surfNoise(suv * uMacro.x * 2.7 + 13.1) * 0.35;
+        diffuseColor.rgb *= 1.0 + (mac - 0.5) * 2.0 * uMacro.y;
+        if (an.y < 0.5) diffuseColor.rgb *= mix(0.72, 1.0, clamp(vWPos.y / 2.0, 0.0, 1.0));`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        vec3 nt = texture2D(uNormalTex, tuv).xyz * 2.0 - 1.0;
+        nt.xy *= uNormalStr * uReady;
+        vec3 nw = normalize(axT * nt.x + axB * nt.y + surfN * max(nt.z, 0.05));
+        normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);`);
+  };
+  return m;
+}
+
+const NOISE_GLSL = `float surfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float surfNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(surfHash(i), surfHash(i + vec2(1.0, 0.0)), u.x), mix(surfHash(i + vec2(0.0, 1.0)), surfHash(i + vec2(1.0, 1.0)), u.x), u.y);
+        }`;
+
+/** Adds world position / normal varyings (instance rotation included) to a vertex shader. */
+function worldVaryings(vs: string): string {
+  return vs
+    .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNormal;')
+    .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+      vec4 wp4 = vec4(transformed, 1.0);
+      vec3 wn3 = objectNormal;
+      #ifdef USE_INSTANCING
+        wp4 = instanceMatrix * wp4;
+        wn3 = mat3(instanceMatrix) * wn3;
+      #endif
+      wp4 = modelMatrix * wp4;
+      vWPos = wp4.xyz;
+      vWNormal = normalize(mat3(modelMatrix) * wn3);`);
+}
+
 /**
  * A Lambert material for map surfaces. Colour comes from `color` or instance
  * colours; the texture only modulates brightness (keeps each map's palette).
@@ -172,10 +281,11 @@ function texture(mat: TexMat, spec: SurfaceSpec): { tex: THREE.CanvasTexture; me
  */
 export function surfaceMaterial(mat: SurfaceMat, opts: { opacity?: number; color?: THREE.ColorRepresentation } = {}): THREE.MeshLambertMaterial {
   const opacity = opts.opacity ?? 1;
+  if (isPhotoMat(mat)) return photoMaterial(mat, opacity, opts.color ?? '#ffffff');
   const m = new THREE.MeshLambertMaterial({ color: opts.color ?? '#ffffff', transparent: opacity < 1, opacity });
   const textured = mat !== 'plain';
-  const spec = textured ? SURFACES[mat] : null;
-  const tex = textured ? texture(mat, spec!) : null;
+  const spec = textured ? SURFACES[mat as ProcMat] : null;
+  const tex = textured ? texture(mat as ProcMat, spec!) : null;
   if (textured) m.defines = { SURF_TEX: '' };
   m.customProgramCacheKey = () => (textured ? 'surface-tex' : 'surface-plain');
   m.onBeforeCompile = (shader) => {
@@ -185,16 +295,7 @@ export function surfaceMaterial(mat: SurfaceMat, opts: { opacity?: number; color
     shader.uniforms.uContrast = { value: spec?.contrast ?? 0 };
     shader.uniforms.uMean = { value: tex?.mean ?? 1 };
     shader.uniforms.uMacro = { value: new THREE.Vector2(1 / SURFACE_MACRO.period, SURFACE_MACRO.strength) };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNormal;')
-      .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-        vec4 wp4 = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-          wp4 = instanceMatrix * wp4;
-        #endif
-        wp4 = modelMatrix * wp4;
-        vWPos = wp4.xyz;
-        vWNormal = normalize(mat3(modelMatrix) * objectNormal);`);
+    shader.vertexShader = worldVaryings(shader.vertexShader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWPos;

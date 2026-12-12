@@ -16,20 +16,29 @@
  * into boxes, coloured per zone). Doorways are walkable cells cut through a
  * building strip with a lintel above; windows are cut cells with a sill and a header.
  */
-import { box, span, stairs, type MapBlockDef, type MapDef, type MapRampDef, type NavNodeDef } from '../MapTypes';
+import { box, span, stairs, type MapBlockDef, type MapDef, type MapPropDef, type MapRampDef, type NavNodeDef } from '../MapTypes';
+import type { SurfaceMat } from '../../data/surfaces';
 
 // ---------------------------------------------------------------- palette
 
 type Theme = 'atk' | 'def' | 'A' | 'B' | 'mid';
 
-interface ThemeStyle { wall: string; floor: string; trim: string; cover: string; coverAlt: string; height: number }
+interface ThemeStyle {
+  wall: string; floor: string; trim: string; cover: string; coverAlt: string; height: number;
+  /** Photo materials: building walls, ground, and the painted accent trim. */
+  wallMat: SurfaceMat; floorMat: SurfaceMat;
+  /** Wall dressing: skirting / cornice / pilaster colour, and window frame colour. */
+  dress: string; frame: string;
+}
 
+// Each zone keeps its colour identity (red attack, blue defence, amber A, teal B,
+// violet mid) as paint and brick tone over real photo textures.
 const STYLE: Record<Theme, ThemeStyle> = {
-  atk: { wall: '#b5523f', floor: '#d99a7e', trim: '#7e3326', cover: '#8a5a3a', coverAlt: '#c7743f', height: 6 },
-  def: { wall: '#3d6fb3', floor: '#8fb0dc', trim: '#24477a', cover: '#4f5f78', coverAlt: '#6f8fbf', height: 6 },
-  A:   { wall: '#d98b3a', floor: '#ead0a0', trim: '#9c5a1e', cover: '#b0702c', coverAlt: '#c99b55', height: 6 },
-  B:   { wall: '#2f8f83', floor: '#9fd3b4', trim: '#1d5e57', cover: '#3a6e4f', coverAlt: '#5aa878', height: 5.5 },
-  mid: { wall: '#6f5c9f', floor: '#a6a1b6', trim: '#463a6b', cover: '#7d7690', coverAlt: '#9a7fc9', height: 5 },
+  atk: { wall: '#d08a72', floor: '#c9b2a4', trim: '#8c3a2c', cover: '#c8a27a', coverAlt: '#b5523f', height: 6, wallMat: 'brickwork', floorMat: 'asphalt', dress: '#a39c94', frame: '#5a2a22' },
+  def: { wall: '#7ea3d6', floor: '#b8c4d4', trim: '#2d5590', cover: '#c8a27a', coverAlt: '#3d6fb3', height: 6, wallMat: 'plaster', floorMat: 'slab', dress: '#9aa3b0', frame: '#24477a' },
+  A:   { wall: '#f0c590', floor: '#d6c7ac', trim: '#a8642a', cover: '#c8a27a', coverAlt: '#d98b3a', height: 6, wallMat: 'brickwork', floorMat: 'asphalt', dress: '#b5aa98', frame: '#6b4220' },
+  B:   { wall: '#7fc4b4', floor: '#b4c9bd', trim: '#1d6e64', cover: '#c8a27a', coverAlt: '#2f8f83', height: 5.5, wallMat: 'plaster', floorMat: 'asphalt', dress: '#97a6a0', frame: '#1d5e57' },
+  mid: { wall: '#c2bad6', floor: '#c4c0cc', trim: '#5a4c86', cover: '#c8a27a', coverAlt: '#7d68b8', height: 5, wallMat: 'cement', floorMat: 'paving', dress: '#8f8a9c', frame: '#463a6b' },
 };
 
 /** Zone of a point; matches the floor partition below. */
@@ -124,7 +133,7 @@ const floorRects: [number, number, number, number, Theme][] = [
   [26, -65, 55, 65, 'A'], [14, -50, 26, 49, 'A'],
   [-14, -50, 14, 49, 'mid'],
 ];
-for (const [x0, z0, x1, z1, t] of floorRects) blocks.push(span(x0, z0, x1, z1, -1, 1, STYLE[t].floor, 'floor'));
+for (const [x0, z0, x1, z1, t] of floorRects) blocks.push({ ...span(x0, z0, x1, z1, -1, 1, STYLE[t].floor, 'floor'), mat: STYLE[t].floorMat });
 
 // Buildings: greedy-merge solid cells of the same zone into boxes.
 {
@@ -144,7 +153,7 @@ for (const [x0, z0, x1, z1, t] of floorRects) blocks.push(span(x0, z0, x1, z1, -
         z1++;
       }
       for (let zz = z; zz < z1; zz++) for (let xx = x; xx < x1; xx++) used[cell(xx, zz)] = 1;
-      blocks.push(span(x, z, x1, z1, 0, STYLE[t].height, STYLE[t].wall, 'wall'));
+      blocks.push({ ...span(x, z, x1, z1, 0, STYLE[t].height, STYLE[t].wall, 'wall'), mat: STYLE[t].wallMat });
     }
   }
 }
@@ -152,12 +161,12 @@ for (const [x0, z0, x1, z1, t] of floorRects) blocks.push(span(x0, z0, x1, z1, -
 // Doorway lintels and window sills/headers.
 for (const o of openings) {
   const s = STYLE[themeAt((o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2)];
-  if (o.sill > 0) blocks.push(span(o.x0, o.z0, o.x1, o.z1, 0, o.sill, s.wall, 'wall'));
+  if (o.sill > 0) blocks.push({ ...span(o.x0, o.z0, o.x1, o.z1, 0, o.sill, s.wall, 'wall'), mat: s.wallMat });
   blocks.push(span(o.x0, o.z0, o.x1, o.z1, o.top, s.height - o.top, s.trim, 'trim'));
 }
 
 // Outer boundary walls (just outside the bounds).
-const BND = '#4a4858';
+const BND = '#a29c96';
 blocks.push(
   span(MIN_X - 1, MIN_Z - 1, MAX_X + 1, MIN_Z, -1, 9, BND, 'boundary'),
   span(MIN_X - 1, MAX_Z, MAX_X + 1, MAX_Z + 1, -1, 9, BND, 'boundary'),
@@ -166,7 +175,7 @@ blocks.push(
 );
 
 // Ceilings over the short indoor passages.
-const CEIL = '#57536a';
+const CEIL = '#8a8794';
 blocks.push(
   span(-49, -10, -45, 4, 3.6, 0.5, CEIL, 'ceiling'),   // B Tunnel
   span(-22, -3, -16, 1, 3.4, 0.5, CEIL, 'ceiling'),    // B Link hall
@@ -175,22 +184,30 @@ blocks.push(
 
 // --- Elevation
 // A Heaven: 2.4 m platform in the north-west corner of A Site, stairs from the south.
-blocks.push(span(22, 32, 30, 40, 0, 2.4, STYLE.A.coverAlt, 'floor'));
-blocks.push(...stairs(22, 24, 25, 32, 0, 2.4, 8, 'z', 1, STYLE.A.floor));
-blocks.push(span(29.5, 33, 30, 39, 2.4, 1.0, STYLE.A.trim, 'cover'));      // heaven parapet (crouch-peek)
+blocks.push({ ...span(22, 32, 30, 40, 0, 2.4, '#d9b98f', 'floor'), mat: 'slab' });
+blocks.push(...stairs(22, 24, 25, 32, 0, 2.4, 8, 'z', 1, '#cfc4b4').map(b => ({ ...b, mat: 'cement' as const })));
+blocks.push({ ...span(29.5, 33, 30, 39, 2.4, 1.0, STYLE.A.coverAlt, 'cover'), mat: 'sheet' });      // heaven parapet (crouch-peek)
 // B Balcony: 2.5 m platform in the north-west corner of B Site, reached by a ramp.
-blocks.push(span(-52, 30, -44, 40, 0, 2.5, STYLE.B.coverAlt, 'floor'));
-blocks.push(span(-44.5, 31, -44, 37, 2.5, 1.0, STYLE.B.trim, 'cover'));    // balcony parapet
+blocks.push({ ...span(-52, 30, -44, 40, 0, 2.5, '#a9c4b8', 'floor'), mat: 'slab' });
+blocks.push({ ...span(-44.5, 31, -44, 37, 2.5, 1.0, STYLE.B.coverAlt, 'cover'), mat: 'sheet' });    // balcony parapet
 blocks.push(span(-49, 21, -48.5, 26, 0, 2.7, STYLE.B.trim, 'wall'));      // ramp railing
 blocks.push(span(-49, 26, -48.5, 30, 0, 3.5, STYLE.B.trim, 'wall'));
 const ramps: MapRampDef[] = [
-  { min: [-52, 18], max: [-49, 30], axis: 'z', y0: 0, y1: 2.5, baseY: 0, color: STYLE.B.floor },
+  { min: [-52, 18], max: [-49, 30], axis: 'z', y0: 0, y1: 2.5, baseY: 0, color: '#b9c4bd', mat: 'cement' },
 ];
 
 // --- Cover: crates (1 m crouch-peek, 1.6-2.2 m full), barriers, pillars.
-const crate = (t: Theme, cx: number, cz: number, w: number, d: number, h: number, alt = false) =>
-  blocks.push(box(cx, cz, w, d, 0, h, alt ? STYLE[t].coverAlt : STYLE[t].cover, 'cover'));
-const pillar = (t: Theme, cx: number, cz: number) => blocks.push(box(cx, cz, 1, 1, 0, 4.5, STYLE[t].trim, 'wall'));
+const props: MapPropDef[] = [];
+/** Cover crate: wooden (planks, with a frame) or, `alt`, a painted steel box. */
+const crate = (t: Theme, cx: number, cz: number, w: number, d: number, h: number, alt = false) => {
+  blocks.push({ ...box(cx, cz, w, d, 0, h, alt ? STYLE[t].coverAlt : STYLE[t].cover, 'cover'), mat: alt ? 'sheet' : 'planks' });
+  if (!alt) props.push({ kind: 'crateframe', pos: [cx, 0, cz], size: [w, h, d], color: '#7a5a3a' });
+};
+const pillar = (t: Theme, cx: number, cz: number) => {
+  blocks.push({ ...box(cx, cz, 1, 1, 0, 4.5, STYLE[t].dress, 'wall'), mat: 'cement' });
+  props.push({ kind: 'deco', pos: [cx, 0, cz], size: [1.16, 0.5, 1.16], mat: 'cement', color: '#7d7872' });
+  props.push({ kind: 'deco', pos: [cx, 4.2, cz], size: [1.2, 0.3, 1.2], mat: 'cement', color: STYLE[t].dress });
+};
 
 // Attacker spawn / lobbies
 crate('atk', -12, -61, 2, 2, 1.2); crate('atk', 12, -61, 2, 2, 1.2, true);
@@ -231,6 +248,137 @@ crate('A', 48, 19, 2, 2, 1.0);
 // Rotates / defender spawn
 crate('A', 43.1, 47, 1.4, 1.4, 1.0); crate('B', -43.1, 47, 1.4, 1.4, 1.0);
 crate('def', -12, 61, 2, 2, 1.2); crate('def', 12, 61, 2, 2, 1.2, true);
+
+// ---------------------------------------------------------------- dressing
+
+/** Deterministic 0..1 hash for dressing variety. */
+const h01 = (a: number, b: number, salt = 0) => { const v = Math.sin(a * 12.9898 + b * 78.233 + salt * 4.1) * 43758.5453; return v - Math.floor(v); };
+
+// Wall structure: every exposed wall face (solid cell next to walkable space) gets a
+// concrete skirting, a cornice under the top, pilasters every ~6 m and, between
+// them, fake windows or wall-mounted AC units. Purely visual: colliders are unchanged.
+{
+  const ROOFED: [number, number, number, number][] = [[-49, -10, -45, 4], [-24, -3, -14, 1], [14, -3, 24, 1]];
+  const roofed = (x: number, z: number) => ROOFED.some(([x0, z0, x1, z1]) => x >= x0 && x < x1 && z >= z0 && z < z1);
+  const inGrid = (x: number, z: number) => x >= MIN_X && x < MAX_X && z >= MIN_Z && z < MAX_Z;
+  const isOpen = (x: number, z: number) => inGrid(x, z) && grid[cell(x, z)] === OPEN;
+  const isSolid = (x: number, z: number) => !inGrid(x, z) || grid[cell(x, z)] === SOLID;
+  // dirs: outward normal of the face; yaw turns a prop's +Z front to that normal.
+  const dirs: [number, number, number][] = [[0, -1, Math.PI], [0, 1, 0], [-1, 0, -Math.PI / 2], [1, 0, Math.PI / 2]];
+  for (const [dx, dz, yaw] of dirs) {
+    const alongX = dz !== 0;
+    const outer = alongX ? [MIN_Z, MAX_Z] : [MIN_X, MAX_X], inner = alongX ? [MIN_X, MAX_X] : [MIN_Z, MAX_Z];
+    for (let o = outer[0]; o < outer[1]; o++) {
+      // Start of the current run, or null (coordinates can be negative, so no numeric sentinel).
+      let start: number | null = null, runTheme: Theme | null = null, runRoof = false;
+      for (let i = inner[0]; i <= inner[1]; i++) {
+        const x = alongX ? i : o, z = alongX ? o : i;
+        const face = i < inner[1] && isSolid(x, z) && isOpen(x + dx, z + dz);
+        const t = face ? themeAt(x + 0.5, z + 0.5) : null, rf = face && roofed(x + dx, z + dz);
+        if (start !== null && (!face || t !== runTheme || rf !== runRoof)) {
+          dressRun(alongX, o, start, i, dx, dz, yaw, runTheme!, runRoof);
+          start = null;
+        }
+        if (face && start === null) { start = i; runTheme = t; runRoof = rf; }
+      }
+    }
+  }
+
+  /** Dresses the face of cells `a..b` (along X when `alongX`) in row/column `o`. */
+  function dressRun(alongX: boolean, o: number, a: number, b: number, dx: number, dz: number, yaw: number, t: Theme, roof: boolean): void {
+    const st = STYLE[t], L = b - a, H = roof ? 3.4 : st.height;
+    // Face plane: the cell edge toward the open side.
+    const plane = alongX ? (dz > 0 ? o + 1 : o) : (dx > 0 ? o + 1 : o);
+    /** A box hugging the face: `u0..u1` along it, `depth` out from it, `y0..y0+h`. */
+    const strip = (u0: number, u1: number, y0: number, h: number, depth: number, mat: SurfaceMat, color: string) => {
+      const n = alongX ? dz : dx, c = plane + n * depth / 2, mid = (u0 + u1) / 2, len = u1 - u0;
+      props.push({ kind: 'deco', pos: alongX ? [mid, y0, c] : [c, y0, mid], size: alongX ? [len, h, depth] : [depth, h, len], mat, color });
+    };
+    const onFace = (u: number, y: number, out = 0): [number, number, number] =>
+      alongX ? [u, y, plane + dz * out] : [plane + dx * out, y, u];
+    strip(a, b, 0, 0.45, 0.1, 'cement', '#78736d');
+    if (!roof) strip(a - 0.12, b + 0.12, H - 0.32, 0.32, 0.2, 'cement', st.dress);
+    const bays = L >= 7 ? Math.round(L / 6) : 1;
+    for (let k = 1; k < bays; k++) {
+      const u = a + (k * L) / bays;
+      strip(u - 0.3, u + 0.3, 0, H - (roof ? 0 : 0.32), 0.16, 'cement', st.dress);
+      if (!roof && h01(u, o, 3) > 0.7) strip(u + 0.45, u + 0.6, 0.3, H - 0.5, 0.14, 'sheet', '#8c9196'); // downpipe
+    }
+    if (roof) {
+      // Service pipes along tunnel walls.
+      const u = (a + b) / 2;
+      props.push({ kind: 'pipe', pos: onFace(u, 2.9, 0.28), yaw: alongX ? 0 : Math.PI / 2, size: [L, 0.24, 0], color: '#7d858c' });
+      props.push({ kind: 'pipe', pos: onFace(u, 3.2, 0.2), yaw: alongX ? 0 : Math.PI / 2, size: [L, 0.14, 0], color: '#a2683c' });
+      return;
+    }
+    const bay = L / bays;
+    if (bay < 3 || H < 4.9) return;
+    for (let k = 0; k < bays; k++) {
+      const u = a + (k + 0.5) * bay, r = h01(u, o, 7);
+      if (r < 0.18) props.push({ kind: 'ac', pos: onFace(u, 2.5), yaw });
+      else if (r < 0.9) props.push({ kind: 'window', pos: onFace(u, 2.6), yaw, size: [Math.min(2.2, bay - 1.4), 1.5, 0], color: st.frame });
+    }
+  }
+}
+
+// Street furniture against walls (all clear of nav lines; the map tests check it).
+const bins = (x: number, z: number, n: number, yaw: number, color = '#2f6b3f') => {
+  for (let i = 0; i < n; i++) props.push({ kind: 'bin', pos: [x + i * 0.76, 0, z], yaw, color: i % 2 ? '#2b4f7a' : color });
+};
+// Lobbies: a dumpster, bins and barrels along the back walls.
+props.push({ kind: 'dumpster', pos: [-42, 0, -61.35], yaw: Math.PI, color: '#2f5c6e' });
+bins(-30.5, -61.5, 2, Math.PI);
+props.push({ kind: 'barrel', pos: [-49.5, 0, -61.4] }, { kind: 'barrel', pos: [-48.8, 0, -61.5], color: '#8a3a2c' }, { kind: 'barrel', pos: [-49.45, 0, -60.75], color: '#c9a03a' });
+props.push({ kind: 'dumpster', pos: [42, 0, -61.35], yaw: Math.PI, color: '#6e4a2f' });
+bins(29.8, -61.5, 2, Math.PI, '#5a5f66');
+props.push({ kind: 'barrel', pos: [49.5, 0, -61.4], color: '#2f6b3f' }, { kind: 'barrel', pos: [48.8, 0, -61.5] });
+props.push({ kind: 'pallet', pos: [-38, 0, -61.3], stack: 4 }, { kind: 'pallet', pos: [38, 0, -61.3], stack: 3, yaw: 0.1 });
+// Mid courtyard corners, A Short room, sites and spawns.
+props.push({ kind: 'barrel', pos: [-13.4, 0, -21.4] }, { kind: 'barrel', pos: [-12.7, 0, -21.5], color: '#8a3a2c' });
+props.push({ kind: 'barrel', pos: [13.4, 0, 7.4], color: '#c9a03a' }, { kind: 'cone', pos: [12.6, 0, 7.4] }, { kind: 'cone', pos: [-13.3, 0, 7.4] });
+props.push({ kind: 'pallet', pos: [38.8, 0, -7.4], stack: 5 }, { kind: 'pallet', pos: [24.8, 0, 12.3], stack: 2, yaw: Math.PI / 2 });
+props.push({ kind: 'barrel', pos: [51.4, 0, 39.4] }, { kind: 'barrel', pos: [50.7, 0, 39.45], color: '#2f6b3f' });
+props.push({ kind: 'barrel', pos: [-22.6, 0, 39.4], color: '#8a3a2c' }, { kind: 'bin', pos: [-23.5, 0, 39.5], yaw: Math.PI });
+bins(-8, 63.5, 3, 0, '#2b4f7a');
+bins(6.5, 63.5, 2, 0);
+props.push({ kind: 'cone', pos: [-1.2, 0, -49.6] }, { kind: 'cone', pos: [1.2, 0, -49.6] });
+// Street lamps: arms reach out from the walls over the lanes.
+for (const [x, z, yaw] of [[-12, -50.4, Math.PI], [12, -50.4, Math.PI], [-12, 49.6, 0], [12, 49.6, 0], [49.6, -30, -Math.PI / 2], [49.6, 2, -Math.PI / 2],
+  [-49.6, -30, Math.PI / 2], [-38, -44.4, Math.PI], [38, -44.4, Math.PI]] as [number, number, number][]) {
+  props.push({ kind: 'lamp', pos: [x, 0, z], yaw });
+}
+// Planted trees in the spawn yards (raised concrete planters are cover blocks).
+for (const [x, z] of [[-20.5, -61.5], [20.5, -61.5], [-20.5, 61.5], [20.5, 61.5]] as [number, number][]) {
+  blocks.push({ ...box(x, z, 2.2, 2.2, 0, 0.55, '#9b958c', 'cover'), mat: 'cement' });
+  props.push({ kind: 'deco', pos: [x, 0.55, z], size: [1.9, 0.04, 1.9], mat: 'asphalt', color: '#5a4632' });
+  props.push({ kind: 'tree', pos: [x, 0.55, z], scale: 0.95 });
+}
+
+// Surroundings: a ground apron, a ring of trees just outside the boundary (their
+// crowns show over it) and a skyline of warehouses and blocks beyond.
+props.push({ kind: 'deco', pos: [0, -1.4, 0], size: [420, 1.38, 440], mat: 'slab', color: '#8f9384' });
+{
+  const ring = (fn: (u: number, side: number) => void, step: number) => {
+    for (let side = 0; side < 4; side++) {
+      const half = side % 2 ? (MAX_Z + 30) : (MAX_X + 30);
+      for (let u = -half; u <= half; u += step) fn(u, side);
+    }
+  };
+  /** Point at `u` along a side, `off` metres out from the boundary. side 0 = -Z, 1 = +X, 2 = +Z, 3 = -X. */
+  const out = (u: number, side: number, off: number): [number, number] =>
+    side === 0 ? [u, MIN_Z - 1 - off] : side === 1 ? [MAX_X + 1 + off, u] : side === 2 ? [u, MAX_Z + 1 + off] : [MIN_X - 1 - off, u];
+  ring((u, side) => {
+    const r = h01(u, side, 1), [x, z] = out(u + (r - 0.5) * 3, side, 3 + r * 4);
+    props.push({ kind: r > 0.55 ? 'pine' : 'tree', pos: [x, -0.02, z], scale: 1.7 + r * 0.9 });
+  }, 7);
+  ring((u, side) => {
+    const r = h01(u, side, 2), w = 12 + r * 10, d = 10 + h01(u, side, 4) * 10, h = 12 + h01(u, side, 5) * 20;
+    const [x, z] = out(u, side, 16 + d / 2 + h01(u, side, 6) * 10);
+    const pal: [SurfaceMat, string][] = [['brickwork', '#c99a7e'], ['plaster', '#c9c2b4'], ['cement', '#b0aca6'], ['brickwork', '#e8c69a'], ['sheet', '#8fa3b0']];
+    const [mat, color] = pal[Math.floor(h01(u, side, 8) * pal.length)];
+    props.push({ kind: 'building', pos: [x, -0.02, z], size: side % 2 ? [d, h, w] : [w, h, d], mat, color });
+  }, 21);
+}
 
 // ---------------------------------------------------------------- nav graph
 
@@ -386,7 +534,8 @@ export const FOUNDRY: MapDef = {
     [-8, 0, -18], [8, 0, -19], [-5, 0, -4], [11, 0, -6],
     [-16, 0, -53], [16, 0, -53],
   ],
-  surfaces: { floor: 'concrete', wall: 'concrete', boundary: 'brick', cover: 'metal', trim: 'metal' },
+  surfaces: { floor: 'slab', wall: 'cement', boundary: 'cement', cover: 'planks', trim: 'sheet', ceiling: 'slab' },
+  props,
   ultOrbs: [[-3, 0, 8], [6, 0, -22]],
   nav: buildNav(),
 };

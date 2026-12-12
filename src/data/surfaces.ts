@@ -4,10 +4,45 @@
  */
 import type { BlockKind } from '../map/MapTypes';
 
-/** The surface materials a block or ramp can use. 'plain' = untextured (smooth colour). */
-export type SurfaceMat = 'concrete' | 'metal' | 'wood' | 'tiles' | 'sand' | 'painted' | 'brick' | 'plain';
+/** Procedural surface materials (drawn in code, greyscale, tinted by the block colour). */
+export type ProcMat = 'concrete' | 'metal' | 'wood' | 'tiles' | 'sand' | 'painted' | 'brick';
 
-export const SURFACE_MATS: readonly SurfaceMat[] = ['concrete', 'metal', 'wood', 'tiles', 'sand', 'painted', 'brick', 'plain'];
+/** Photo surface materials: CC0 colour + normal maps from ambientCG (assets/textures, see assets/provenance.yaml). */
+export type PhotoMat = 'asphalt' | 'slab' | 'cement' | 'brickwork' | 'plaster' | 'sheet' | 'tread' | 'planks' | 'paving';
+
+/** The surface materials a block or ramp can use. 'plain' = untextured (smooth colour). */
+export type SurfaceMat = ProcMat | PhotoMat | 'plain';
+
+export const PHOTO_MATS: readonly PhotoMat[] = ['asphalt', 'slab', 'cement', 'brickwork', 'plaster', 'sheet', 'tread', 'planks', 'paving'];
+
+export const SURFACE_MATS: readonly SurfaceMat[] = ['concrete', 'metal', 'wood', 'tiles', 'sand', 'painted', 'brick', ...PHOTO_MATS, 'plain'];
+
+/** True for the photo-textured materials. */
+export function isPhotoMat(m: SurfaceMat): m is PhotoMat { return (PHOTO_MATS as readonly string[]).includes(m); }
+
+export interface PhotoSpec {
+  /** World metres covered by one texture repeat. */
+  scale: number;
+  /** How much the block colour tints the photo (0 = photo colour as is, 1 = photo × block colour). */
+  tint: number;
+  /** Normal-map strength (1 = as authored). */
+  normal: number;
+  /** Brightness multiplier, evening out the photos' exposure (their mean linear luminance is 0.07..0.66). */
+  gain: number;
+}
+
+/** Photo material settings. Colour textures are 1024² sRGB JPEGs, normals are OpenGL-convention. */
+export const PHOTO_SURFACES: Record<PhotoMat, PhotoSpec> = {
+  asphalt: { scale: 3.5, tint: 0.35, normal: 0.9, gain: 1.25 },
+  slab: { scale: 4, tint: 0.4, normal: 0.8, gain: 1.8 },
+  cement: { scale: 3, tint: 0.55, normal: 0.7, gain: 1.0 },
+  brickwork: { scale: 2.2, tint: 0.4, normal: 1.1, gain: 1.0 },
+  plaster: { scale: 3, tint: 0.9, normal: 0.8, gain: 0.9 },
+  sheet: { scale: 1.6, tint: 0.75, normal: 1.2, gain: 1.15 },
+  tread: { scale: 1.2, tint: 0.5, normal: 1.0, gain: 3.4 },
+  planks: { scale: 1.6, tint: 0.45, normal: 1.0, gain: 3.2 },
+  paving: { scale: 2.5, tint: 0.35, normal: 1.0, gain: 1.0 },
+};
 
 export interface SurfaceSpec {
   /** World metres covered by one texture repeat. */
@@ -20,7 +55,7 @@ export interface SurfaceSpec {
   size: number;
 }
 
-export const SURFACES: Record<Exclude<SurfaceMat, 'plain'>, SurfaceSpec> = {
+export const SURFACES: Record<ProcMat, SurfaceSpec> = {
   concrete: { scale: 4, bump: 0.6, contrast: 0.5, size: 256 },
   metal: { scale: 2, bump: 0.7, contrast: 0.6, size: 256 },
   wood: { scale: 2, bump: 1.1, contrast: 0.75, size: 256 },

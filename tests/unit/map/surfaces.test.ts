@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { surfacePixels } from '../../../src/map/surfaces';
 import { blockSurface } from '../../../src/map/MapBuilder';
-import { SURFACES, DEFAULT_RAMP_SURFACE, type SurfaceMat } from '../../../src/data/surfaces';
+import { SURFACES, DEFAULT_RAMP_SURFACE, type ProcMat, type SurfaceMat } from '../../../src/data/surfaces';
 import { newMapFile, parseMapFile, serializeMapFile, compileMap } from '../../../src/editor/mapFile';
 import { ARENA } from '../../../src/map/maps/arena';
 import { CORALPOINT } from '../../../src/map/maps/coralpoint';
@@ -9,7 +9,7 @@ import { FOUNDRY } from '../../../src/map/maps/foundry';
 import { LANTERNYARD } from '../../../src/map/maps/lanternyard';
 import { TIDEWATER } from '../../../src/map/maps/tidewater';
 
-const MATS = Object.keys(SURFACES) as Exclude<SurfaceMat, 'plain'>[];
+const MATS = Object.keys(SURFACES) as ProcMat[];
 const N = 128;
 
 describe('surface textures', () => {

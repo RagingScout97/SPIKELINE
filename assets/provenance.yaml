@@ -10,3 +10,130 @@
 #   date: 2026-01-31
 #   ships: true               # false for a file only the build uses
 #   placeholder: true         # until it is replaced, with _ph before the extension; leave the line out otherwise
+
+- path: assets/textures/asphalt_color.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Asphalt031_1K-JPG_Color.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Asphalt031", url: "https://ambientcg.com/view?id=Asphalt031"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/asphalt_normal.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Asphalt031_1K-JPG_NormalGL.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Asphalt031", url: "https://ambientcg.com/view?id=Asphalt031"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/slab_color.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Concrete031_1K-JPG_Color.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Concrete031", url: "https://ambientcg.com/view?id=Concrete031"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/slab_normal.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Concrete031_1K-JPG_NormalGL.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Concrete031", url: "https://ambientcg.com/view?id=Concrete031"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/cement_color.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Concrete034_1K-JPG_Color.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Concrete034", url: "https://ambientcg.com/view?id=Concrete034"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/cement_normal.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Concrete034_1K-JPG_NormalGL.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Concrete034", url: "https://ambientcg.com/view?id=Concrete034"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/brickwork_color.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Bricks105_1K-JPG_Color.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Bricks105", url: "https://ambientcg.com/view?id=Bricks105"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/brickwork_normal.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Bricks105_1K-JPG_NormalGL.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Bricks105", url: "https://ambientcg.com/view?id=Bricks105"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/plaster_color.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Plaster001_1K-JPG_Color.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Plaster001", url: "https://ambientcg.com/view?id=Plaster001"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/plaster_normal.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Plaster001_1K-JPG_NormalGL.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Plaster001", url: "https://ambientcg.com/view?id=Plaster001"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/sheet_color.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (CorrugatedSteel005_1K-JPG_Color.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "CorrugatedSteel005", url: "https://ambientcg.com/view?id=CorrugatedSteel005"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/sheet_normal.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (CorrugatedSteel005_1K-JPG_NormalGL.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "CorrugatedSteel005", url: "https://ambientcg.com/view?id=CorrugatedSteel005"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/tread_color.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (MetalPlates006_1K-JPG_Color.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "MetalPlates006", url: "https://ambientcg.com/view?id=MetalPlates006"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/tread_normal.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (MetalPlates006_1K-JPG_NormalGL.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "MetalPlates006", url: "https://ambientcg.com/view?id=MetalPlates006"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/planks_color.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Planks023A_1K-JPG_Color.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Planks023A", url: "https://ambientcg.com/view?id=Planks023A"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/planks_normal.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (Planks023A_1K-JPG_NormalGL.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "Planks023A", url: "https://ambientcg.com/view?id=Planks023A"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/paving_color.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (PavingStones128_1K-JPG_Color.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "PavingStones128", url: "https://ambientcg.com/view?id=PavingStones128"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true
+- path: assets/textures/paving_normal.jpg
+  origin: cc0
+  tool: "ambientCG 1K-JPG download (PavingStones128_1K-JPG_NormalGL.jpg), resized to 1024 and re-encoded with Pillow"
+  source: {vendor: "ambientCG (Lennart Demes)", product: "PavingStones128", url: "https://ambientcg.com/view?id=PavingStones128"}
+  licence: {id: CC0-1.0}
+  date: 2026-12-12
+  ships: true

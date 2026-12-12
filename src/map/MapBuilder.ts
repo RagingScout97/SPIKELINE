@@ -8,6 +8,8 @@ import { CollisionWorld, MASK } from '../physics/CollisionWorld';
 import type { BlockKind, MapDef, MapRampDef } from './MapTypes';
 import { DEFAULT_RAMP_SURFACE, DEFAULT_SURFACE, type SurfaceMat } from '../data/surfaces';
 import { surfaceMaterial } from './surfaces';
+import { buildProps } from './props';
+import { propColliders } from './propColliders';
 
 /** Block kinds that cast shadows / their opacity. */
 const KIND_STYLE: Record<BlockKind, { shadow: boolean; opacity?: number }> = {
@@ -79,6 +81,14 @@ export function buildMap(def: MapDef, world: CollisionWorld, scene: THREE.Scene)
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true; mesh.receiveShadow = true;
     root.add(mesh);
+  }
+
+  // ---- Dressing props (trees, bins, trim, backdrop) + the colliders of the solid ones.
+  if (def.props?.length) {
+    for (const c of propColliders(def)) world.addBox({ x: c.min[0], y: c.min[1], z: c.min[2] }, { x: c.max[0], y: c.max[1], z: c.max[2] }, c.mask, 'cover');
+    const props = buildProps(def.props);
+    disposables.push(props);
+    root.add(props.group);
   }
 
   // ---- Plant sites: glowing floor zone + border.

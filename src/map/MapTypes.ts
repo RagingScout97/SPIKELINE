@@ -46,6 +46,32 @@ export interface MapRampDef {
   mat?: SurfaceMat;
 }
 
+/** Kinds of dressing prop (see src/map/props.ts for their look, src/data/props.ts for collision). */
+export type PropKind =
+  | 'tree' | 'pine' | 'bin' | 'dumpster' | 'barrel' | 'pallet' | 'lamp' | 'ac' | 'pipe' | 'cone'
+  | 'deco' | 'window' | 'building' | 'crateframe';
+
+/**
+ * A dressing prop. Position is the centre of its footprint at its base (y = bottom).
+ * Yaw turns it about Y (0 = front faces +Z). Props are visual; the few kinds listed
+ * in PROP_COLLIDERS also block movement / bullets with an axis-aligned box.
+ */
+export interface MapPropDef {
+  kind: PropKind;
+  pos: Vec3T;
+  /** Radians about +Y; colliders snap to the nearest quarter turn. */
+  yaw?: number;
+  /** Uniform size multiplier (trees, barrels, lamps). */
+  scale?: number;
+  /** Box size [x, y, z] for sized kinds: deco, window, building, pipe (x = length), crateframe. */
+  size?: Vec3T;
+  color?: string;
+  /** Surface material for deco / building. */
+  mat?: SurfaceMat;
+  /** Pallet layers. */
+  stack?: number;
+}
+
 export interface MapSiteDef {
   id: 'A' | 'B';
   /** Plant zone footprint [x, z]. */
@@ -97,6 +123,8 @@ export interface MapDef {
   /** Ultimate orb pickup spots (Stage 3b). */
   ultOrbs?: Vec3T[];
   nav: NavNodeDef[];
+  /** Dressing props: trees, bins, lamps, wall trim, backdrop buildings. */
+  props?: MapPropDef[];
   /** Per-kind surface materials for this map (its look); missing kinds use DEFAULT_SURFACE. */
   surfaces?: Partial<Record<BlockKind, SurfaceMat>>;
 }

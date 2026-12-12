@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { CollisionWorld, MASK } from '../../../src/physics/CollisionWorld';
 import { MATCH_MAPS, SMALL_MAPS, mapsForMode, mapForMode } from '../../../src/map/maps';
 import type { MapDef, NavNodeDef, Vec3T } from '../../../src/map/MapTypes';
+import { propColliders } from '../../../src/map/propColliders';
 
 const RADIUS = 0.3;
 const HEIGHT = 1.8;
@@ -19,6 +20,9 @@ function buildWorld(map: MapDef): CollisionWorld {
   const world = new CollisionWorld();
   for (const b of map.blocks) {
     world.addBox({ x: b.min[0], y: b.min[1], z: b.min[2] }, { x: b.max[0], y: b.max[1], z: b.max[2] }, b.mask ?? MASK.ALL);
+  }
+  for (const c of propColliders(map)) {
+    world.addBox({ x: c.min[0], y: c.min[1], z: c.min[2] }, { x: c.max[0], y: c.max[1], z: c.max[2] }, c.mask);
   }
   for (const r of map.ramps) {
     world.addRamp({ minX: r.min[0], minZ: r.min[1], maxX: r.max[0], maxZ: r.max[1], axis: r.axis, y0: r.y0, y1: r.y1, baseY: r.baseY });
